@@ -37,7 +37,7 @@ export function PlanSweep(): React.ReactElement {
   const resolved = useStore((s) => s.resolved)!;
   const sweep = useStore((s) => s.sweep);
   const planTiles = useStore((s) => s.planTiles);
-  const planSteps = useStore((s) => s.planSteps);
+  const plan = useStore((s) => s.plan);
   const budget = useStore((s) => s.planBudget);
   const runSweep = useStore((s) => s.runSweep);
   const clearSweep = useStore((s) => s.clearSweep);
@@ -52,10 +52,9 @@ export function PlanSweep(): React.ReactElement {
     [sweep, resolved]
   );
   const currentRows = useMemo(() => {
-    if (rows.length === 0) return [];
-    const plan = tilePlan(resolved, planTiles, planSteps);
+    if (rows.length === 0 || !plan) return rows.map(() => false);
     return rows.map(({ row, plan: rowPlan }) => rowIsCurrent(row, plan, rowPlan));
-  }, [resolved, planTiles, planSteps, rows]);
+  }, [plan, rows]);
   const explain = useExplanation(
     "the sweep",
     <>
@@ -63,6 +62,8 @@ export function PlanSweep(): React.ReactElement {
       chunks whose step is within the budget, and lists the plans no other beats on recomputed
       FLOPs, bytes read and written, task count and largest step. "These tensors" keeps which
       tensors are tiled; "every fusion choice" also tries fusing and materializing intermediates.
+      A tensor's declared loop order and accumulator dtype are kept as they were when the sweep
+      ran; the sweep chooses tile extents and chunks.
       Every row is the plan's own report. What the sweep did not look at is listed under the rows.
     </>
   );
@@ -182,8 +183,9 @@ export function PlanSweep(): React.ReactElement {
           )}
           {rows.length > 0 && tiled > 0 && !currentRows.some(Boolean) && (
             <p className="hint">
-              The current plan is not among these rows. It may be over the budget, outside what the sweep
-              tried, or beaten by another plan; search limits may also leave it out.
+              The current plan is not among these rows. It may be over the budget, outside the extents
+              and chunks the sweep tried, beaten by another plan on every figure, or changed in loop
+              order or accumulator dtype since the sweep ran.
             </p>
           )}
           <p className="hint">{sweepSummary(sweep.result)}.</p>

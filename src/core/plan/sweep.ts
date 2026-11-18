@@ -82,6 +82,15 @@ export type SweepOptions = Readonly<{
    * alone, and all of them.
    */
   tiled?: readonly (readonly string[])[];
+  /**
+   * The reduction order and accumulator dtype declared per tensor. The sweep
+   * chooses chunks and nothing else about a tensor's steps, so a declaration
+   * is kept as given: the accumulator is measured in the declared dtype and
+   * every row carries the declaration. One that does not fit a set - the
+   * tensor's tasks perform another contraction there, or none - is left out
+   * for that set, and the tensor takes the defaults.
+   */
+  declared?: Readonly<Record<string, Pick<StepSpec, "order" | "accumulator">>>;
   /** Partial combinations kept per set while building candidates. */
   maxPlans?: number;
   /** Rows evaluated as whole plans and returned. */
@@ -158,11 +167,12 @@ export type Sweep = Readonly<{
     /** Tile extents whose fitting chunkings all need more step evaluations
      * than `stepWork`: within the budget or not is not known. */
     overSteps: number;
-    /** Tile extents whose chunk search was capped at `MAX_CHUNKINGS`, the
-     * smallest chunks of each axis left out. */
+    /** Tile extents that are candidates by a chunking chosen from a search
+     * capped at `MAX_CHUNKINGS`, the smallest chunks of each axis left out: a
+     * left-out chunking may have fewer steps or a smaller payload. */
     chunkingsCapped: number;
-    /** Of those, extents where only a left-out chunking fits. They are not
-     * candidates, and are not over the budget either. */
+    /** Extents of a capped search where only a left-out chunking fits. They
+     * are not candidates, and are not over the budget either. */
     cappedUnresolved: number;
     /** Partial combinations dropped past `maxPlans` while building candidates. */
     combinationsDropped: number;
@@ -285,6 +295,30 @@ function chunkingsOf(reduced: Staged["reduced"]): { list: { chunks: number[]; st
 
 /** `weight` is what one task or step evaluation costs in work units: the
  * number of operations in the graph, since a cone visits each. */
+type Declared = Pick<StepSpec, "order" | "accumulator">;
+
+/** A tensor's declaration where it fits the set's tiling, else none. */
+function declaredFor(
+  graph: ResolvedGraph,
+  tiles: Record<string, number[]>,
+  tensorId: string,
+  declared: SweepOptions["declared"]
+): Declared | undefined {
+  const given = declared?.[tensorId];
+  if (!given || (given.order === undefined && given.accumulator === undefined)) return undefined;
+  const spec: Declared = {
+    ...(given.order === undefined ? {} : { order: given.order }),
+    ...(given.accumulator === undefined ? {} : { accumulator: given.accumulator }),
+  };
+  try {
+    stagingOf(tilePlan(graph, tiles, { [tensorId]: spec }), tensorId);
+    return spec;
+  } catch (e) {
+    if (e instanceof PlanError && e.code === "PLAN_STEPS") return undefined;
+    throw e;
+  }
+}
+
 type Limits = { taskBudget: number; stepWork: number; weight: number; work: { left: number } };
 
 /**
@@ -298,6 +332,7 @@ function measure(
   others: Record<string, number[]>,
   tensorId: string,
   tile: number[],
+  declared: Declared | undefined,
   budget: Budget,
   limits: Limits,
   counts: ExtentCounts
@@ -310,7 +345,7 @@ function measure(
   // high-rank family can walk millions of rejected tiles without spending work.
   spend(1);
   const tiles = { ...others, [tensorId]: tile };
-  const plan = tilePlan(graph, tiles);
+  const plan = tilePlan(graph, tiles, declared ? { [tensorId]: declared } : {});
   const family = plan.families.get(tensorId)!;
   if (family.count > limits.taskBudget) {
     counts.overTasks++;
@@ -365,12 +400,15 @@ function measure(
 
     const specOf = (chunks: number[]): StepSpec | null =>
       chunks.every((c, i) => c === reduced[i].extent)
-        ? null
-        : { chunk: Object.fromEntries(reduced.flatMap((axis, i) => (chunks[i] === axis.extent ? [] : [[axis.label, chunks[i]]]))) };
+        ? declared ?? null
+        : {
+            ...declared,
+            chunk: Object.fromEntries(reduced.flatMap((axis, i) => (chunks[i] === axis.extent ? [] : [[axis.label, chunks[i]]]))),
+          };
     /** The largest payload of a chunking over every probed task and step, or
      * null as soon as one is over the budget. */
     const payloadWithin = (spec: StepSpec | null, steps: number): number | null => {
-      const stagedPlan = spec ? tilePlan(graph, tiles, { [tensorId]: spec }) : plan;
+      const stagedPlan = spec && spec !== declared ? tilePlan(graph, tiles, { [tensorId]: spec }) : plan;
       let largest = 0;
       for (const i of probed) {
         const taskOf = taskSteps(stagedPlan, tasks[i], cones[i]);
@@ -385,7 +423,6 @@ function measure(
     };
 
     const { list, capped } = chunkingsOf(reduced);
-    if (capped) counts.chunkingsCapped++;
     // Fewest steps first; among the chunkings with as few steps as the first
     // that fits, the smallest payload, then the order tried.
     let tooMuchWork = false;
@@ -402,6 +439,7 @@ function measure(
       if (stepBytes !== null && (!best || stepBytes < best.stepBytes)) best = { spec, steps, stepBytes };
     }
     if (best) {
+      if (capped) counts.chunkingsCapped++;
       chosen = { spec: best.spec, stepsPerTask: best.steps, stepBytes: best.stepBytes, accumulatorBytes, chunkingCapped: capped };
     } else if (tooMuchWork) {
       counts.overSteps++;
@@ -506,8 +544,11 @@ export function sweepPlans(graph: ResolvedGraph, options: SweepOptions): Sweep {
       written = exactly(base.written);
       for (const tensorId of set) {
         const measured: Option[] = [];
+        // Which contraction a tensor's tasks perform depends on the set, not
+        // on the tile extents, so the declaration is checked once per set.
+        const declared = declaredFor(graph, full, tensorId, options.declared);
         for (const tile of tileChoices(graph.tensors[tensorId].resolved.map(extentOptions))) {
-          const option = measure(graph, full, tensorId, tile, budget, limits, local);
+          const option = measure(graph, full, tensorId, tile, declared, budget, limits, local);
           if (option) measured.push(option);
         }
         fronts.push(unbeaten(measured, (o) => [o.tasks, o.flops, o.read, o.stepBytes], 3));

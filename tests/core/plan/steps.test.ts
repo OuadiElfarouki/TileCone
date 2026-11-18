@@ -142,6 +142,29 @@ function checkAgainstTask(plan: TilePlan, task: TaskRef) {
 }
 
 const SMALL = {
+  permuted: `A = Tensor(6, 8, dtype=float16)
+B = Tensor(8, 4, dtype=float16)
+C = matmul(A, B)
+Y = einsum("ij->ji", C)
+`,
+  permutedThenBias: `A = Tensor(6, 8, dtype=float16)
+B = Tensor(8, 4, dtype=float16)
+b = Parameter(6, dtype=float16)
+C = matmul(A, B)
+T = permute_dims(C, [1, 0])
+S = add(T, b)
+Y = relu(S)
+`,
+  sliced: `A = Tensor(6, 8, dtype=float16)
+B = Tensor(8, 5, dtype=float16)
+C = matmul(A, B)
+Y = C[1:5, 2:]
+`,
+  stretched: `A = Tensor(1, 8, dtype=float16)
+B = Tensor(8, 4, dtype=float16)
+C = matmul(A, B)
+Y = broadcast_to(C, [6, 4])
+`,
   gemm: `A = Tensor(6, 8, dtype=float16)
 B = Tensor(8, 4, dtype=float16)
 C = matmul(A, B)
@@ -234,6 +257,10 @@ describe("steps against the task they divide", () => {
     ["a diagonal operand", SMALL.diagonal, { C: [2, 2] }, { C: { chunk: { k: 3 } } }, { tensorId: "C", coord: [1, 2] }],
     ["ragged tiles and chunks, the last of each", SMALL.ragged, { C: [3, 2] }, { C: { chunk: { k: 4 } } }, { tensorId: "C", coord: [2, 2] }],
     ["epilogue, another task", SMALL.epilogue, { Y: [4, 3] }, { Y: { chunk: { k: 3 } } }, { tensorId: "Y", coord: [1, 1] }],
+    ["a permuting equation after the contraction", SMALL.permuted, { Y: [3, 4] }, { Y: { chunk: { k: 3 } } }, { tensorId: "Y", coord: [1, 1] }],
+    ["a permutation, then a bias and an activation", SMALL.permutedThenBias, { Y: [3, 4] }, { Y: { chunk: { k: 3 } } }, { tensorId: "Y", coord: [1, 0] }],
+    ["a slice of the result", SMALL.sliced, { Y: [3, 2] }, { Y: { chunk: { k: 3 } } }, { tensorId: "Y", coord: [1, 1] }],
+    ["a broadcast of the result", SMALL.stretched, { Y: [4, 3] }, { Y: { chunk: { k: 3 } } }, { tensorId: "Y", coord: [1, 1] }],
   ];
 
   for (const [name, src, tiles, specs, task] of cases)
@@ -397,13 +424,31 @@ P = softmax(X, axis=-1)
     expect(taskSteps(tilePlan(g, { P: [2, 3] }), { tensorId: "P", coord: [0, 0] })).toEqual(s);
   });
 
-  it("treats an equation that reduces nothing as no contraction", () => {
-    const g = graphOf(`A = Tensor(4, 6, dtype=float16)
-B = Tensor(6, 4, dtype=float16)
-C = matmul(A, B)
-Y = einsum("ij->ji", C)
-`);
-    expect(stagingOf(tilePlan(g, { Y: [2, 2] }), "Y")).toMatchObject({ staged: false, reason: "Y is computed by einsum, which reduces no axis" });
+  it("walks through a view of the result to the contraction, and takes one box of it", () => {
+    const permuted = tilePlan(graphOf(SMALL.permuted), { Y: [3, 4] }, { Y: { chunk: { k: 4 } } });
+    expect(stagingOf(permuted, "Y")).toMatchObject({ staged: true, output: "C", epilogue: [expect.any(String)], steps: 2 });
+    // Tile (1, 1) of Y is rows 4:6 of C's columns 3:4, transposed.
+    expect(staged(permuted, { tensorId: "Y", coord: [1, 1] })).toMatchObject({
+      outBox: [{ lo: 4, hi: 6 }, { lo: 3, hi: 4 }],
+      accumulator: { elements: 2 },
+    });
+    const sliced = tilePlan(graphOf(SMALL.sliced), { Y: [3, 2] });
+    expect(staged(sliced, { tensorId: "Y", coord: [1, 1] }).outBox).toEqual([{ lo: 4, hi: 5 }, { lo: 4, hi: 5 }]);
+    // Every row of the broadcast is the one row of C: each task's accumulator is its columns of it.
+    const stretched = tilePlan(graphOf(SMALL.stretched), { Y: [4, 3] });
+    expect(staged(stretched, { tensorId: "Y", coord: [1, 0] })).toMatchObject({ outBox: [{ lo: 0, hi: 1 }, { lo: 0, hi: 3 }], accumulator: { elements: 3 } });
+  });
+
+  it("stops at movement that does not read one box per box, and at an equation that only multiplies", () => {
+    const base = "A = Tensor(4, 6, dtype=float16)\nB = Tensor(6, 4, dtype=float16)\nC = matmul(A, B)\n";
+    const reasonOf = (line: string, tile: number[]) => {
+      const s = stagingOf(tilePlan(graphOf(base + line), { Y: tile }), "Y");
+      return s.staged ? "staged" : s.reason;
+    };
+    expect(reasonOf("Y = C[::2, :]\n", [1, 2])).toBe("Y is computed by slice, which is not a contraction");
+    expect(reasonOf("Y = reshape(C, [2, 8])\n", [1, 4])).toBe("Y is computed by reshape, which is not a contraction");
+    expect(reasonOf('Y = einsum("ii->i", C)\n', [2])).toBe("Y is computed by einsum, which reduces no axis");
+    expect(reasonOf('v = Tensor(3, dtype=float16)\nY = einsum("ij,k->ijk", C, v)\n', [2, 2, 3])).toBe("Y is computed by einsum, which reduces no axis");
   });
 
   it("names two computed operands meeting, and an epilogue with nothing behind it", () => {
@@ -478,6 +523,9 @@ describe("a family's largest step", () => {
     ["one computed tensor in both slots", SMALL.sharedComputed, { C: [3, 2] }, { C: { chunk: { k: 4 } } }, "C"],
     ["a diagonal operand", SMALL.diagonal, { C: [2, 2] }, { C: { chunk: { k: 3 } } }, "C"],
     ["an epilogue", SMALL.epilogue, { Y: [4, 3] }, { Y: { chunk: { k: 3 } } }, "Y"],
+    ["a slice of the result", SMALL.sliced, { Y: [3, 2] }, { Y: { chunk: { k: 3 } } }, "Y"],
+    ["a broadcast of the result", SMALL.stretched, { Y: [4, 3] }, { Y: { chunk: { k: 3 } } }, "Y"],
+    ["a permuted result", SMALL.permuted, { Y: [3, 4] }, { Y: { chunk: { k: 3 } } }, "Y"],
   ];
   for (const [name, src, tiles, specs, tensorId] of cases)
     it(`${name}: is the largest over every task and step`, () => {

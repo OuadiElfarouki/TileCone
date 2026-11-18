@@ -9,7 +9,7 @@ import { useStore } from "../../src/state/store";
 import { decodeWorkspace, encodeWorkspace, linkToRestore, workspaceToLink } from "../../src/state/share";
 import { DEFAULT_BUDGET } from "../../src/core/plan/presets";
 import { planReport } from "../../src/core/plan/interfaces";
-import { sameSavedWorkspace } from "../../src/state/workspace-document";
+import { parseWorkspaceDocument, sameSavedWorkspace, serializeWorkspace } from "../../src/state/workspace-document";
 import { EXAMPLES } from "../../src/examples/index";
 
 const S = () => useStore.getState();
@@ -90,6 +90,81 @@ describe("the budget", () => {
     const link = workspaceToLink(S());
     for (const budget of [{ s: 0 }, { s: "64" }, { s: 64, a: 0 }, { s: 64, x: 1 }, [], null, { a: 64 }])
       expect(decodeWorkspace(`#s=${encodeWorkspace({ ...link, budget } as never)}`)).toBeNull();
+  });
+});
+
+describe("the rates", () => {
+  beforeEach(() => {
+    S().loadExample(0);
+    S().setPlanRates({});
+    S().applyDSL(MLP);
+  });
+
+  it("starts with none and takes stated ones, keeping only those present", () => {
+    expect(S().planRates).toEqual({});
+    S().setPlanRates({ flopsPerSecond: 1e12, bytesPerSecond: undefined });
+    expect(S().planRates).toEqual({ flopsPerSecond: 1e12 });
+    expect("bytesPerSecond" in S().planRates).toBe(false);
+  });
+
+  it("is unchanged by a rate that is not positive and finite, or by the same rates", () => {
+    S().setPlanRates({ flopsPerSecond: 1e12 });
+    const before = S().planRates;
+    for (const bad of [{ flopsPerSecond: 0 }, { bytesPerSecond: -1 }, { flopsPerSecond: NaN }, { bytesPerSecond: Infinity }])
+      S().setPlanRates(bad);
+    S().setPlanRates({ flopsPerSecond: 1e12 });
+    expect(S().planRates).toBe(before);
+  });
+
+  it("outlives a graph replacement, is not an undo step and leaves a sweep standing", async () => {
+    S().setPlanTile("Y", [4, 4]);
+    await S().runSweep("current");
+    const sweep = S().sweep;
+    const history = S().workspaceHistory;
+    S().setPlanRates({ bytesPerSecond: 1e9 });
+    expect(S().workspaceHistory).toBe(history);
+    expect(S().sweep).toBe(sweep);
+    S().loadExample(0);
+    expect(S().planRates).toEqual({ bytesPerSecond: 1e9 });
+  });
+
+  it("survives loading a built-in experiment", () => {
+    const experimentIndex = EXAMPLES.findIndex((example) => example.experiment);
+    S().setPlanRates({ flopsPerSecond: 2e12, bytesPerSecond: 1e9 });
+    S().loadExample(experimentIndex);
+    expect(S().planRates).toEqual({ flopsPerSecond: 2e12, bytesPerSecond: 1e9 });
+  });
+
+  it("is part of the saved workspace and of a link, unless none is stated", () => {
+    expect("rates" in workspaceToLink(S())).toBe(false);
+    const before = S();
+    S().setPlanRates({ flopsPerSecond: 1e12, bytesPerSecond: 1e9 });
+    expect(sameSavedWorkspace(before, S())).toBe(false);
+    const link = workspaceToLink(S());
+    expect(link.rates).toEqual({ f: 1e12, b: 1e9 });
+    const decoded = decodeWorkspace(`#s=${encodeWorkspace(link)}`)!;
+
+    S().setPlanRates({});
+    expect(S().restoreWorkspace(linkToRestore(decoded))).toBe(true);
+    expect(S().planRates).toEqual({ flopsPerSecond: 1e12, bytesPerSecond: 1e9 });
+
+    const file = serializeWorkspace(S());
+    S().setPlanRates({ bytesPerSecond: 5e9 });
+    expect(S().restoreWorkspace(parseWorkspaceDocument(file))).toBe(true);
+    expect(S().planRates).toEqual({ flopsPerSecond: 1e12, bytesPerSecond: 1e9 });
+  });
+
+  it("is none after restoring a link that states none", () => {
+    const link = workspaceToLink(S());
+    S().setPlanRates({ flopsPerSecond: 1e12 });
+    expect(S().restoreWorkspace(linkToRestore(decodeWorkspace(`#s=${encodeWorkspace(link)}`)!))).toBe(true);
+    expect(S().planRates).toEqual({});
+  });
+
+  it("is refused in a link when malformed", () => {
+    const link = workspaceToLink(S());
+    for (const rates of [{}, { f: 0 }, { f: "1e12" }, { b: -1 }, { f: 1, x: 1 }, [], null])
+      expect(decodeWorkspace(`#s=${encodeWorkspace({ ...link, rates } as never)}`)).toBeNull();
   });
 });
 

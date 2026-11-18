@@ -162,7 +162,15 @@ task, and the largest step and accumulator over the tensor's tasks. For the insp
 its FLOPs, and the accumulator they build, complete after the last. The step shown is painted on
 the cards at full strength over the task's fainter whole demand. Work after the contraction - a
 bias, an activation, a cast - applies to the finished sum and is read once per task. A tensor
-whose tasks perform no contraction has one step per task, and says why. For tasks with multiple steps, **Computed over the whole task** expands the fused computations and their materialize controls.
+whose tasks perform no contraction has one step per task, and says why. A view of the
+contraction's result that reads one box per box - a permutation, a unit-stride slice, a
+broadcast - is passed through like the work after it; a reshape or a strided slice is not.
+Beside the chunks, **accumulate in** sets the dtype a task's running sum is held in, and with two
+or more reduced axes **order** sets the loop order, typed as the axis names, outermost first.
+**closed forms** under a tensor's steps lists its laws as expressions over tile and chunk
+extents, such as `2 · tile[M] · chunk[K] · tile[N]` FLOPs per step, each with its figure at the
+current plan: the laws of a full tile and chunk under the conditions they hold, and the
+tensor's sums over all its tasks, which hold always. A tensor they do not cover says why. For tasks with multiple steps, **Computed over the whole task** expands the fused computations and their materialize controls.
 
 In Plan, **New tile grid** is a secondary default-density control for untiled tensors; it never
 changes existing plan tiles and disappears when all produced tensors are tiled. Dependencies
@@ -180,7 +188,16 @@ bytes moved, task count and largest step, trying power-of-two tile extents and t
 that fit. **these tensors** keeps which tensors are tiled; **every fusion choice** also tries
 fusing and materializing intermediates. **use** makes a row the current plan and undoes like any
 plan edit. A row reads `current` only when its tiling, chunks, reduction order and accumulator dtype match the current plan. Under the rows the sweep states what it did not look at; rows chosen from a capped chunk search are marked because untried chunkings may improve them. Without an accumulator limit
-it is led by one task computing a whole output.
+it is led by one task computing a whole output. The sweep chooses tile extents and chunks only:
+a declared loop order and accumulator dtype are kept, the accumulator limit is checked in the
+declared dtype, and using a row leaves them as they were.
+
+**Rates.** Under the plan's totals, **rates** takes a peak FLOP rate and a memory bandwidth,
+typed as `36 TFLOP/s`, `1.8 TB/s` or a number. With one stated the plan shows `time ≥`: the
+larger of FLOPs over the FLOP rate and distinct bytes read plus written over the bandwidth,
+with each term and which one is the larger. It is a lower bound under those stated rates, not a
+predicted run time, and a plan whose work is only an upper bound has no bound. Rates travel in
+share links and workspace files.
 
 A reduction split across tasks, working sets and execution order are not modelled.
 
@@ -347,7 +364,8 @@ totals such as the bytes a GEMM reads, `2·M·K·ceil(N/BN) + 2·K·N·ceil(M/BM
 readable interior laws, author-facing axis labels and overridable chunk variables with full-axis
 defaults. Shape-preserving unary operations, casts and one bias/residual add are supported after
 the contraction. Unsupported mappings and extents that have no expression across bindings return
-a reason. These formulas and the optional time bound are not shown in the panels yet.
+a reason. The Plan panel lists the full-tile laws and the family sums (**closed forms**) and the
+time bound (**rates**); the general forms with edge tiles are in the API only.
 
 `planTimeBound(work, rates)` in `core/plan/time-bound.ts` computes `max(FLOPs / flopsPerSecond,
 (readDistinct + written) / bytesPerSecond)`. It is conditional: the counted arithmetic must be

@@ -78,6 +78,7 @@ export const transposeOp: OpSpec = {
     return [[inIdx]];
   },
   readsOnce: true,
+  boxToBox: true,
   // New strides over the same buffer: the storage order is unchanged, and
   // only the names of its axes move. Output axis `i` is input axis `perm[i]`,
   // so each stored input axis is renamed to the output axis that reads it.
@@ -172,6 +173,8 @@ export const sliceOp: OpSpec = {
     return [[outIndex.map((o, ax) => starts[ax] + o * steps[ax])]];
   },
   readsOnce: true,
+  // A stride above one reads separate elements, not a box.
+  boxToBox: (ctx) => (ctx.attrs as SliceAttrs).steps.every((step) => step === 1),
   // An offset and new strides over the input's buffer.
   layout: () => "strided",
   flopsFor: zero,
@@ -569,6 +572,7 @@ export const expandOp: OpSpec = {
     const sh = ctx.inShapes[0];
     return uniformTally(fromBox(broadcastBackwardBox(outBox, sh)), broadcastFanOut(outBox, sh));
   },
+  boxToBox: true,
   // A broadcast is a zero stride on each expanded axis.
   layout: () => "strided",
   flopsFor: zero,

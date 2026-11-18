@@ -4,7 +4,7 @@ import { hasUnitStride, stepCoordinate } from "../../core/coordinates";
 import { defaultPlanTile } from "../../view/tensor/seeds";
 import { idRecord, operationForTensor } from "../../view/workspace";
 import { recordWorkspace, sameNumbers, sameTask, sameTiles } from "../history";
-import { activePlanTrail, derivePlan, inspectTask, MAX_KEPT_PLANS, tileContaining } from "../plan";
+import { activePlanTrail, derivePlan, inspectTask, isRates, MAX_KEPT_PLANS, presentRates, sameRates, tileContaining } from "../plan";
 import { revealHidden } from "../selection-edit";
 import { GetState, SetState, State } from "../types";
 import { isBudget, sameBudget } from "../../core/plan/presets";
@@ -27,6 +27,7 @@ export const planActions = (set: SetState, get: GetState): Pick<
   | "setPlanTileAt"
   | "setPlanSteps"
   | "setPlanBudget"
+  | "setPlanRates"
   | "runSweep"
   | "clearSweep"
   | "installSweepRow"
@@ -102,9 +103,27 @@ export const planActions = (set: SetState, get: GetState): Pick<
     });
   },
 
+  // The sweep does not use the rates, so its rows stand.
+  setPlanRates: (rates) => {
+    if (!isRates(rates) || sameRates(rates, get().planRates)) return;
+    set({ planRates: presentRates(rates) });
+  },
+
   runSweep: async (scope) => {
-    const { resolved, planTiles, planBudget, workerGraphId } = get();
+    const { resolved, planTiles, planSteps, planBudget, workerGraphId } = get();
     if (!resolved) return;
+    // The sweep chooses chunks; the order and accumulator dtype declared on the
+    // current plan are kept, so a row differs from it only in what was searched.
+    const declared = Object.fromEntries(
+      Object.entries(planSteps).flatMap(([id, spec]) =>
+        spec.order === undefined && spec.accumulator === undefined
+          ? []
+          : [[id, {
+              ...(spec.order === undefined ? {} : { order: spec.order }),
+              ...(spec.accumulator === undefined ? {} : { accumulator: spec.accumulator }),
+            }]]
+      )
+    );
     const tiled = Object.keys(planTiles).sort();
     // One set of tiled tensors is the whole search for the current scope: if
     // the work limit ends it, nothing is listed. It gets five times the default,
@@ -112,6 +131,7 @@ export const planActions = (set: SetState, get: GetState): Pick<
     const current = scope === "current" && tiled.length > 0;
     const options = {
       budget: planBudget,
+      ...(Object.keys(declared).length ? { declared } : {}),
       ...(current ? { tiled: [tiled], maxWork: 5 * DEFAULT_MAX_WORK } : {}),
     };
     const epoch = ++sweepEpoch;

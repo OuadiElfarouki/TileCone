@@ -41,7 +41,8 @@ import { useExplanation } from "../chrome/Explain";
 import { OnCanvas } from "../chrome/OnCanvas";
 import { OperandReuse } from "./operand-reuse";
 import type { PlanReplayControl } from "./usePlanReplay";
-import { PlanBudget, TaskStepsSection, TensorSteps } from "./PlanSteps";
+import { PlanBudget, PlanRates, TaskStepsSection, TensorSteps } from "./PlanSteps";
+import { TensorLaws } from "./PlanLaws";
 import { PlanSweep } from "./PlanSweep";
 import { AddPlanTensor, PlanTileAxes } from "./PlanTileControls";
 import type { ReplayPlayback } from "../../view/workspace";
@@ -267,6 +268,9 @@ function PlanTotals({ report }: { report: PlanReport | null }): React.ReactEleme
           </>
         )}
       </div>
+      {/* The bound divides the current plan's own work; a kept plan's column
+          gets none. */}
+      {total && <PlanRates total={total} />}
       {kept.length > 0 && (
         <ul className="plan-list plan-kept">
           {kept.map((k) => (
@@ -393,6 +397,9 @@ function TiledTensors({ plan, run }: { plan: TilePlan | null; run: PlanRun }): R
                   <span className="plan-work muted">over the budget of {report.budget} tasks</span>
                 )}
                 {plan && <TensorSteps plan={plan} tensorId={family.tensorId} />}
+                {plan && stagingOf(plan, family.tensorId).staged && (
+                  <TensorLaws plan={plan} tensorId={family.tensorId} />
+                )}
               </li>
             );
           })}

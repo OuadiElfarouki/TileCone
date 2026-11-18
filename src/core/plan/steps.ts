@@ -68,8 +68,9 @@ export type Staged = Readonly<{
   /** The contraction's node, and the tensor it produces. */
   node: string;
   output: string;
-  /** The pointwise nodes between the contraction and the tiled tensor, from
-   * the tiled tensor's producer back toward the contraction. */
+  /** The nodes between the contraction and the tiled tensor - pointwise work
+   * on the finished result and views of it - from the tiled tensor's producer
+   * back toward the contraction. */
   epilogue: readonly string[];
   domain: IterationDomain;
   /** In loop order, outermost first. */
@@ -81,6 +82,11 @@ export type Staged = Readonly<{
 
 export type Unstaged = Readonly<{ staged: false; tensorId: string; reason: string }>;
 export type Staging = Staged | Unstaged;
+
+/** The dtype a running sum is held in when none is declared: `f32` for a
+ * floating-point result, with the cast in the epilogue, and the result's own
+ * dtype otherwise. */
+export const defaultAccumulator = (result: DType): DType => (dtypeFamily(result) === "float" ? "f32" : result);
 
 type Internal = { staging: Staging; spec?: OpSpec; ctx?: OpCtx };
 const stagingCache = new WeakMap<TilePlan, Map<string, Internal>>();
@@ -95,10 +101,13 @@ function isComputedInTask(plan: TilePlan, tensorId: string): boolean {
 
 /**
  * Find the contraction a tiled tensor's tasks perform: back from the tensor
- * through pointwise operations, following the one operand each of them takes
- * from inside the task. Stops with a reason at an operation that is neither
- * pointwise nor a contraction, at one with no operand computed in the task,
- * and at one with two.
+ * through pointwise operations and through data movement that reads one box
+ * per box (`OpSpec.boxToBox`, and a permuting equation), following the one
+ * operand each of them takes from inside the task. Stops with a reason at an
+ * operation that is none of those nor a contraction, at one with no operand
+ * computed in the task, and at one with two. Every operation walked through
+ * maps one box to one box, which is what lets a task's accumulator be one box
+ * of the contraction's result (`taskSteps`).
  */
 function findContraction(
   plan: TilePlan,
@@ -111,15 +120,17 @@ function findContraction(
   for (;;) {
     const node = producerNode(graph, tensor)!;
     const spec = getOp(node.op)!;
+    const ctx = { inShapes: graph.shapesOf(node.inputs), outShapes: graph.shapesOf(node.outputs), attrs: node.attrs };
     if (spec.iteration) {
-      const ctx = { inShapes: graph.shapesOf(node.inputs), outShapes: graph.shapesOf(node.outputs), attrs: node.attrs };
-      // An equation that sums nothing - a transpose, an outer product - has
-      // one term per result element and no reduction to divide.
-      if (spec.iteration(ctx).axes.some((axis) => axis.role === "reduced"))
-        return { node: node.id, output: tensor, epilogue };
-      return { reason: `${name(tensor)} is computed by ${opLabel(node)}, which reduces no axis` };
-    }
-    if (!spec.pointwise)
+      const domain = spec.iteration(ctx);
+      if (domain.axes.some((axis) => axis.role === "reduced")) return { node: node.id, output: tensor, epilogue };
+      // An equation that sums nothing has one term per result element and no
+      // reduction to divide. With one operand whose indices are all different
+      // it is a permutation, which only rearranges what is behind it; an outer
+      // product or a diagonal is where the walk stops.
+      if (node.inputs.length !== 1 || new Set(domain.inputs[0]).size !== domain.inputs[0].length)
+        return { reason: `${name(tensor)} is computed by ${opLabel(node)}, which reduces no axis` };
+    } else if (!spec.pointwise && !(typeof spec.boxToBox === "function" ? spec.boxToBox(ctx) : spec.boxToBox))
       return { reason: `${name(tensor)} is computed by ${opLabel(node)}, which is not a contraction` };
     const computed = [...new Set(node.inputs.filter((id) => isComputedInTask(plan, id)))];
     if (computed.length === 0)
@@ -187,7 +198,7 @@ function buildStaging(plan: TilePlan, tensorId: string): Internal {
     return { axis, label, extent, chunk: size, count: Math.max(1, Math.ceil(extent / size)) };
   });
   const outDType = graph.tensors[found.output].dtype;
-  const accumulator = declared?.accumulator ?? (dtypeFamily(outDType) === "float" ? "f32" : outDType);
+  const accumulator = declared?.accumulator ?? defaultAccumulator(outDType);
   if (!Object.prototype.hasOwnProperty.call(DTYPE_BYTES, accumulator)) fail(`"${accumulator}" is not a dtype an accumulator can have`);
   else if (dtypeFamily(accumulator) !== dtypeFamily(outDType))
     fail(
@@ -265,8 +276,8 @@ export function taskSteps(plan: TilePlan, task: TaskRef, cone?: BoundedCone): Ta
     !sameBox(demand.seed.region.boxes[0], tile)
   )
     throw new Error(`the cone given for task [${task.coord.join(", ")}] of "${task.tensorId}" is another task's`);
-  // The epilogue is a chain of pointwise operations from one tile, so what it
-  // needs of the contraction's result is one box. Anything else is a fault in
+  // The epilogue is a chain of pointwise operations and box-to-box views from
+  // one tile, so what it needs of the contraction's result is one box. Anything else is a fault in
   // the walk above, not in the plan.
   const region = demand.tensors.get(staging.output)?.region;
   if (!region || region.boxes.length !== 1 || !region.exact)

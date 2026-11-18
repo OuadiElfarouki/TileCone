@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo } from "react";
+import type { DType } from "../../core/dtypes";
 import { regionSliceExprs, type Figure } from "../../core/metrics";
+import type { Work } from "../../core/plan/interfaces";
 import type { TaskRef, TilePlan } from "../../core/plan/plan";
 import {
   familyPayload,
@@ -9,11 +11,28 @@ import {
   taskSteps,
   type Staging,
 } from "../../core/plan/steps";
+import { planTimeBound } from "../../core/plan/time-bound";
+import { DTYPE_TO_DSL } from "../../parse/bind";
 import { formatBytes, formatFigure, fmt } from "../../view/format";
-import { budgetVerdict, formatBudgetBytes, parseBudgetBytes, parseBytes, parseChunk, reducedAxisNames, withChunk, type Verdict } from "../../view/plan-steps";
+import {
+  accumulatorChoices,
+  budgetVerdict,
+  formatBudgetBytes,
+  parseBudgetBytes,
+  parseBytes,
+  parseChunk,
+  parseOrder,
+  reducedAxisNames,
+  withAccumulator,
+  withChunk,
+  withOrder,
+  type Verdict,
+} from "../../view/plan-steps";
+import { formatRate, parseRate, timeBoundText } from "../../view/plan-time";
 import { useStore } from "../../state/store";
 import { DraftField } from "../chrome/DraftField";
 import { useExplanation } from "../chrome/Explain";
+import "./PlanSteps.css";
 
 /** Steps of a task above this are not all measured in the panel; the step
  * shown still is. */
@@ -93,6 +112,77 @@ export function PlanBudget(): React.ReactElement {
 }
 
 /**
+ * The two rates the time bound divides by, typed like the budget, and the
+ * bound they give for the current plan's whole-plan work. Both are upper
+ * limits the engineer states, so the bound is a lower one and says so.
+ */
+export function PlanRates({ total }: { total: Work }): React.ReactElement {
+  const rates = useStore((s) => s.planRates);
+  const setPlanRates = useStore((s) => s.setPlanRates);
+  const bound = useMemo(() => planTimeBound(total, rates), [total, rates]);
+  const text = bound ? timeBoundText(bound) : null;
+  const without = (key: "flopsPerSecond" | "bytesPerSecond") => {
+    const next = { ...rates };
+    delete next[key];
+    return next;
+  };
+  return (
+    <>
+      <div className="plan-budget plan-rates" role="group" aria-label="rates">
+        <span className="plan-budget-key">rates</span>
+        <label>
+          <span className="muted">compute</span>
+          <DraftField
+            value={rates.flopsPerSecond === undefined ? "unset" : formatRate(rates.flopsPerSecond, "FLOP/s")}
+            parse={parseRate}
+            apply={(rate) =>
+              setPlanRates(rate === "none" ? without("flopsPerSecond") : { ...rates, flopsPerSecond: rate })
+            }
+            label="peak FLOPs per second"
+            title="the peak arithmetic rate, an upper limit: typed as 36e12, 36 T or 36 TFLOP/s; empty for none"
+            invalidTitle="expected a rate such as 36e12, 36 T or 36 TFLOP/s, or nothing for none"
+            className="box-range plan-budget-field"
+          />
+        </label>
+        <label>
+          <span className="muted">memory</span>
+          <DraftField
+            value={rates.bytesPerSecond === undefined ? "unset" : formatRate(rates.bytesPerSecond, "B/s")}
+            parse={parseRate}
+            apply={(rate) =>
+              setPlanRates(rate === "none" ? without("bytesPerSecond") : { ...rates, bytesPerSecond: rate })
+            }
+            label="memory bandwidth in bytes per second"
+            title="the bandwidth the bytes read and written cross, an upper limit: typed as 1.8 TB/s or 900e9; empty for none"
+            invalidTitle="expected a rate such as 1.8 TB/s or 900e9, or nothing for none"
+            className="box-range plan-budget-field"
+          />
+        </label>
+      </div>
+      {text && (
+        <>
+          <p className="plan-time">
+            time {text.bound ?? "no bound"}
+            {/* One span per term, so a line breaks between terms and not inside a figure. */}
+            {text.terms.map((term) => (
+              <span className="muted plan-time-term" key={term}> · {term}</span>
+            ))}
+          </p>
+          {text.notes.map((note) => (
+            <p className="hint" key={note}>{note}</p>
+          ))}
+          <p className="hint">
+            A lower bound under the stated rates, not a run time: it assumes the counted arithmetic is
+            executed and the distinct bytes read and written cross that bandwidth. Cache residency or
+            another algorithm can break those assumptions.
+          </p>
+        </>
+      )}
+    </>
+  );
+}
+
+/**
  * One tiled tensor's steps, under its row: a chunk per reduced axis, the steps
  * per task that gives, and the family's largest step and accumulator against
  * the budget. A tensor without steps says why in a word, and in full on hover.
@@ -105,6 +195,7 @@ export function TensorSteps({ plan, tensorId }: { plan: TilePlan; tensorId: stri
   const names = useMemo(() => (staging.staged ? reducedAxisNames(plan, staging) : []), [plan, staging]);
   const name = plan.graph.tensors[tensorId].name;
   const declared = plan.steps.get(tensorId);
+  const choices = useMemo(() => (staging.staged ? accumulatorChoices(plan, staging) : []), [plan, staging]);
 
   const measured = payload.status === "measured" ? payload : null;
   const stepVerdict = measured ? budgetVerdict(measured.stepBytes, budget.stepBytes) : null;
@@ -136,6 +227,37 @@ export function TensorSteps({ plan, tensorId }: { plan: TilePlan; tensorId: stri
           <span className="muted">
             {staging.steps} step{staging.steps === 1 ? "" : "s"} per task
           </span>
+          {choices.length > 1 && (
+            <label
+              className="plan-steps-choice"
+              title="the dtype one task's running sum is held in; the cast to the result's dtype is in the epilogue"
+            >
+              <span className="muted">accumulate in</span>
+              <select
+                value={staging.accumulator}
+                onChange={(e) => setPlanSteps(tensorId, withAccumulator(declared, e.target.value as DType, plan, staging))}
+                aria-label={`${name} accumulator dtype`}
+              >
+                {choices.map((dtype) => (
+                  <option key={dtype} value={dtype}>{DTYPE_TO_DSL[dtype]}</option>
+                ))}
+              </select>
+            </label>
+          )}
+          {staging.reduced.length > 1 && (
+            <label className="plan-steps-choice">
+              <span className="muted">order</span>
+              <DraftField
+                value={names.join(", ")}
+                parse={(text) => parseOrder(text, staging, names)}
+                apply={(order) => setPlanSteps(tensorId, withOrder(declared, order, staging))}
+                label={`${name} loop order`}
+                title="the reduced axes, outermost loop first; the steps of a task run in this order"
+                invalidTitle={`expected each reduced axis once: ${names.join(", ")}`}
+                className="box-range plan-order-field"
+              />
+            </label>
+          )}
         </>
       ) : (
         <span className="muted" title={`${staging.reason}, so a task has no reduction to divide`}>
@@ -255,7 +377,7 @@ export function TaskStepsSection({ plan, task }: { plan: TilePlan; task: TaskRef
                 limit={budget.accumulatorBytes}
                 what="this task's accumulator"
               />
-              <span className="muted"> · {staged.accumulator.dtype}</span>
+              <span className="muted"> · {DTYPE_TO_DSL[staged.accumulator.dtype]}</span>
               <pre className="plan-slice">
                 {nameOf(staged.staging.output)}[{staged.outBox.map((I) => `${I.lo}:${I.hi}`).join(", ")}]
               </pre>

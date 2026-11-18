@@ -318,6 +318,18 @@ export interface OpSpec {
   pointwise?: true;
 
   /**
+   * A single-input operation that moves data without computing, and reads one
+   * exact box of its input for any one box of its output: a permutation, a
+   * unit-stride slice, a broadcast. A function where that depends on the
+   * attributes. After a contraction such an operation rearranges the finished
+   * result, so a plan walks through it to the contraction as it does through
+   * a pointwise one (`core/plan/steps.ts`). An operation whose output box can
+   * read nothing (a pad) or several boxes (a reshape, a strided slice) does
+   * not declare it.
+   */
+  boxToBox?: true | ((ctx: OpCtx) => boolean);
+
+  /**
    * This operation's arithmetic is not known, so no total may span it.
    *
    * Different from returning zero, which is what a data-movement operation

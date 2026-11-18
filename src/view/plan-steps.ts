@@ -3,9 +3,10 @@
  * Pure: the panel renders what these return, and the tests read them directly.
  */
 
+import { DTYPES, dtypeFamily, type DType } from "../core/dtypes";
 import { nodeById } from "../core/graph";
 import type { StepSpec, TilePlan } from "../core/plan/plan";
-import type { Staged } from "../core/plan/steps";
+import { defaultAccumulator, type Staged } from "../core/plan/steps";
 import type { Budget } from "../core/plan/sweep";
 import { formatBytes } from "./format";
 
@@ -17,7 +18,9 @@ import { formatBytes } from "./format";
  * internal `k` the source never wrote. The reader knows the axis by the name
  * they gave it on an operand, or failing that by the symbol that sizes it, so
  * those come first; the label is the fallback, and also what two axes fall
- * back to when their preferred names are the same.
+ * back to when their preferred names are the same. If that fallback collides
+ * with another preferred name, use loop labels throughout so every axis can
+ * be named unambiguously in the order field.
  */
 export function reducedAxisNames(plan: TilePlan, staging: Staged): string[] {
   const node = nodeById(plan.graph, staging.node)!;
@@ -38,9 +41,10 @@ export function reducedAxisNames(plan: TilePlan, staging: Staged): string[] {
     if (symbols.size === 1) return [...symbols][0];
     return axis.label;
   });
-  return preferred.map((name, i) =>
+  const names = preferred.map((name, i) =>
     preferred.filter((other) => other === name).length === 1 ? name : staging.reduced[i].label
   );
+  return new Set(names).size === names.length ? names : staging.reduced.map((axis) => axis.label);
 }
 
 /**
@@ -56,6 +60,15 @@ export function parseChunk(text: string, extent: number): number | "whole" | nul
   return value === extent ? "whole" : value;
 }
 
+/** A declaration with empty parts left out, or null when nothing is declared. */
+function declaration(chunk: Record<string, number>, order: readonly string[] | undefined, accumulator: DType | undefined): StepSpec | null {
+  const next: { chunk?: Record<string, number>; order?: readonly string[]; accumulator?: DType } = {};
+  if (Object.keys(chunk).length) next.chunk = chunk;
+  if (order?.length) next.order = order;
+  if (accumulator) next.accumulator = accumulator;
+  return Object.keys(next).length ? next : null;
+}
+
 /**
  * A step declaration with one axis's chunk set or cleared, or null when that
  * leaves nothing declared. The loop order and accumulator are kept.
@@ -64,11 +77,51 @@ export function withChunk(spec: StepSpec | undefined, label: string, chunk: numb
   const chunks = { ...(spec?.chunk ?? {}) };
   if (chunk === "whole") delete chunks[label];
   else chunks[label] = chunk;
-  const next: { chunk?: Record<string, number>; order?: readonly string[]; accumulator?: StepSpec["accumulator"] } = {};
-  if (Object.keys(chunks).length) next.chunk = chunks;
-  if (spec?.order?.length) next.order = spec.order;
-  if (spec?.accumulator) next.accumulator = spec.accumulator;
-  return Object.keys(next).length ? next : null;
+  return declaration(chunks, spec?.order, spec?.accumulator);
+}
+
+/** The reduced axes' labels in the order the operation declares them: the
+ * loop order of a tensor that declares none. */
+export const defaultOrder = (staging: Staged): string[] =>
+  staging.domain.axes.filter((axis) => axis.role === "reduced").map((axis) => axis.label);
+
+/**
+ * A loop order as typed: every reduced axis once, outermost first, by the name
+ * the panel shows for it or by its loop label, separated by commas or spaces.
+ * `names` is parallel to `staging.reduced`. Returns the labels, or null.
+ */
+export function parseOrder(text: string, staging: Staged, names: readonly string[]): string[] | null {
+  const tokens = text.trim().split(/[\s,]+/).filter(Boolean);
+  if (tokens.length !== staging.reduced.length) return null;
+  const labels = tokens.map((token) => {
+    const byName = names.indexOf(token);
+    if (byName >= 0) return staging.reduced[byName].label;
+    return staging.reduced.find((axis) => axis.label === token)?.label;
+  });
+  if (labels.some((label) => label === undefined) || new Set(labels).size !== labels.length) return null;
+  return labels as string[];
+}
+
+/** A step declaration with the loop order set; the operation's own order is
+ * no declaration. Null when that leaves nothing declared. */
+export function withOrder(spec: StepSpec | undefined, order: readonly string[], staging: Staged): StepSpec | null {
+  const own = defaultOrder(staging);
+  const declared = order.every((label, i) => label === own[i]) ? undefined : [...order];
+  return declaration({ ...(spec?.chunk ?? {}) }, declared, spec?.accumulator);
+}
+
+/** The dtypes a tensor's running sum may be held in: the result's own kind of
+ * number, in the engine's dtype order. */
+export function accumulatorChoices(plan: TilePlan, staging: Staged): DType[] {
+  const family = dtypeFamily(plan.graph.tensors[staging.output].dtype);
+  return DTYPES.filter((dtype) => dtypeFamily(dtype) === family);
+}
+
+/** A step declaration with the accumulator dtype set; the default dtype is no
+ * declaration. Null when that leaves nothing declared. */
+export function withAccumulator(spec: StepSpec | undefined, dtype: DType, plan: TilePlan, staging: Staged): StepSpec | null {
+  const own = defaultAccumulator(plan.graph.tensors[staging.output].dtype);
+  return declaration({ ...(spec?.chunk ?? {}) }, spec?.order, dtype === own ? undefined : dtype);
 }
 
 const UNITS: Record<string, number> = { b: 1, kb: 1024, kib: 1024, mb: 1 << 20, mib: 1 << 20, gb: 1 << 30, gib: 1 << 30 };

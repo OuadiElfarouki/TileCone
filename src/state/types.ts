@@ -4,6 +4,7 @@ import { Graph, ResolvedGraph } from "../core/graph";
 import { PlanReport, TaskSupply, Work } from "../core/plan/interfaces";
 import { StepSpec, TaskRef, TilePlan } from "../core/plan/plan";
 import type { Budget, Sweep } from "../core/plan/sweep";
+import type { TimeBoundRates } from "../core/plan/time-bound";
 import { PropResult } from "../core/propagate";
 import { Box, Region } from "../core/region";
 import { CompilerDiagnostic } from "../parse/compiler";
@@ -74,6 +75,8 @@ export type WorkspaceRestore = {
   planSteps?: Record<string, StepSpec>;
   /** The stated budget; absent restores the default preset's. */
   planBudget?: Budget;
+  /** The stated rates of the time bound; absent restores none. */
+  planRates?: TimeBoundRates;
   /** The inspected task, which must be a tile of `planTiles`. */
   planTask?: TaskRef | null;
   /**
@@ -336,6 +339,13 @@ export type State = {
    */
   planBudget: Budget;
   /**
+   * The rates the time bound divides by (`core/plan/time-bound`): peak FLOPs
+   * per second and bytes per second, each an upper limit the engineer states,
+   * either one absent. Like the budget it describes a machine: a graph
+   * replacement keeps it, a link carries it, and it is not an undo step.
+   */
+  planRates: TimeBoundRates;
+  /**
    * The last sweep asked for. Transient: never saved or shared, and reset by a
    * graph replacement or a budget change, since its rows are plans of one graph
    * within one budget. `current` sweeps the set of tensors the plan tiles;
@@ -460,6 +470,9 @@ export type State = {
   setPlanSteps: (tensorId: string, steps: StepSpec | null) => void;
   /** State the budget. One that is not positive, finite numbers changes nothing. */
   setPlanBudget: (budget: Budget) => void;
+  /** State the time bound's rates. One present that is not a positive, finite
+   * number changes nothing. */
+  setPlanRates: (rates: TimeBoundRates) => void;
   /** Sweep the plans within the budget, in the Worker where there is one. */
   runSweep: (scope: SweepScope) => Promise<void>;
   /** Drop the sweep's result, ending one that is running. */

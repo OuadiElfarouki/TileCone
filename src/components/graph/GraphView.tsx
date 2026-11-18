@@ -28,7 +28,7 @@ import { GridControls } from "../chrome/GridControls";
 import { LayoutControls } from "../chrome/LayoutControls";
 import { ViewModeBar } from "../chrome/ViewModeBar";
 import { useFrameThrottle } from "../hooks/useFrameThrottle";
-import { activeCanvasTool, focusOperation, graphIsInteractive, involvedTensorIds, layoutMovable, PANEL_RAIL } from "../../view/workspace";
+import { activeCanvasTool, focusOperation, graphIsInteractive, involvedTensorIds, layoutMovable } from "../../view/workspace";
 import { isPrimaryPress } from "../pointer";
 import { useMoveModifier } from "../hooks/useMoveModifier";
 import { useGraphLayout } from "../hooks/useGraphLayout";

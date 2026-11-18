@@ -17,10 +17,11 @@ describe("what a sweep left out", () => {
   it("names each limit that bit, the ones that weaken the rows first", () => {
     const caveats = sweepCaveats(counts({
       fusionSets: 1, fusionSetsTotal: 128, setsSkipped: 8, setsInexact: 2, overTasks: 36, overSteps: 1,
-      cappedUnresolved: 1, combinationsDropped: 5,
+      cappedUnresolved: 1, combinationsDropped: 5, chunkingsCapped: 3,
     }));
     expect(caveats.map((c) => c.split(":")[0].split(".")[0])).toEqual([
       "5 partial combinations dropped at the plan limit",
+      "3 candidate tile extents from a capped chunk search",
       "8 fusion choices not reached within the work limit",
       "2 fusion choices not searched",
       "117 fusion choices not considered",
@@ -37,8 +38,18 @@ describe("what a sweep left out", () => {
 
   it("warns about capped searches even when all accepted extents were resolved", () => {
     expect(sweepCaveats(counts({ chunkingsCapped: 1, cappedUnresolved: 0 }))).toEqual([
-      expect.stringContaining("fewer steps or a smaller step payload may exist among untried chunkings"),
+      "1 candidate tile extent from a capped chunk search: fewer steps or a smaller step payload may exist among untried chunkings.",
     ]);
+  });
+
+  it("describes capped candidates even when pruning or the row limit removes them", () => {
+    const graph = compileDSL(`A = Tensor(4, 16, 16, 16, 16)\nB = Tensor(16, 16, 16, 16, 4)\nY = einsum("iabcd,abcdj->ij", A, B)`).resolved;
+    const result = sweepPlans(graph, { budget: { stepBytes: 1e9 }, tiled: [["Y"]], maxRows: 1 });
+    expect(result.rows).toHaveLength(1);
+    expect(result.counts.chunkingsCapped).toBeGreaterThan(result.rows.length);
+    const caveat = sweepCaveats(result.counts).find((text) => text.includes("capped chunk search"))!;
+    expect(caveat).toContain(`${result.counts.chunkingsCapped} candidate tile extents`);
+    expect(caveat).not.toContain("listed");
   });
 });
 
@@ -78,5 +89,14 @@ describe("a sweep's summary and rows", () => {
     const plan = tilePlan(g, row.tiles);
     expect(rowIsCurrent(row, tilePlan(g, row.tiles, { B: {} }), plan)).toBe(true);
     expect(rowIsCurrent(row, tilePlan(g, row.tiles, { B: { accumulator: "f32" } }), plan)).toBe(false);
+  });
+
+  it("passes on an error that is not about step declarations", () => {
+    const g = compileDSL('A = Tensor(4, 4)\nB = relu(A)').resolved;
+    const row = { tiles: { B: [2, 2] }, steps: {} };
+    const plan = tilePlan(g, row.tiles);
+    // The current plan tiles B with the row's extents, but the row's plan does
+    // not tile it: staging it is not a declaration error, and is not hidden.
+    expect(() => rowIsCurrent(row, plan, tilePlan(g, {}))).toThrow(/does not tile/);
   });
 });

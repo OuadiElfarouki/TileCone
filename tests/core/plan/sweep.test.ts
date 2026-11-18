@@ -230,6 +230,24 @@ C = matmul(A, B)
     expect(row.accumulatorBytes).toBe(1024);
   });
 
+  it("keeps a declared accumulator dtype, measures with it, and drops a declaration that does not fit", () => {
+    const options = { budget: { stepBytes: 2048, ...bounds }, ...limits };
+    const largestTile = (rows: readonly { tiles: Record<string, number[]> }[]) =>
+      Math.max(...rows.map((r) => r.tiles.C[0] * r.tiles.C[1]));
+    const plain = sweepPlans(graph, options);
+    const half = sweepPlans(graph, { ...options, declared: { C: { accumulator: "f16" } } });
+    const row = half.rows.find((r) => r.tiles.C[0] * r.tiles.C[1] === 512)!;
+    expect(row.perTensor.C.accumulatorBytes).toBe(1024);
+    // A float16 sum is half the bytes, so a tile of twice the elements is within the bound.
+    expect(largestTile(plain.rows)).toBe(256);
+    expect(largestTile(half.rows)).toBe(512);
+    for (const r of half.rows) {
+      expect(r.steps.C?.accumulator).toBe("f16");
+      expect(stagingOf(tilePlan(graph, r.tiles, r.steps), "C")).toMatchObject({ accumulator: "f16" });
+    }
+    expect(sweepPlans(graph, { ...options, declared: { C: { order: ["nope"] } } })).toEqual(plain);
+  });
+
   it("counts what it did not measure and did not form", () => {
     const sweep = sweepPlans(graph, { budget: { stepBytes: 99 * 1024, ...bounds }, taskBudget: 64 });
     expect(sweep.counts.overTasks).toBeGreaterThan(0);
@@ -326,7 +344,8 @@ Y = einsum("abc,bcd,de->ae", A, B, C)
     // search leaves chunk 1 of b and c out.
     const sweep = sweepPlans(graph, { budget: { stepBytes: 10 }, tiled: [["Y"]] });
     expect(sweep.rows).toEqual([]);
-    expect(sweep.counts).toMatchObject({ chunkingsCapped: 1, cappedUnresolved: 1, overBudget: 0 });
+    // No chunking was chosen, so no candidate rests on a capped search.
+    expect(sweep.counts).toMatchObject({ chunkingsCapped: 0, cappedUnresolved: 1, overBudget: 0 });
     // Below the smallest payload of any chunking it is over the budget.
     const under = sweepPlans(graph, { budget: { stepBytes: 5 }, tiled: [["Y"]] });
     expect(under.counts).toMatchObject({ cappedUnresolved: 0, overBudget: 1 });

@@ -17,7 +17,7 @@ import { idRecord, MAX_NODE_OFFSET, operationForTensor, withHues } from "../view
 import { planRestoreArtifact } from "../worker/analysis-jobs";
 import type { PlanRestoreArtifact } from "../worker/analysis-protocol";
 import { recompute } from "./analysis";
-import { restoredKeptPlans, NO_PLAN } from "./plan";
+import { isRates, presentRates, restoredKeptPlans, NO_PLAN } from "./plan";
 import { State, WorkspaceRestore } from "./types";
 
 export function loadResolvedGraph(
@@ -205,7 +205,7 @@ export function installedDSLState(
  */
 export function experimentWorkspace(
   text: string,
-  state: Pick<State, "direction" | "showEntangled" | "tileScale" | "snapToGrid" | "axisMode" | "planBudget">
+  state: Pick<State, "direction" | "showEntangled" | "tileScale" | "snapToGrid" | "axisMode" | "planBudget" | "planRates">
 ): WorkspaceRestore | null {
   const example = EXAMPLES.find((candidate) => candidate.dsl === text);
   const experiment = example?.experiment;
@@ -219,6 +219,7 @@ export function experimentWorkspace(
     snapToGrid: state.snapToGrid,
     axisMode: state.axisMode,
     planBudget: state.planBudget,
+    planRates: state.planRates,
     parts: selection
       ? [{ tensorId: selection.tensor, box: selection.box.map(([lo, hi]) => ({ lo, hi })) }]
       : null,
@@ -306,6 +307,8 @@ export function restoredWorkspaceState(
   // the graph and the tiling refuses the whole restore.
   const planBudget = workspace.planBudget ?? DEFAULT_BUDGET;
   if (!isBudget(planBudget)) throw new Error("invalid budget");
+  const planRates = workspace.planRates ?? {};
+  if (!isRates(planRates)) throw new Error("invalid rates");
   const planSteps = idRecord(workspace.planSteps);
   const checkedPlan = tilePlan(resolved, planTiles, planSteps);
   checkSteps(checkedPlan);
@@ -316,6 +319,7 @@ export function restoredWorkspaceState(
   const plan = {
     planTiles, planSteps, planTask: task,
     planBudget,
+    planRates: presentRates(planRates),
     plan: Object.keys(planTiles).length ? checkedPlan : null,
     planSupply: restored.supply,
   };

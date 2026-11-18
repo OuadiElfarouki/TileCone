@@ -1,0 +1,23 @@
+/* A tensor's closed forms, under its steps and indented with them. */
+.plan-laws {
+  flex: 1 0 100%; min-width: 0; margin: -3px 0 5px; padding-left: 10px;
+  border-left: 2px solid var(--line); font-size: var(--t-small);
+}
+.plan-laws > summary { cursor: pointer; color: var(--accent); }
+.plan-laws-head { margin-top: 4px; font: 600 var(--t-small)/1.5 var(--mono); color: var(--muted); }
+.plan-laws-note { margin: 1px 0 2px; }
+.plan-laws .plan-laws-rows { font-size: var(--t-small); }
+/* An expression can be longer than the narrowest inspector is wide: it wraps
+   at any point rather than widening the panel. */
+.plan-laws code { overflow-wrap: anywhere; white-space: normal; }
+/* A figure is one unit: `= 1.8 KB` never splits between the sign, the number
+   and the unit. As an atomic inline it can still move to the next line. */
+.plan-laws-rows dd > span { display: inline-block; white-space: nowrap; }
+/* Beside a label column an expression gets a third of a narrow panel and
+   wraps every few symbols; below its label it gets the whole width. */
+.plan-laws { container-type: inline-size; }
+@container (max-width: 340px) {
+  .plan-laws .plan-laws-rows { grid-template-columns: minmax(0, 1fr); row-gap: 0; }
+  .plan-laws .plan-laws-rows dd { padding-left: 8px; margin-bottom: 3px; }
+}
+

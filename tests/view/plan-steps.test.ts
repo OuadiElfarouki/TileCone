@@ -3,7 +3,10 @@ import { compileDSL } from "../../src/parse/compiler";
 import { tilePlan } from "../../src/core/plan/plan";
 import { stagingOf, type Staged } from "../../src/core/plan/steps";
 import { formatBytes } from "../../src/view/format";
-import { budgetVerdict, formatBudgetBytes, parseBudgetBytes, parseBytes, parseChunk, reducedAxisNames, withChunk } from "../../src/view/plan-steps";
+import {
+  accumulatorChoices, budgetVerdict, defaultOrder, formatBudgetBytes, parseBudgetBytes, parseBytes, parseChunk, parseOrder,
+  reducedAxisNames, withAccumulator, withChunk, withOrder,
+} from "../../src/view/plan-steps";
 
 const names = (src: string, tensorId: string, tile: number[]) => {
   const plan = tilePlan(compileDSL(src).resolved, { [tensorId]: tile });
@@ -26,6 +29,18 @@ describe("what a reduced axis is called", () => {
   it("falls back to labels for axes whose preferred names are the same", () => {
     // Both reduced axes are sized by N, so the symbol names neither.
     expect(names(`N = 4\nA = Tensor(3, N, N)\nB = Tensor(N, N, 5)\nC = einsum("ijk,jkl->il", A, B)`, "C", [3, 5])).toEqual(["j", "k"]);
+  });
+
+  it("round-trips the order when a preferred name collides with a fallback label", () => {
+    const graph = compileDSL(`k = 3\nN = 4\nA = Tensor(k, N, N)\nB = Tensor(k, N, N)\nY = einsum("jkl,jkl->", A, B)`).resolved;
+    for (const order of [["j", "k", "l"], ["l", "k", "j"]]) {
+      const plan = tilePlan(graph, { Y: [] }, { Y: { order } });
+      const staging = stagingOf(plan, "Y") as Staged;
+      const displayed = reducedAxisNames(plan, staging);
+      expect(displayed).toEqual(order);
+      expect(parseOrder(displayed.join(", "), staging, displayed)).toEqual(order);
+      expect(parseOrder([...displayed].reverse().join(", "), staging, displayed)).toEqual([...order].reverse());
+    }
   });
 });
 
@@ -84,5 +99,32 @@ describe("a payload against the budget", () => {
     expect(budgetVerdict({ value: 90, status: "lower" }, 100)).toBe("unknown");
     expect(budgetVerdict({ value: 90, status: "approximate" }, 100)).toBe("unknown");
     expect(budgetVerdict({ value: null, status: "unknown" }, 100)).toBe("unknown");
+  });
+});
+
+describe("a loop order and an accumulator dtype as declared", () => {
+  const src = 'A = Tensor(batch=2, rows=3, cols=4, dtype=float16)\nB = Tensor(3, 4, 5, dtype=float16)\nC = einsum("ijk,jkl->il", A, B)';
+  const plan = tilePlan(compileDSL(src).resolved, { C: [1, 2] });
+  const staging = stagingOf(plan, "C") as Staged;
+  const names = reducedAxisNames(plan, staging);
+
+  it("reads an order by shown name or loop label, each axis once", () => {
+    expect(names).toEqual(["rows", "cols"]);
+    expect(defaultOrder(staging)).toEqual(["j", "k"]);
+    expect(parseOrder("cols, rows", staging, names)).toEqual(["k", "j"]);
+    expect(parseOrder(" k  j ", staging, names)).toEqual(["k", "j"]);
+    for (const bad of ["", "rows", "rows rows", "rows, l", "rows cols k"]) expect(parseOrder(bad, staging, names)).toBeNull();
+  });
+
+  it("declares nothing for the operation's own order and the default accumulator", () => {
+    const chunked = { chunk: { j: 1 } };
+    expect(withOrder(chunked, ["k", "j"], staging)).toEqual({ chunk: { j: 1 }, order: ["k", "j"] });
+    expect(withOrder({ order: ["k", "j"] }, ["j", "k"], staging)).toBeNull();
+    expect(accumulatorChoices(plan, staging)).toEqual(["f32", "f16", "bf16", "f8"]);
+    expect(withAccumulator(chunked, "f16", plan, staging)).toEqual({ chunk: { j: 1 }, accumulator: "f16" });
+    expect(withAccumulator({ accumulator: "f16" }, "f32", plan, staging)).toBeNull();
+    // Every declaration these build is one the engine accepts.
+    for (const spec of [withOrder(chunked, ["k", "j"], staging)!, withAccumulator(chunked, "f16", plan, staging)!])
+      expect(stagingOf(tilePlan(plan.graph, { C: [1, 2] }, { C: spec }), "C").staged).toBe(true);
   });
 });

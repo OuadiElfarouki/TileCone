@@ -7,6 +7,7 @@ import type { DType } from "../core/dtypes";
 import type { StepSpec, TaskRef } from "../core/plan/plan";
 import { DEFAULT_BUDGET, sameBudget } from "../core/plan/presets";
 import type { Budget } from "../core/plan/sweep";
+import type { TimeBoundRates } from "../core/plan/time-bound";
 import { MAX_KEPT_PLANS } from "./plan";
 import type { State, WorkspaceRestore } from "./types";
 
@@ -71,6 +72,11 @@ export type WorkspaceLink = {
    * made at the default reads as one written before budgets existed.
    */
   budget?: { s: number; a?: number };
+  /**
+   * Optional: the stated rates of the time bound, `f` FLOPs per second and `b`
+   * bytes per second. Written only when one is stated.
+   */
+  rates?: { f?: number; b?: number };
   /** Optional: present only when the link was made in the Plan view. */
   tab?: "plan";
 };
@@ -225,6 +231,14 @@ export function parseWorkspaceLink(value: unknown): WorkspaceLink | null {
           (b.a !== undefined && !positive(b.a)) || Object.keys(b).some((key) => key !== "s" && key !== "a"))
         return null;
     }
+    if (raw.rates !== undefined) {
+      const r = raw.rates as { f?: unknown; b?: unknown } | null;
+      const positive = (n: unknown) => typeof n === "number" && Number.isFinite(n) && n > 0;
+      if (!r || typeof r !== "object" || Array.isArray(r) || (r.f === undefined && r.b === undefined) ||
+          (r.f !== undefined && !positive(r.f)) || (r.b !== undefined && !positive(r.b)) ||
+          Object.keys(r).some((key) => key !== "f" && key !== "b"))
+        return null;
+    }
     if (raw.steps !== undefined) {
       // Shape only: whether each declaration fits the graph is checked against
       // the compiled program, where a misfit refuses the restore.
@@ -245,6 +259,7 @@ export function parseWorkspaceLink(value: unknown): WorkspaceLink | null {
       ...(raw.kept?.length ? { kept: raw.kept } : {}),
       ...(raw.steps && Object.keys(raw.steps).length ? { steps: raw.steps } : {}),
       ...(raw.budget ? { budget: raw.budget } : {}),
+      ...(raw.rates ? { rates: raw.rates } : {}),
       ...(raw.tab ? { tab: raw.tab } : {}),
     };
   } catch {
@@ -288,10 +303,12 @@ export function planToLink(state: {
   planSteps?: Record<string, StepSpec>;
   /** Absent where the caller has no budget to write. */
   planBudget?: Budget;
+  /** Absent where the caller has no rates to write. */
+  planRates?: TimeBoundRates;
   planTask: TaskRef | null;
   keptPlans: readonly { tiles: Record<string, number[]> }[];
   inspectorTab: InspectorTab;
-}): Pick<WorkspaceLink, "plan" | "steps" | "budget" | "task" | "kept" | "tab"> {
+}): Pick<WorkspaceLink, "plan" | "steps" | "budget" | "rates" | "task" | "kept" | "tab"> {
   const tiled = Object.keys(state.planTiles).length > 0;
   const steps = Object.fromEntries(
     Object.entries(state.planSteps ?? {}).flatMap(([id, spec]) => {
@@ -311,6 +328,14 @@ export function planToLink(state: {
           budget: {
             s: state.planBudget.stepBytes,
             ...(state.planBudget.accumulatorBytes === undefined ? {} : { a: state.planBudget.accumulatorBytes }),
+          },
+        }
+      : {}),
+    ...(state.planRates && (state.planRates.flopsPerSecond !== undefined || state.planRates.bytesPerSecond !== undefined)
+      ? {
+          rates: {
+            ...(state.planRates.flopsPerSecond === undefined ? {} : { f: state.planRates.flopsPerSecond }),
+            ...(state.planRates.bytesPerSecond === undefined ? {} : { b: state.planRates.bytesPerSecond }),
           },
         }
       : {}),
@@ -361,6 +386,14 @@ export function linkToRestore(link: WorkspaceLink): WorkspaceRestore {
       : {}),
     ...(link.budget
       ? { planBudget: { stepBytes: link.budget.s, ...(link.budget.a === undefined ? {} : { accumulatorBytes: link.budget.a }) } }
+      : {}),
+    ...(link.rates
+      ? {
+          planRates: {
+            ...(link.rates.f === undefined ? {} : { flopsPerSecond: link.rates.f }),
+            ...(link.rates.b === undefined ? {} : { bytesPerSecond: link.rates.b }),
+          },
+        }
       : {}),
     planTask: link.task ? { tensorId: link.task.t, coord: link.task.at } : null,
     keptTilings: link.kept,

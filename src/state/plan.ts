@@ -5,6 +5,7 @@ import { PlanReport, taskSupplyOf } from "../core/plan/interfaces";
 import { StepSpec, TaskRef, tilePlan } from "../core/plan/plan";
 import { stagingOf } from "../core/plan/steps";
 import { isTile } from "../core/plan/tile-family";
+import type { TimeBoundRates } from "../core/plan/time-bound";
 import { defaultPlanTile } from "../view/tensor/seeds";
 import { idRecord, operationForTensor } from "../view/workspace";
 import { recordWorkspace, sameNumbers, sameSteps, sameTask, sameTiles } from "./history";
@@ -15,6 +16,26 @@ import { KeptPlan, State } from "./types";
  * three columns, which is what the inspector's width holds legibly.
  */
 export const MAX_KEPT_PLANS = 2;
+
+/** Stated rates: each one present is a finite, positive number, and nothing
+ * else is present. */
+export function isRates(value: unknown): value is TimeBoundRates {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const positive = (n: unknown) => typeof n === "number" && Number.isFinite(n) && n > 0;
+  return Object.entries(value).every(
+    ([key, rate]) => (key === "flopsPerSecond" || key === "bytesPerSecond") && (rate === undefined || positive(rate))
+  );
+}
+
+/** The rates with absent ones left out, so two statements of the same rates
+ * compare and serialize alike. */
+export const presentRates = (rates: TimeBoundRates): TimeBoundRates => ({
+  ...(rates.flopsPerSecond === undefined ? {} : { flopsPerSecond: rates.flopsPerSecond }),
+  ...(rates.bytesPerSecond === undefined ? {} : { bytesPerSecond: rates.bytesPerSecond }),
+});
+
+export const sameRates = (a: TimeBoundRates, b: TimeBoundRates): boolean =>
+  a.flopsPerSecond === b.flopsPerSecond && a.bytesPerSecond === b.bytesPerSecond;
 
 export const NO_PLAN = {
   planTiles: idRecord<number[]>(),

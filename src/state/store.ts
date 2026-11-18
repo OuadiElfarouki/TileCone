@@ -59,6 +59,7 @@ export const useStore = create<State>((set, get) => {
   replayDepth: idRecord<number>(),
   ...NO_PLAN,
   planBudget: DEFAULT_BUDGET,
+  planRates: {},
   sweep: { status: "idle" },
   keptPlans: [],
   planTrail: null,
