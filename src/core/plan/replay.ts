@@ -9,9 +9,9 @@
  * skipped; a run paints the union of its tasks, which is not a task's shape,
  * and the transport says how many tasks each run holds.
  *
- * At depth 1 a run's demand is the bounded cone of its tiles at the plan's
+ * At depth 1 a run's demand is the bounded cone of its tiles at its family's
  * frontier: what its tasks read from tiled tensors and graph inputs, and the
- * untiled tensors they compute. A cone relates each element on its own, so it
+ * intermediates they compute. A cone relates each element on its own, so it
  * is the union of those tasks' demand. Each further level follows the plan:
  * the tiled tensors read at one level are produced by the tasks whose tiles
  * meet that demand, and those tasks compute whole tiles, so the next level is

@@ -141,7 +141,7 @@ function bruteForce(graph: ResolvedGraph, budget: Budget): Brute[] {
       plans.push({
         tiles,
         steps,
-        key: [total.recomputed.value!, total.read.value! + total.written.value!, total.tasks, largest],
+        key: [total.recomputed.value!, total.read.value! + total.written.value!, total.largestTask.value!, largest],
       });
     }
   return plans.filter((a) => !plans.some((b) => beats(b.key, a.key)));
@@ -182,7 +182,7 @@ describe("the sweep lists what brute force lists", () => {
         // Every row is the plan's own report, and within the budget.
         const alone = planReport(tilePlan(graph, row.tiles, row.steps));
         expect(row.total).toEqual(alone.total);
-        expect([row.total.recomputed.value, row.total.read.value! + row.total.written.value!, row.total.tasks, row.stepBytes]).toEqual(truth.key);
+        expect([row.total.recomputed.value, row.total.read.value! + row.total.written.value!, row.total.largestTask.value, row.stepBytes]).toEqual(truth.key);
         expect(row.stepBytes).toBeLessThanOrEqual(budget.stepBytes);
         if (budget.accumulatorBytes !== undefined && row.accumulatorBytes !== null)
           expect(row.accumulatorBytes).toBeLessThanOrEqual(budget.accumulatorBytes);
@@ -198,9 +198,7 @@ A = Tensor(M, K, dtype=float16)
 B = Tensor(K, N, dtype=float16)
 C = matmul(A, B)
 `);
-  // With no bound on the accumulator, one task computing all of C beats every
-  // smaller tile on recomputation, bytes and task count, so these bound it at
-  // a 16 x 16 float32 tile.
+  // A 16 x 16 float32 accumulator: the tile these tests measure chunks on.
   const bounds = { accumulatorBytes: 1024 };
   // The task budget only bounds the work here: a 16 x 16 tiling is 16 tasks.
   const limits = { maxRows: 10_000, taskBudget: 32 };
@@ -273,11 +271,18 @@ C = matmul(A, B)
     expect(sweep.rows[0].tiles).toEqual({ Y: [] });
   });
 
-  it("without an accumulator bound, lists the one task that computes everything", () => {
+  it("without an accumulator bound, lists the one task that computes everything first, and many-task plans beside it", () => {
+    // One task moves the fewest bytes, so it leads the key order; it is not the
+    // only row, because every smaller tile has a smaller largest task.
     const sweep = sweepPlans(graph, { budget: { stepBytes: 99 * 1024 }, ...limits });
     expect(sweep.rows[0].tiles).toEqual({ C: [64, 64] });
     expect(sweep.rows[0].total.tasks).toBe(1);
     expect(sweep.rows[0].accumulatorBytes).toBe(64 * 64 * 4);
+    expect(sweep.rows[0].total.largestTask.value).toBe(sweep.rows[0].total.flops.value);
+    const most = Math.max(...sweep.rows.map((r) => r.total.tasks));
+    expect(most).toBeGreaterThanOrEqual(16);
+    const spread = sweep.rows.find((r) => r.total.tasks === most)!;
+    expect(spread.total.largestTask.value).toBe(spread.total.flops.value! / most);
   });
 
   it("refuses a budget that is not a positive number", () => {

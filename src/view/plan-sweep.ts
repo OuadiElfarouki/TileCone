@@ -6,6 +6,7 @@ import type { TilePlan } from "../core/plan/plan";
 import { stagingOf } from "../core/plan/steps";
 import { PlanError } from "../core/plan/tile-family";
 import type { Sweep, SweepRow } from "../core/plan/sweep";
+import { planTimeBound, type TimeBoundRates } from "../core/plan/time-bound";
 
 const plural = (n: number, one: string, many = `${one}s`): string => `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
 
@@ -75,4 +76,44 @@ export function rowIsCurrent(
       throw error;
     }
   });
+}
+
+export type SweepOrder = Readonly<{
+  /** Indices into the rows, in the order they are shown. */
+  order: number[];
+  /** Each row's time bound in seconds, by original index; null where no bound is established. */
+  bounds: (number | null)[];
+  basis: "time-bound" | "key";
+}>;
+
+/**
+ * The order the rows are shown in. The sweep compares plans by figures that do
+ * not depend on the stated rates, so its rows come back in the order of that
+ * comparison key, which is not an order by speed. With a rate stated the rows
+ * are shown by their time bound instead; the sort is stable, so ties keep the
+ * key order, and rows without a bound go last rather than being placed by a
+ * number that was not established.
+ */
+export function orderSweepRows(rows: readonly SweepRow[], rates: TimeBoundRates): SweepOrder {
+  const bounds = rows.map((row) => planTimeBound(row.total, rates)?.seconds.value ?? null);
+  const indices = rows.map((_, i) => i);
+  if (bounds.every((bound) => bound === null)) return { order: indices, bounds, basis: "key" };
+  const order = indices.sort((a, b) => {
+    const x = bounds[a];
+    const y = bounds[b];
+    if (x === null || y === null) return x === y ? 0 : x === null ? 1 : -1;
+    return x - y;
+  });
+  return { order, bounds, basis: "time-bound" };
+}
+
+/** What the rows are ordered by, so the order is not read as a ranking it is not. */
+export function sweepOrderNote(basis: SweepOrder["basis"], shown: number, unbeaten: number): string {
+  if (basis === "key")
+    return "Ordered by recomputed FLOPs, then bytes moved, then the largest task; not by speed. State a rate under the plan's totals to order by the time bound.";
+  const note = "Ordered by the time bound under the stated rates (a lower bound, not a run time), then by recomputed FLOPs and bytes moved.";
+  // Rows past the sweep's limit were never returned, so a faster plan may be among them.
+  return shown < unbeaten
+    ? `${note} Only the ${shown.toLocaleString("en-US")} rows listed are ordered; the sweep found ${unbeaten.toLocaleString("en-US")} unbeaten plans.`
+    : note;
 }

@@ -5,7 +5,6 @@ import { PlanReport, taskSupplyOf } from "../core/plan/interfaces";
 import { StepSpec, TaskRef, tilePlan } from "../core/plan/plan";
 import { stagingOf } from "../core/plan/steps";
 import { isTile } from "../core/plan/tile-family";
-import type { TimeBoundRates } from "../core/plan/time-bound";
 import { defaultPlanTile } from "../view/tensor/seeds";
 import { idRecord, operationForTensor } from "../view/workspace";
 import { recordWorkspace, sameNumbers, sameSteps, sameTask, sameTiles } from "./history";
@@ -17,25 +16,37 @@ import { KeptPlan, State } from "./types";
  */
 export const MAX_KEPT_PLANS = 2;
 
-/** Stated rates: each one present is a finite, positive number, and nothing
- * else is present. */
-export function isRates(value: unknown): value is TimeBoundRates {
+/**
+ * The rates the engineer states for the time bound, plus how many SMs the
+ * compute rate is spread over. The SM count turns the machine's compute rate
+ * into the rate of one task, which runs on one SM; absent, it is the first
+ * machine preset's.
+ */
+export type StatedRates = Readonly<{ flopsPerSecond?: number; bytesPerSecond?: number; sms?: number }>;
+
+/** Stated rates: each rate present is a finite, positive number, an SM count
+ * present is a positive whole number, and nothing else is present. */
+export function isRates(value: unknown): value is StatedRates {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   const positive = (n: unknown) => typeof n === "number" && Number.isFinite(n) && n > 0;
-  return Object.entries(value).every(
-    ([key, rate]) => (key === "flopsPerSecond" || key === "bytesPerSecond") && (rate === undefined || positive(rate))
+  const count = (n: unknown) => typeof n === "number" && Number.isSafeInteger(n) && n > 0;
+  return Object.entries(value).every(([key, field]) =>
+    key === "flopsPerSecond" || key === "bytesPerSecond" ? field === undefined || positive(field)
+    : key === "sms" ? field === undefined || count(field)
+    : false
   );
 }
 
 /** The rates with absent ones left out, so two statements of the same rates
  * compare and serialize alike. */
-export const presentRates = (rates: TimeBoundRates): TimeBoundRates => ({
+export const presentRates = (rates: StatedRates): StatedRates => ({
   ...(rates.flopsPerSecond === undefined ? {} : { flopsPerSecond: rates.flopsPerSecond }),
   ...(rates.bytesPerSecond === undefined ? {} : { bytesPerSecond: rates.bytesPerSecond }),
+  ...(rates.sms === undefined ? {} : { sms: rates.sms }),
 });
 
-export const sameRates = (a: TimeBoundRates, b: TimeBoundRates): boolean =>
-  a.flopsPerSecond === b.flopsPerSecond && a.bytesPerSecond === b.bytesPerSecond;
+export const sameRates = (a: StatedRates, b: StatedRates): boolean =>
+  a.flopsPerSecond === b.flopsPerSecond && a.bytesPerSecond === b.bytesPerSecond && a.sms === b.sms;
 
 export const NO_PLAN = {
   planTiles: idRecord<number[]>(),

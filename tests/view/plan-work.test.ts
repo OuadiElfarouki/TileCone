@@ -64,6 +64,7 @@ describe("changes between bounds", () => {
     tasks: 4,
     dependencies: exact(0),
     flops: exact(1000),
+    largestTask: exact(250),
     recomputed: exact(0),
     read,
     readDistinct: exact(100),

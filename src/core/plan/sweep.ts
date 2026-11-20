@@ -11,21 +11,29 @@
  * its terms read (`steps.ts`); the budget is a number the caller states; the
  * comparison is arithmetic (docs/STAGING.md, the scope rule).
  *
+ * **What a plan is compared by.** Recomputed FLOPs, bytes read plus written,
+ * the FLOPs of the largest task, and the largest step payload, all
+ * lower-is-better. Task count is reported but not compared: fewer tasks is
+ * not better in itself, and ranking by it favoured one task that computes
+ * everything. The largest task stands in for parallelism instead: a plan
+ * cannot finish before its largest task does (`time-bound.ts`), so it grows
+ * as the work is gathered into fewer tasks.
+ *
  * **How the space is searched.** The figures a candidate is ranked by separate
- * by tiled tensor once the set of tiled tensors is fixed: a family's task
- * count, FLOPs and bytes read depend on its own tile extents and not on any
- * other family's, because every task stops at the same frontier whatever the
- * other tilings are; and a step's payload depends on its own tile and chunks
- * alone. That holds for the default recompute policy, the only one the sweep
- * builds: a declared policy changes only its own family's frontier, so it
- * would enter the search as one more per-family option. So each tiled tensor is measured on its own, one tile extent at a
- * time, and candidates are built up one tensor at a time from the options that
+ * by tiled tensor once the set of tiled tensors is fixed: a family's FLOPs,
+ * bytes read and largest task depend on its own tile extents and not on any
+ * other family's, because under the default recompute policy, the only one
+ * the sweep builds, every task stops at the same frontier whatever the other
+ * tilings are; and a step's payload depends on its own tile and chunks alone.
+ * A declared policy changes only its own family's frontier, so it would enter
+ * the search as one more per-family option. So each tiled tensor is measured
+ * on its own, one tile extent at a time, and candidates are built up one tensor at a time from the options that
  * survive a prune. An option, or a partial combination, is pruned when another
- * over the same tensors is no worse on task count, FLOPs, bytes read and
- * payload, and better on one of the three sums: swapping it out then improves
- * a sum and worsens nothing, so no unbeaten plan contains it. Being better on
- * payload alone is not enough, since a plan's payload is a maximum and another
- * tensor can set it. The rows returned are then evaluated as whole plans by
+ * over the same tensors is no worse on FLOPs, bytes read, largest task and
+ * payload, and better on one of the two sums: swapping it out then improves a
+ * sum and worsens nothing, so no unbeaten plan contains it. Being better on a
+ * maximum alone - the largest task or the payload - is not enough, since
+ * another tensor can set the plan's maximum. The rows returned are then evaluated as whole plans by
  * `planReport`, those are the figures reported, and a row whose report
  * disagrees with the figures it was ranked by is an error, not a row.
  *
@@ -148,8 +156,8 @@ export type SweepRow = Readonly<{
 
 export type Sweep = Readonly<{
   budget: Budget;
-  /** Not beaten on recomputed FLOPs, bytes read and written, task count and
-   * step payload; ordered by those, in that order. */
+  /** Not beaten on recomputed FLOPs, bytes read and written, the largest
+   * task's FLOPs and step payload; ordered by those, in that order. */
   rows: readonly SweepRow[];
   /** Counts of tile extents are over the sets that were searched. */
   counts: Readonly<{
@@ -213,7 +221,8 @@ function* tileChoices(lists: readonly (readonly number[])[]): Generator<number[]
   }
 }
 
-type Key = readonly [tasks: number, flops: number, read: number, stepBytes: number];
+/** The two sums come first: a prune needs an option better on one of them. */
+type Key = readonly [flops: number, read: number, largestTask: number, stepBytes: number];
 
 /** `a` beats `b`: no worse on any key, and better on one of the first
  * `strict` keys. */
@@ -246,6 +255,8 @@ type Option = {
   tasks: number;
   flops: number;
   read: number;
+  /** FLOPs of the family's largest task. */
+  largestTask: number;
 };
 
 type ExtentCounts = {
@@ -363,6 +374,7 @@ function measure(
   // with them. Each task's cone is computed once and kept for the chunk search.
   const cones: BoundedCone[] = [];
   let flops = 0;
+  let largestTask = 0;
   let read = 0;
   let wholeBytes = 0;
   let accumulatorBytes = 0;
@@ -370,7 +382,9 @@ function measure(
     const cone = taskDemand(plan, task);
     cones.push(cone);
     const supply = taskSupplyFrom(plan, task, cone);
-    flops += exactly(supply.flops);
+    const taskFlops = exactly(supply.flops);
+    flops += taskFlops;
+    largestTask = Math.max(largestTask, taskFlops);
     const bytes = exactly(payloadOf(plan, supply.demand).bytes);
     read += bytes;
     wholeBytes = Math.max(wholeBytes, bytes);
@@ -457,7 +471,7 @@ function measure(
     } else counts.overBudget++;
   }
   if (!chosen) return null;
-  return { tile, ...chosen, tasks: family.count, flops, read };
+  return { tile, ...chosen, tasks: family.count, flops, read, largestTask };
 }
 
 /** The sets of tiled tensors searched by default, and how many exist. */
@@ -482,7 +496,7 @@ type Candidate = {
   tiles: Record<string, number[]>;
   steps: Record<string, StepSpec>;
   options: Record<string, Option>;
-  key: [recomputed: number, moved: number, tasks: number, stepBytes: number];
+  key: [recomputed: number, moved: number, largestTask: number, stepBytes: number];
 };
 
 export function sweepPlans(graph: ResolvedGraph, options: SweepOptions): Sweep {
@@ -553,7 +567,7 @@ export function sweepPlans(graph: ResolvedGraph, options: SweepOptions): Sweep {
           const option = measure(graph, full, tensorId, tile, declared, budget, limits, local);
           if (option) measured.push(option);
         }
-        fronts.push(unbeaten(measured, (o) => [o.tasks, o.flops, o.read, o.stepBytes], 3));
+        fronts.push(unbeaten(measured, (o): Key => [o.flops, o.read, o.largestTask, o.stepBytes], 2));
       }
     } catch (e) {
       if (e instanceof Inexact) {
@@ -580,16 +594,16 @@ export function sweepPlans(graph: ResolvedGraph, options: SweepOptions): Sweep {
           grown.push({
             options: [...partial.options, option],
             key: [
-              partial.key[0] + option.tasks,
-              partial.key[1] + option.flops,
-              partial.key[2] + option.read,
+              partial.key[0] + option.flops,
+              partial.key[1] + option.read,
+              Math.max(partial.key[2], option.largestTask),
               Math.max(partial.key[3], option.stepBytes),
             ],
           });
       // Sorted first so the quadratic prune runs on a bounded number.
       grown.sort((a, b) => byKey(a.key, b.key));
       const bounded = grown.slice(0, 4 * maxPlans);
-      const kept = unbeaten(bounded, (p) => p.key, 3);
+      const kept = unbeaten(bounded, (p) => p.key, 2);
       partials = kept.slice(0, maxPlans);
       combinationsDropped += grown.length - bounded.length + (kept.length - partials.length);
     }
@@ -604,7 +618,7 @@ export function sweepPlans(graph: ResolvedGraph, options: SweepOptions): Sweep {
         key: [
           flops - once,
           combo.reduce((n, o) => n + o.read, 0) + written,
-          combo.reduce((n, o) => n + o.tasks, 0),
+          Math.max(...combo.map((o) => o.largestTask)),
           Math.max(...combo.map((o) => o.stepBytes)),
         ],
       });
@@ -626,7 +640,8 @@ export function sweepPlans(graph: ResolvedGraph, options: SweepOptions): Sweep {
       total.recomputed.status !== "exact" ||
       total.recomputed.value !== candidate.key[0] ||
       exactly(total.read) + exactly(total.written) !== candidate.key[1] ||
-      total.tasks !== candidate.key[2]
+      total.largestTask.status !== "exact" ||
+      total.largestTask.value !== candidate.key[2]
     )
       throw new Error(`the sweep ranked plan ${JSON.stringify(candidate.tiles)} by figures its report does not have`);
     const accumulators = Object.values(candidate.options).flatMap((o) => (o.accumulatorBytes === null ? [] : [o.accumulatorBytes]));

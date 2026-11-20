@@ -11,6 +11,7 @@ import { DEFAULT_BUDGET } from "../../src/core/plan/presets";
 import { planReport } from "../../src/core/plan/interfaces";
 import { parseWorkspaceDocument, sameSavedWorkspace, serializeWorkspace } from "../../src/state/workspace-document";
 import { EXAMPLES } from "../../src/examples/index";
+import { isRates, presentRates, sameRates } from "../../src/state/plan";
 
 const S = () => useStore.getState();
 
@@ -165,6 +166,46 @@ describe("the rates", () => {
     const link = workspaceToLink(S());
     for (const rates of [{}, { f: 0 }, { f: "1e12" }, { b: -1 }, { f: 1, x: 1 }, [], null])
       expect(decodeWorkspace(`#s=${encodeWorkspace({ ...link, rates } as never)}`)).toBeNull();
+  });
+
+  it("takes an SM count that is a positive whole number, and nothing else", () => {
+    expect(isRates({ sms: 132 })).toBe(true);
+    expect(isRates({ flopsPerSecond: 1e12, sms: 132 })).toBe(true);
+    for (const sms of [0, -1, 1.5, NaN, "132"]) expect(isRates({ sms })).toBe(false);
+    expect(presentRates({ flopsPerSecond: 1e12, bytesPerSecond: undefined, sms: 132 })).toEqual({ flopsPerSecond: 1e12, sms: 132 });
+    expect(presentRates({ sms: undefined })).toEqual({});
+    expect(sameRates({ flopsPerSecond: 1e12, sms: 132 }, { flopsPerSecond: 1e12, sms: 132 })).toBe(true);
+    expect(sameRates({ flopsPerSecond: 1e12, sms: 132 }, { flopsPerSecond: 1e12 })).toBe(false);
+
+    S().setPlanRates({ flopsPerSecond: 1e12 });
+    const before = S().planRates;
+    S().setPlanRates({ flopsPerSecond: 1e12, sms: 1.5 });
+    expect(S().planRates).toBe(before);
+    S().setPlanRates({ flopsPerSecond: 1e12, sms: 132 });
+    expect(S().planRates).toEqual({ flopsPerSecond: 1e12, sms: 132 });
+  });
+
+  it("carries a stated SM count in a link as n, alone or with the rates", () => {
+    S().setPlanRates({ flopsPerSecond: 1e12, sms: 132 });
+    const link = workspaceToLink(S());
+    expect(link.rates).toEqual({ f: 1e12, n: 132 });
+    const decoded = decodeWorkspace(`#s=${encodeWorkspace(link)}`)!;
+    S().setPlanRates({});
+    expect(S().restoreWorkspace(linkToRestore(decoded))).toBe(true);
+    expect(S().planRates).toEqual({ flopsPerSecond: 1e12, sms: 132 });
+
+    S().setPlanRates({ sms: 132 });
+    expect(workspaceToLink(S()).rates).toEqual({ n: 132 });
+    const file = serializeWorkspace(S());
+    S().setPlanRates({});
+    expect(S().restoreWorkspace(parseWorkspaceDocument(file))).toBe(true);
+    expect(S().planRates).toEqual({ sms: 132 });
+  });
+
+  it("refuses a link whose SM count is not a positive whole number", () => {
+    const link = workspaceToLink(S());
+    for (const n of [0, -1, 1.5, "132", null])
+      expect(decodeWorkspace(`#s=${encodeWorkspace({ ...link, rates: { f: 1e12, n } } as never)}`)).toBeNull();
   });
 });
 

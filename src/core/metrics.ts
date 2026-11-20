@@ -88,6 +88,27 @@ export const sumFigures = (figures: Figure[]): Figure =>
   figures.reduce(addFigures, figure(0, "exact"));
 
 /**
+ * The maximum of figures, keeping what the statuses can still say. The largest
+ * of some upper bounds bounds the true maximum from above, and the largest of
+ * some lower bounds bounds it from below; mixing the two, or any approximate
+ * input, leaves no direction. An unknown input could be the maximum, so the
+ * result is unknown.
+ */
+export function maxFigures(figures: readonly Figure[]): Figure {
+  if (figures.length === 0) return figure(0, "exact");
+  const reasons = figures.flatMap((f) => f.reasons);
+  const statuses = new Set(figures.map((f) => f.status));
+  if (statuses.has("unknown")) return figure(0, "unknown", reasons);
+  const value = Math.max(...figures.map((f) => f.value as number));
+  const status: FigureStatus =
+    statuses.has("approximate") || (statuses.has("upper") && statuses.has("lower")) ? "approximate"
+    : statuses.has("upper") ? "upper"
+    : statuses.has("lower") ? "lower"
+    : "exact";
+  return figure(value, status, reasons);
+}
+
+/**
  * A ratio of two figures.
  *
  * Unknown whenever either side is, because a ratio of an unknown quantity is

@@ -11,7 +11,7 @@
 
 import { describe, expect, it } from "vitest";
 import { compileDSL } from "../../src/parse/compiler";
-import { computeMetrics, addFigures, differenceFigure, figure, ratioFigure, sumFigures } from "../../src/core/metrics";
+import { computeMetrics, addFigures, differenceFigure, figure, maxFigures, ratioFigure, sumFigures } from "../../src/core/metrics";
 import { formatFigure } from "../../src/view/format";
 import { propagateBackward } from "../../src/core/propagate";
 import { box, fromBox } from "../../src/core/region";
@@ -94,6 +94,41 @@ describe("the figure algebra", () => {
       value: 2.5,
       status: "exact",
     });
+  });
+});
+
+/* The largest task's work is a maximum over tasks, and a maximum keeps a
+   direction only when every input bounds its own value the same way. */
+describe("the maximum of figures", () => {
+  it("is an exact zero for no figures", () => {
+    expect(maxFigures([])).toEqual(figure(0, "exact"));
+  });
+
+  it("stays exact when every input is", () => {
+    expect(maxFigures([figure(3, "exact"), figure(7, "exact"), figure(5, "exact")])).toEqual(figure(7, "exact"));
+  });
+
+  it("is an upper bound when the inputs are exact or upper", () => {
+    expect(maxFigures([figure(9, "exact"), figure(4, "upper", ["widened"])])).toEqual(figure(9, "upper", ["widened"]));
+  });
+
+  it("is a lower bound when the inputs are exact or lower", () => {
+    expect(maxFigures([figure(2, "lower", ["partial"]), figure(6, "exact")])).toEqual(figure(6, "lower", ["partial"]));
+  });
+
+  it("has no direction when upper and lower bounds mix, or any input is approximate", () => {
+    expect(maxFigures([figure(2, "lower"), figure(6, "upper")])).toMatchObject({ value: 6, status: "approximate" });
+    expect(maxFigures([figure(8, "exact"), figure(1, "approximate")])).toMatchObject({ value: 8, status: "approximate" });
+    expect(maxFigures([figure(8, "upper"), figure(1, "approximate")])).toMatchObject({ value: 8, status: "approximate" });
+  });
+
+  it("loses the number when any input is unknown", () => {
+    expect(maxFigures([figure(8, "exact", ["a"]), figure(0, "unknown", ["b"])])).toEqual(figure(0, "unknown", ["a", "b"]));
+  });
+
+  it("keeps every input's reasons once, in the order figure() gives them", () => {
+    const max = maxFigures([figure(1, "upper", ["c", "a"]), figure(2, "upper", ["b", "a"])]);
+    expect(max.reasons).toEqual(["a", "b", "c"]);
   });
 });
 

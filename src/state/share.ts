@@ -7,8 +7,7 @@ import type { DType } from "../core/dtypes";
 import type { StepSpec, TaskRef } from "../core/plan/plan";
 import { DEFAULT_BUDGET, sameBudget } from "../core/plan/presets";
 import type { Budget } from "../core/plan/sweep";
-import type { TimeBoundRates } from "../core/plan/time-bound";
-import { MAX_KEPT_PLANS } from "./plan";
+import { MAX_KEPT_PLANS, type StatedRates } from "./plan";
 import type { State, WorkspaceRestore } from "./types";
 
 /**
@@ -74,9 +73,11 @@ export type WorkspaceLink = {
   budget?: { s: number; a?: number };
   /**
    * Optional: the stated rates of the time bound, `f` FLOPs per second and `b`
-   * bytes per second. Written only when one is stated.
+   * bytes per second, and `n` the SM count the compute rate is spread over.
+   * Written only when one of the three is stated; an absent `n` restores the
+   * first preset's count.
    */
-  rates?: { f?: number; b?: number };
+  rates?: { f?: number; b?: number; n?: number };
   /** Optional: present only when the link was made in the Plan view. */
   tab?: "plan";
 };
@@ -232,11 +233,13 @@ export function parseWorkspaceLink(value: unknown): WorkspaceLink | null {
         return null;
     }
     if (raw.rates !== undefined) {
-      const r = raw.rates as { f?: unknown; b?: unknown } | null;
+      const r = raw.rates as { f?: unknown; b?: unknown; n?: unknown } | null;
       const positive = (n: unknown) => typeof n === "number" && Number.isFinite(n) && n > 0;
-      if (!r || typeof r !== "object" || Array.isArray(r) || (r.f === undefined && r.b === undefined) ||
+      const count = (n: unknown) => typeof n === "number" && Number.isSafeInteger(n) && n > 0;
+      if (!r || typeof r !== "object" || Array.isArray(r) || (r.f === undefined && r.b === undefined && r.n === undefined) ||
           (r.f !== undefined && !positive(r.f)) || (r.b !== undefined && !positive(r.b)) ||
-          Object.keys(r).some((key) => key !== "f" && key !== "b"))
+          (r.n !== undefined && !count(r.n)) ||
+          Object.keys(r).some((key) => key !== "f" && key !== "b" && key !== "n"))
         return null;
     }
     if (raw.steps !== undefined) {
@@ -304,7 +307,7 @@ export function planToLink(state: {
   /** Absent where the caller has no budget to write. */
   planBudget?: Budget;
   /** Absent where the caller has no rates to write. */
-  planRates?: TimeBoundRates;
+  planRates?: StatedRates;
   planTask: TaskRef | null;
   keptPlans: readonly { tiles: Record<string, number[]> }[];
   inspectorTab: InspectorTab;
@@ -331,11 +334,13 @@ export function planToLink(state: {
           },
         }
       : {}),
-    ...(state.planRates && (state.planRates.flopsPerSecond !== undefined || state.planRates.bytesPerSecond !== undefined)
+    ...(state.planRates &&
+      (state.planRates.flopsPerSecond !== undefined || state.planRates.bytesPerSecond !== undefined || state.planRates.sms !== undefined)
       ? {
           rates: {
             ...(state.planRates.flopsPerSecond === undefined ? {} : { f: state.planRates.flopsPerSecond }),
             ...(state.planRates.bytesPerSecond === undefined ? {} : { b: state.planRates.bytesPerSecond }),
+            ...(state.planRates.sms === undefined ? {} : { n: state.planRates.sms }),
           },
         }
       : {}),
@@ -392,6 +397,7 @@ export function linkToRestore(link: WorkspaceLink): WorkspaceRestore {
           planRates: {
             ...(link.rates.f === undefined ? {} : { flopsPerSecond: link.rates.f }),
             ...(link.rates.b === undefined ? {} : { bytesPerSecond: link.rates.b }),
+            ...(link.rates.n === undefined ? {} : { sms: link.rates.n }),
           },
         }
       : {}),

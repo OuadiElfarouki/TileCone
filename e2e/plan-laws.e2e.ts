@@ -79,6 +79,31 @@ test("two stated rates give a time bound, and clearing them removes it", async (
   await expect(page.locator(".plan-time")).toHaveCount(0);
 });
 
+test("a stated SM count replaces the preset's in the largest-task term", async ({ page }) => {
+  await tiledGemm(page);
+  const compute = page.getByLabel("peak FLOPs per second", { exact: true });
+  const sms = page.getByLabel("streaming multiprocessors", { exact: true });
+  await compute.fill("1 T");
+  await compute.press("Enter");
+  await expect.poll(async () => (await state(page)).planRates).toEqual({ flopsPerSecond: 1e12 });
+  await expect(page.locator(".plan-time")).toContainText("largest task ≥");
+  const hint = page.getByText(/The largest-task term assumes a task runs on one SM/);
+  await expect(hint).toContainText("÷ 188 SMs");
+  await expect(sms).toHaveValue("188 (preset)");
+  await sms.fill("132");
+  await sms.press("Enter");
+  await expect.poll(async () => (await state(page)).planRates).toEqual({ flopsPerSecond: 1e12, sms: 132 });
+  await expect(hint).toContainText("÷ 132 SMs (stated)");
+  await sms.fill("");
+  await sms.press("Enter");
+  await expect.poll(async () => (await state(page)).planRates).toEqual({ flopsPerSecond: 1e12 });
+  await expect(hint).toContainText("÷ 188 SMs");
+  await expect(sms).toHaveValue("188 (preset)");
+  await compute.fill("");
+  await compute.press("Enter");
+  await expect.poll(async () => (await state(page)).planRates).toEqual({});
+});
+
 test("the sweep keeps a declared accumulator dtype in the rows it installs", async ({ page }) => {
   await tiledGemm(page);
   await act(page, "setPlanSteps", "Y", { chunk: { k: 16 }, accumulator: "f16" });
@@ -88,4 +113,39 @@ test("the sweep keeps a declared accumulator dtype in the rows it installs", asy
   await table.getByRole("button", { name: "use", exact: true }).first().click();
   await expect.poll(async () => (await state(page)).planSteps.Y?.accumulator).toBe("f16");
   await expect(table.locator(".plan-sweep-row.current")).toHaveCount(1);
+});
+
+test("the sweep's rows are ordered by the time bound once a rate is stated", async ({ page }) => {
+  await tiledGemm(page);
+  await page.getByRole("button", { name: "these tensors", exact: true }).click();
+  const table = page.getByRole("table", { name: "plans within the budget" });
+  await expect(table).toBeVisible();
+  await expect(page.getByText(/^Ordered by recomputed FLOPs/)).toBeVisible();
+  await expect(table.getByRole("columnheader", { name: "time ≥" })).toHaveCount(0);
+
+  const compute = page.getByLabel("peak FLOPs per second", { exact: true });
+  const memory = page.getByLabel("memory bandwidth in bytes per second", { exact: true });
+  await compute.fill("1 T");
+  await compute.press("Enter");
+  await memory.fill("1 G");
+  await memory.press("Enter");
+  await expect.poll(async () => (await state(page)).planRates).toEqual({ flopsPerSecond: 1e12, bytesPerSecond: 1e9 });
+  await expect(page.getByText(/^Ordered by the time bound under the stated rates/)).toBeVisible();
+  await expect(table.getByRole("columnheader", { name: "time ≥" })).toBeVisible();
+
+  // The one-task plan leads the key order because it moves the fewest bytes;
+  // its largest task is the whole product, so the time bound puts a plan
+  // that spreads the work first.
+  const first = table.locator(".plan-sweep-row:not(.head)").first();
+  await expect(first.getByRole("cell").first()).not.toHaveText("1");
+  const use = first.getByRole("button", { name: "use", exact: true });
+  if (await use.count()) await use.click();
+  await expect(first).toHaveClass(/current/);
+
+  for (const field of [compute, memory]) {
+    await field.fill("");
+    await field.press("Enter");
+  }
+  await expect.poll(async () => (await state(page)).planRates).toEqual({});
+  await expect(page.getByText(/^Ordered by recomputed FLOPs/)).toBeVisible();
 });

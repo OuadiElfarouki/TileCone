@@ -1,11 +1,13 @@
 import React, { useMemo } from "react";
 import type { ResolvedGraph } from "../../core/graph";
 import { tilePlan, type TilePlan } from "../../core/plan/plan";
+import { MACHINE_PRESETS } from "../../core/plan/presets";
 import { stagingOf } from "../../core/plan/steps";
 import type { SweepRow } from "../../core/plan/sweep";
 import { fmt, formatBytes, formatFigure } from "../../view/format";
 import { reducedAxisNames } from "../../view/plan-steps";
-import { rowIsCurrent, sweepCaveats, sweepSummary } from "../../view/plan-sweep";
+import { orderSweepRows, rowIsCurrent, sweepCaveats, sweepOrderNote, sweepSummary } from "../../view/plan-sweep";
+import { formatSeconds, timeBoundRates } from "../../view/plan-time";
 import { useStore } from "../../state/store";
 import { useExplanation } from "../chrome/Explain";
 
@@ -42,6 +44,7 @@ export function PlanSweep(): React.ReactElement {
   const runSweep = useStore((s) => s.runSweep);
   const clearSweep = useStore((s) => s.clearSweep);
   const installSweepRow = useStore((s) => s.installSweepRow);
+  const planRates = useStore((s) => s.planRates);
   const tiled = Object.keys(planTiles).length;
 
   const rows = useMemo(
@@ -55,12 +58,24 @@ export function PlanSweep(): React.ReactElement {
     if (rows.length === 0 || !plan) return rows.map(() => false);
     return rows.map(({ row, plan: rowPlan }) => rowIsCurrent(row, plan, rowPlan));
   }, [plan, rows]);
+  // The sweep ranks without the rates, so stating one leaves the rows standing;
+  // only the order they are shown in follows the time bound.
+  const ordering = useMemo(
+    () => orderSweepRows(
+      sweep.status === "done" ? sweep.result.rows : [],
+      timeBoundRates(planRates, MACHINE_PRESETS[0].sms)
+    ),
+    [sweep, planRates]
+  );
+  const timed = ordering.basis === "time-bound";
   const explain = useExplanation(
     "the sweep",
     <>
       The sweep tries power-of-two tile extents for the tiled tensors, takes for each the largest
       chunks whose step is within the budget, and lists the plans no other beats on recomputed
-      FLOPs, bytes read and written, task count and largest step. "These tensors" keeps which
+      FLOPs, bytes read and written, the largest task's FLOPs and the largest step. Task count is
+      shown but not compared, since fewer tasks is not better in itself. With a rate stated under
+      the plan's totals, the rows are ordered by the time bound. "These tensors" keeps which
       tensors are tiled; "every fusion choice" also tries fusing and materializing intermediates.
       A tensor's declared loop order and accumulator dtype are kept as they were when the sweep
       ran; the sweep chooses tile extents and chunks.
@@ -125,16 +140,22 @@ export function PlanSweep(): React.ReactElement {
             </p>
           ) : (
             <div className="plan-sweep-wrap">
-              <div className="plan-sweep" role="table" aria-label="plans within the budget">
+              <div className={`plan-sweep${timed ? " timed" : ""}`} role="table" aria-label="plans within the budget">
                 <div className="plan-sweep-row head" role="row">
                   <span role="columnheader">tasks</span>
+                  <span role="columnheader" title="FLOPs of the largest task: no plan finishes before it">largest</span>
                   <span role="columnheader" title="FLOPs more than one task computes">recomp.</span>
                   <span role="columnheader" title="bytes read by the tasks, summed, plus bytes written">moved</span>
+                  {timed && <span role="columnheader" title="the time bound under the stated rates, a lower bound">time ≥</span>}
                   <span role="columnheader" title="the largest step over every task">step</span>
                   <span role="columnheader" aria-label="use" />
                 </div>
-                {rows.map(({ row, parts }, index) => {
+                {ordering.order.map((index) => {
+                  // Every lookup stays on the index into the sweep's rows, which
+                  // is what installSweepRow takes; only the position changes.
+                  const { row, parts } = rows[index];
                   const current = currentRows[index];
+                  const bound = ordering.bounds[index];
                   const moved = row.total.read.value! + row.total.written.value!;
                   return (
                     <React.Fragment key={index}>
@@ -158,8 +179,10 @@ export function PlanSweep(): React.ReactElement {
                       </div>
                       <div className={`plan-sweep-row${current ? " current" : ""}`} role="row">
                         <span role="cell">{row.total.tasks}</span>
+                        <span role="cell">{formatFigure(row.total.largestTask, fmt)}</span>
                         <span role="cell">{formatFigure(row.total.recomputed, fmt)}</span>
                         <span role="cell">{formatBytes(moved)}</span>
+                        {timed && <span role="cell">{bound === null ? "—" : formatSeconds(bound)}</span>}
                         <span role="cell">{formatBytes(row.stepBytes)}</span>
                         <span role="cell">
                           {current ? (
@@ -187,6 +210,9 @@ export function PlanSweep(): React.ReactElement {
               and chunks the sweep tried, beaten by another plan on every figure, or changed in loop
               order or accumulator dtype since the sweep ran.
             </p>
+          )}
+          {rows.length > 0 && (
+            <p className="hint">{sweepOrderNote(ordering.basis, rows.length, sweep.result.counts.unbeaten)}</p>
           )}
           <p className="hint">{sweepSummary(sweep.result)}.</p>
           {sweepCaveats(sweep.result.counts).map((caveat) => (

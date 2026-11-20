@@ -24,6 +24,7 @@ import {
   figure,
   Figure,
   flopsOver,
+  maxFigures,
   ratioFigure,
   sumFigures,
 } from "../metrics";
@@ -132,7 +133,7 @@ export function supplyOf(plan: TilePlan, task: TaskRef): Supply {
 
 /**
  * The join behind `supplyOf`, over any bounded cone from the task's tile to
- * the plan's frontier.
+ * its family's frontier.
  *
  * @internal Exported so tests can join a cone computed under lowered fallback
  * thresholds, which the checked executor does not accept.
@@ -257,8 +258,15 @@ export type Work = {
   /** FLOPs summed over tasks. */
   flops: Figure;
   /**
+   * The FLOPs of the task that does the most work. No task can finish before
+   * its own work is done, so a plan cannot finish before this task does; the
+   * time bound uses it (`time-bound.ts`).
+   */
+  largestTask: Figure;
+  /**
    * The part of `flops` that is the same work done by more than one task: an
-   * untiled intermediate that several tasks compute, or a row statistic that
+   * intermediate that several tasks compute (including a tiled tensor a
+   * consumer recomputes on top of its own tasks), or a row statistic that
    * every tile across a normalised axis computes again. `flops` less the work
    * of computing everything the tasks compute once.
    */
@@ -324,6 +332,7 @@ function evaluateFamily(plan: TilePlan, tensorId: string, budget: number): Famil
   const acc = new Map<string, Acc>();
   const computed = new Map<string, Region[]>();
   let flops = figure(0, "exact");
+  let largestTask = figure(0, "exact");
   let edges = 0;
   let edgesExact = true;
 
@@ -356,6 +365,7 @@ function evaluateFamily(plan: TilePlan, tensorId: string, budget: number): Famil
     }
 
     flops = addFigures(flops, supply.flops);
+    largestTask = maxFigures([largestTask, supply.flops]);
     const own = fromBox(tileBox(family, coord));
     for (const { tensorId: id, region } of [...supply.computes, { tensorId, region: own }]) {
       const regions = computed.get(id) ?? [];
@@ -381,6 +391,7 @@ function evaluateFamily(plan: TilePlan, tensorId: string, budget: number): Famil
     tasks: family.count,
     dependencies: figure(edges, edgesExact ? "exact" : "upper"),
     flops,
+    largestTask,
     read: sumFigures(boundary.map((b) => b.summed)),
     readDistinct: sumFigures(boundary.map((b) => b.distinct)),
     written: byteFigure(tensor, elementCount(tensor.resolved), {
@@ -420,6 +431,7 @@ function workOf(
     tasks: sums.tasks,
     dependencies: sums.dependencies,
     flops: sums.flops,
+    largestTask: sums.largestTask,
     recomputed,
     read: sums.read,
     readDistinct: sums.readDistinct,
@@ -486,6 +498,7 @@ export function planReport(
     tasks: works.reduce((n, w) => n + w.tasks, 0),
     dependencies: sumFigures(works.map((w) => w.dependencies)),
     flops: sumFigures(works.map((w) => w.flops)),
+    largestTask: maxFigures(works.map((w) => w.largestTask)),
     read: sumFigures(works.map((w) => w.read)),
     readDistinct: sumFigures(
       [...reads].map(([id, regions]) => {

@@ -11,6 +11,7 @@ import {
   taskSteps,
   type Staging,
 } from "../../core/plan/steps";
+import { MACHINE_PRESETS } from "../../core/plan/presets";
 import { planTimeBound } from "../../core/plan/time-bound";
 import { DTYPE_TO_DSL } from "../../parse/bind";
 import { formatBytes, formatFigure, fmt } from "../../view/format";
@@ -28,7 +29,7 @@ import {
   withOrder,
   type Verdict,
 } from "../../view/plan-steps";
-import { formatRate, parseRate, timeBoundText } from "../../view/plan-time";
+import { formatRate, parseRate, timeBoundRates, timeBoundText } from "../../view/plan-time";
 import { useStore } from "../../state/store";
 import { DraftField } from "../chrome/DraftField";
 import { useExplanation } from "../chrome/Explain";
@@ -119,9 +120,15 @@ export function PlanBudget(): React.ReactElement {
 export function PlanRates({ total }: { total: Work }): React.ReactElement {
   const rates = useStore((s) => s.planRates);
   const setPlanRates = useStore((s) => s.setPlanRates);
-  const bound = useMemo(() => planTimeBound(total, rates), [total, rates]);
+  // One task runs on one SM, so its rate is at most one SM's share of the
+  // stated peak. The SM count is the engineer's when stated, else the preset's,
+  // and the hint below says which.
+  const preset = MACHINE_PRESETS[0];
+  const sms = rates.sms ?? preset.sms;
+  const bound = useMemo(() => planTimeBound(total, timeBoundRates(rates, preset.sms)), [total, rates, preset.sms]);
+  const smsUnset = preset.sms === undefined ? "unset" : `${preset.sms} (preset)`;
   const text = bound ? timeBoundText(bound) : null;
-  const without = (key: "flopsPerSecond" | "bytesPerSecond") => {
+  const without = (key: "flopsPerSecond" | "bytesPerSecond" | "sms") => {
     const next = { ...rates };
     delete next[key];
     return next;
@@ -142,6 +149,24 @@ export function PlanRates({ total }: { total: Work }): React.ReactElement {
             title="the peak arithmetic rate, an upper limit: typed as 36e12, 36 T or 36 TFLOP/s; empty for none"
             invalidTitle="expected a rate such as 36e12, 36 T or 36 TFLOP/s, or nothing for none"
             className="box-range plan-budget-field"
+          />
+        </label>
+        <label>
+          <span className="muted">SMs</span>
+          <DraftField
+            value={rates.sms === undefined ? smsUnset : String(rates.sms)}
+            parse={(text) => {
+              const trimmed = text.trim();
+              if (/^(|none|unset)$/i.test(trimmed) || trimmed === smsUnset) return "none" as const;
+              const count = /^\d+$/.test(trimmed) ? Number(trimmed) : NaN;
+              return Number.isSafeInteger(count) && count > 0 ? count : null;
+            }}
+            apply={(count) => setPlanRates(count === "none" ? without("sms") : { ...rates, sms: count })}
+            label="streaming multiprocessors"
+            title={`how many SMs the compute rate is spread over: a task runs on one, so no task runs faster than the rate divided by this; empty for the preset's ${preset.sms ?? "count"}`}
+            invalidTitle={`expected a whole number of SMs, or nothing for the preset's ${preset.sms ?? "count"}`}
+            className="box-range plan-budget-field"
+            inputMode="numeric"
           />
         </label>
         <label>
@@ -175,6 +200,8 @@ export function PlanRates({ total }: { total: Work }): React.ReactElement {
             A lower bound under the stated rates, not a run time: it assumes the counted arithmetic is
             executed and the distinct bytes read and written cross that bandwidth. Cache residency or
             another algorithm can break those assumptions.
+            {bound?.terms.largestTask &&
+              ` The largest-task term assumes a task runs on one SM, at most the compute rate ÷ ${sms} SMs (${rates.sms === undefined ? preset.name : "stated"}); a plan cannot finish before its largest task.`}
           </p>
         </>
       )}

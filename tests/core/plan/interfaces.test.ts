@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { DTYPE_BYTES } from "../../../src/core/dtypes";
 import { resolveGraph } from "../../../src/core/graph";
+import { figure } from "../../../src/core/metrics";
 import { DEFAULT_LIMITS, Limits } from "../../../src/core/ops/limits";
 import { getOp } from "../../../src/core/ops/index";
 import { propagateWithin } from "../../../src/core/propagate";
@@ -297,6 +298,91 @@ Y = relu(H)
     // The bytes are still figures: the barrier's output shape is declared.
     expect(total.written).toMatchObject({ value: 16 * 4, status: "exact" });
     expect(total.read.status).toBe("upper");
+  });
+});
+
+describe("the largest task", () => {
+  const gemm = (m: number, n: number) =>
+    compileDSL(`A = Tensor(${m}, 16, dtype=float32)
+B = Tensor(16, ${n}, dtype=float32)
+Y = matmul(A, B)
+`).resolved;
+  const work = (plan: TilePlan): Work => {
+    const [y] = planReport(plan).families;
+    if (y.status !== "evaluated") throw new Error("not evaluated");
+    return y.work;
+  };
+
+  it("is the whole GEMM when it is planned as one task", () => {
+    const w = work(tilePlan(gemm(64, 64), { Y: [64, 64] }));
+    expect(w.largestTask).toEqual(figure(2 * 64 * 16 * 64, "exact"));
+    expect(w.largestTask).toEqual(w.flops);
+  });
+
+  it("is a quarter of the work when 2x2 tiles split it evenly", () => {
+    const w = work(tilePlan(gemm(64, 64), { Y: [32, 32] }));
+    expect(w.largestTask).toEqual(figure(w.flops.value! / 4, "exact"));
+  });
+
+  it("is an interior task when the grid has tail tiles", () => {
+    const plan = tilePlan(gemm(80, 72), { Y: [32, 32] });
+    const w = work(plan);
+    expect(w.tasks).toBe(9);
+    expect(w.largestTask).toEqual(supplyOf(plan, { tensorId: "Y", coord: [0, 0] }).flops);
+    expect(w.largestTask.value).toBeGreaterThan(supplyOf(plan, { tensorId: "Y", coord: [2, 2] }).flops.value!);
+  });
+
+  it("is the largest over families in a plan's total", () => {
+    const report = planReport(tilePlan(chain(), { C: [64, 64], Y: [128, 128] }));
+    const works = report.families.map((f) => (f.status === "evaluated" ? f.work : null)!);
+    expect(works[0].largestTask.value).not.toBe(works[1].largestTask.value);
+    expect(report.total!.largestTask).toEqual(
+      figure(Math.max(...works.map((w) => w.largestTask.value!)), "exact")
+    );
+  });
+
+  // A task's FLOPs include what it computes for intermediates it reads, so
+  // the largest task is not the output's own elementwise work.
+  const reluChain = () =>
+    compileDSL(`X = Tensor(8, 8, dtype=float32)
+H = relu(X)
+Y = relu(H)
+`).resolved;
+  const familyWork = (plan: TilePlan, tensorId: string): Work => {
+    const family = planReport(plan).families.find((f) => f.tensorId === tensorId)!;
+    if (family.status !== "evaluated") throw new Error("not evaluated");
+    return family.work;
+  };
+  const largestSupply = (plan: TilePlan) =>
+    Math.max(...[...tiles(plan.families.get("Y")!)].map((coord) => supplyOf(plan, { tensorId: "Y", coord }).flops.value!));
+
+  // With H tiled and not recomputed, a Y task reads H and computes only Y.
+  const ownWork = () => familyWork(tilePlan(reluChain(), { H: [4, 4], Y: [4, 4] }), "Y").largestTask.value!;
+
+  it("counts the untiled intermediate a task computes", () => {
+    const plan = tilePlan(reluChain(), { Y: [4, 4] });
+    const w = familyWork(plan, "Y");
+    const own = ownWork();
+    expect(own).toBeGreaterThan(0);
+    expect(supplyOf(plan, { tensorId: "Y", coord: [0, 0] }).computes.map((c) => c.tensorId)).toEqual(["H"]);
+    expect(w.largestTask).toEqual(figure(largestSupply(plan), "exact"));
+    expect(w.largestTask.value).toBeGreaterThan(own);
+  });
+
+  it("counts a tiled intermediate a task recomputes", () => {
+    const plan = tilePlan(reluChain(), { H: [4, 4], Y: [4, 4] }, {}, { Y: ["H"] });
+    const w = familyWork(plan, "Y");
+    const own = ownWork();
+    expect(w.largestTask).toEqual(figure(largestSupply(plan), "exact"));
+    expect(w.largestTask.value).toBeGreaterThan(own);
+  });
+
+  it("is unknown when a task computes an operation nobody described", () => {
+    const { resolved } = compileDSL(`X = Tensor(4, 4)
+H = opaque(X, op="Mystery", shapes=[[4, 4]])
+Y = relu(H)
+`);
+    expect(familyWork(tilePlan(resolved, { Y: [2, 2] }), "Y").largestTask.status).toBe("unknown");
   });
 });
 

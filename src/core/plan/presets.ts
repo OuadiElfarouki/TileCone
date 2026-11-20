@@ -1,10 +1,11 @@
 /**
  * Machines a budget can be taken from.
  *
- * A preset supplies a default for the number the engineer states - the bytes a
- * task may hold of its operands at a time - and records where it came from. It
- * is not a machine model: nothing is computed from the other fields, which are
- * kept so the source of the default can be read beside it (docs/STAGING.md).
+ * A preset supplies defaults for numbers the engineer states - the bytes a task
+ * may hold of its operands at a time, and the SM count the time bound spreads
+ * the compute rate over - and records where they came from. It is not a machine
+ * model: the L2 size is used by no figure and is kept so the source of the
+ * defaults can be read beside them (docs/STAGING.md).
  */
 
 import type { Budget } from "./sweep";
@@ -13,7 +14,11 @@ export type MachinePreset = Readonly<{
   name: string;
   /** Shared memory one block may allocate, in bytes: the default step budget. */
   stepBytes: number;
-  /** Recorded, and used by no figure. */
+  /**
+   * The default SM count for the time bound's largest-task term: a task runs
+   * on one SM, so its rate is at most the compute rate over this count
+   * (`view/plan-time.ts` `timeBoundRates`). A stated count replaces it.
+   */
   sms?: number;
   l2Bytes?: number;
   /** Fields taken on the user's word and not yet read off the device. */

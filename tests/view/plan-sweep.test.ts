@@ -2,7 +2,10 @@ import { describe, expect, it } from "vitest";
 import { compileDSL } from "../../src/parse/compiler";
 import { sweepPlans, type Sweep } from "../../src/core/plan/sweep";
 import { tilePlan } from "../../src/core/plan/plan";
-import { rowIsCurrent, sweepCaveats, sweepSummary } from "../../src/view/plan-sweep";
+import { figure, type Figure } from "../../src/core/metrics";
+import type { Work } from "../../src/core/plan/interfaces";
+import type { SweepRow } from "../../src/core/plan/sweep";
+import { orderSweepRows, rowIsCurrent, sweepCaveats, sweepOrderNote, sweepSummary } from "../../src/view/plan-sweep";
 
 const counts = (over: Partial<Sweep["counts"]> = {}): Sweep["counts"] => ({
   fusionSets: 1, fusionSetsTotal: 1, setsInexact: 0, setsSkipped: 0, measured: 10, overTasks: 0, overBudget: 0,
@@ -98,5 +101,52 @@ describe("a sweep's summary and rows", () => {
     // The current plan tiles B with the row's extents, but the row's plan does
     // not tile it: staging it is not a declaration error, and is not hidden.
     expect(() => rowIsCurrent(row, plan, tilePlan(g, {}))).toThrow(/does not tile/);
+  });
+});
+
+describe("the order a sweep's rows are shown in", () => {
+  const exact = (value: number): Figure => figure(value, "exact");
+  // A row with only the figures the time bound reads; the rest are not looked at.
+  const row = (flops: Figure, bytes: number, largestTask: Figure = flops): SweepRow => {
+    const total: Work = {
+      tasks: 1, dependencies: exact(0), flops, largestTask, recomputed: exact(0),
+      read: exact(bytes), readDistinct: exact(bytes), written: exact(0), intensity: exact(0),
+    };
+    return { tiles: {}, steps: {}, total, unwritten: [], stepBytes: 0, accumulatorBytes: null, perTensor: {} };
+  };
+  // Key order: one large task first, then two plans that spread the work.
+  const rows = [row(exact(1000), 10), row(exact(1000), 20, exact(100)), row(exact(1000), 30, exact(100))];
+
+  it("keeps the key order when no rate is stated", () => {
+    expect(orderSweepRows(rows, {})).toEqual({ order: [0, 1, 2], bounds: [null, null, null], basis: "key" });
+  });
+
+  it("orders by the time bound when a rate is stated", () => {
+    const ordered = orderSweepRows(rows, { flopsPerSecond: 1000, bytesPerSecond: 1, taskFlopsPerSecond: 10 });
+    // Bounds: max(1, 10, 100) = 100, max(1, 20, 10) = 20, max(1, 30, 10) = 30.
+    expect(ordered.basis).toBe("time-bound");
+    expect(ordered.bounds).toEqual([100, 20, 30]);
+    expect(ordered.order).toEqual([1, 2, 0]);
+  });
+
+  it("puts rows without a bound last, keeping their key order and ties stable", () => {
+    const upper = figure(1000, "upper");
+    const mixed = [row(upper, 10), row(exact(500), 10), row(upper, 10), row(exact(500), 10), row(exact(100), 10)];
+    const ordered = orderSweepRows(mixed, { flopsPerSecond: 100 });
+    expect(ordered.bounds).toEqual([null, 5, null, 5, 1]);
+    expect(ordered.order).toEqual([4, 1, 3, 0, 2]);
+  });
+
+  it("says what the order is by", () => {
+    expect(sweepOrderNote("key", 3, 3)).toBe(
+      "Ordered by recomputed FLOPs, then bytes moved, then the largest task; not by speed. State a rate under the plan's totals to order by the time bound."
+    );
+    expect(sweepOrderNote("time-bound", 3, 3)).toBe(
+      "Ordered by the time bound under the stated rates (a lower bound, not a run time), then by recomputed FLOPs and bytes moved."
+    );
+    expect(sweepOrderNote("time-bound", 20, 1500)).toContain(
+      "moved. Only the 20 rows listed are ordered; the sweep found 1,500 unbeaten plans."
+    );
+    expect(sweepOrderNote("key", 20, 1500)).not.toContain("Only");
   });
 });

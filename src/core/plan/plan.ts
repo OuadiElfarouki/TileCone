@@ -154,9 +154,9 @@ export function familyOf(plan: TilePlan, task: TaskRef): TileFamily {
 
 /**
  * What one task reads and computes: the bounded cone from its tile, stopped at
- * the plan's frontier. `crossings` gives what it reads per operand slot, so a
+ * its family's frontier. `crossings` gives what it reads per operand slot, so a
  * tensor read through two slots appears twice; the cone's other produced
- * tensors are the untiled intermediates the task computes itself.
+ * tensors are the intermediates the task computes itself.
  */
 export function taskDemand(plan: TilePlan, task: TaskRef): BoundedCone {
   const family = familyOf(plan, task);
@@ -164,7 +164,7 @@ export function taskDemand(plan: TilePlan, task: TaskRef): BoundedCone {
 }
 
 /**
- * The bounded cone of any region of a tiled tensor at the plan's frontier.
+ * The bounded cone of any region of a tiled tensor at its family's frontier.
  * Over a union of tiles it is the union of those tasks' demand, since a cone
  * relates each element on its own.
  */

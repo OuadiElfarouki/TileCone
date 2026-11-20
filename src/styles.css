@@ -1265,9 +1265,11 @@ textarea.source.error-state { border-color: var(--err); }
    sized separately would size their columns by their own content, and the
    figures would drift from their headers and from each other. */
 .plan-sweep {
-  display: grid; grid-template-columns: repeat(4, minmax(max-content, 1fr)) max-content; column-gap: 6px;
+  display: grid; grid-template-columns: repeat(5, minmax(max-content, 1fr)) max-content; column-gap: 6px;
   margin-top: 4px; font-size: var(--t-body);
 }
+/* With a rate stated the time bound is one more figure column. */
+.plan-sweep.timed { grid-template-columns: repeat(6, minmax(max-content, 1fr)) max-content; }
 .plan-sweep-row {
   grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: baseline;
   font-variant-numeric: tabular-nums;
@@ -1275,11 +1277,17 @@ textarea.source.error-state { border-color: var(--err); }
 /* The plan line spans the columns and wraps inside them; without inline-size
    containment its unwrapped width would size the figure columns. */
 .plan-sweep-plan { grid-column: 1 / -1; contain: inline-size; }
-/* At the narrowest panels the five columns do not fit at body size; the
+/* At the narrowest panels the six or seven columns do not fit at body size; the
    figures step down one size rather than overflow and clip the use button. */
 .plan-sweep-wrap { container-type: inline-size; }
 @container (max-width: 240px) {
   .plan-sweep { column-gap: 4px; font-size: var(--t-small); }
+}
+/* The time-bound column adds one more figure, which does not fit the usual
+   inspector width at body size; the timed table steps down sooner and closes
+   its gaps further. */
+@container (max-width: 300px) {
+  .plan-sweep.timed { column-gap: 2px; font-size: var(--t-small); }
 }
 .plan-sweep-row > span { text-align: right; white-space: nowrap; }
 .plan-sweep-row.head > span { font: var(--t-micro)/1.5 var(--mono); color: var(--muted); }

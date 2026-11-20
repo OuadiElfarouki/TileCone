@@ -104,6 +104,18 @@ describe("the time bound", () => {
 
   it("says when only one rate is stated", () => {
     S().setPlanRates({ flopsPerSecond: 1e12 });
-    expect(render()).toContain("Partial: only the compute rate is stated");
+    expect(render()).toContain("Partial: no memory rate is stated, and its term could raise the bound");
+  });
+
+  it("spreads the compute rate over the preset's SM count until one is stated", () => {
+    S().setPlanRates({ flopsPerSecond: 1e12 });
+    let html = render();
+    expect(html).toContain('aria-label="streaming multiprocessors"');
+    expect(html).toContain('value="188 (preset)"');
+    expect(html).toContain("÷ 188 SMs (RTX PRO 6000 Blackwell Workstation Edition)");
+    S().setPlanRates({ flopsPerSecond: 1e12, sms: 132 });
+    html = render();
+    expect(html).toContain('value="132"');
+    expect(html).toContain("÷ 132 SMs (stated)");
   });
 });

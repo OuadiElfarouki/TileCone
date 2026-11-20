@@ -76,4 +76,61 @@ describe("plan time bound", () => {
     expect(result.seconds).toEqual(original.seconds);
     expect(w).toEqual(before);
   });
+
+  it("leaves every output as it was when no per-task rate is given", () => {
+    expect(planTimeBound(work(), rates)).toEqual({
+      seconds: figure(10.4, "lower"),
+      terms: {
+        compute: figure(4, "lower"),
+        memory: figure(10.4, "lower"),
+        memorySummed: { seconds: figure(10.4, "exact"), scenario: "summed-logical-reads-and-writes" },
+        largestTask: null,
+      },
+      completeness: "complete",
+      limiting: "memory",
+      scope: "declared-work-and-traffic",
+      assumptions: {
+        countedArithmeticExecuted: true,
+        countedDistinctReadsAndWritesCrossBandwidthBoundary: true,
+        ratesAreUpperLimits: true,
+        taskRateBoundsEachTask: false,
+      },
+    });
+  });
+
+  /* One task on one SM of 188 runs at a 188th of the peak, so a plan that does
+     all its work in one task is bounded by that, not by the compute term. */
+  it("bounds a one-task plan by the rate one task can run at", () => {
+    const w = work();
+    expect(w.tasks).toBe(1);
+    const result = planTimeBound(w, { ...rates, taskFlopsPerSecond: rates.flopsPerSecond / 188 })!;
+    expect(result.terms.largestTask!.status).toBe("lower");
+    expect(result.terms.largestTask!.value).toBeCloseTo(188 * result.terms.compute!.value!);
+    expect(result).toMatchObject({ completeness: "complete", limiting: "largest-task", assumptions: { taskRateBoundsEachTask: true } });
+    expect(result.seconds.value).toBe(result.terms.largestTask!.value);
+    expect(result.seconds.status).toBe("lower");
+  });
+
+  it("keeps the other terms when the largest task's work is only an upper bound", () => {
+    const w = { ...work(), largestTask: figure(48, "upper", ["widened"]) };
+    const result = planTimeBound(w, { ...rates, taskFlopsPerSecond: 1 })!;
+    expect(result.terms.largestTask).toMatchObject({ value: null, status: "unknown", reasons: expect.arrayContaining(["widened"]) });
+    expect(result.terms.compute).toEqual(figure(4, "lower"));
+    expect(result.terms.memory).toEqual(figure(10.4, "lower"));
+    expect(result).toMatchObject({ seconds: { value: 10.4, status: "lower" }, completeness: "partial", limiting: "undetermined" });
+  });
+
+  it("accepts the per-task rate alone and rejects an invalid one", () => {
+    const alone = planTimeBound(work(), { taskFlopsPerSecond: 4 })!;
+    expect(alone).toMatchObject({
+      seconds: { value: 12, status: "lower" },
+      terms: { compute: null, memory: null, memorySummed: null, largestTask: { value: 12, status: "lower" } },
+      completeness: "partial",
+      limiting: "undetermined",
+    });
+    for (const invalid of [0, -1, NaN, Infinity]) {
+      expect(() => planTimeBound(work(), { ...rates, taskFlopsPerSecond: invalid })).toThrow(PlanError);
+      try { planTimeBound(work(), { taskFlopsPerSecond: invalid }); } catch (error) { expect(error).toMatchObject({ code: "PLAN_BUDGET" }); }
+    }
+  });
 });

@@ -184,18 +184,25 @@ Nothing models where a kernel holds anything; the default per-step budget is the
 memory a block may allocate on the RTX PRO 6000 Blackwell, which is unverified.
 
 **Plans within the budget** lists, on request, the plans no other plan beats on recomputed FLOPs,
-bytes moved, task count and largest step, trying power-of-two tile extents and the largest chunks
+bytes moved, the FLOPs of the largest task and largest step, trying power-of-two tile extents and the largest chunks
 that fit. **these tensors** keeps which tensors are tiled; **every fusion choice** also tries
 fusing and materializing intermediates. **use** makes a row the current plan and undoes like any
-plan edit. A row reads `current` only when its tiling, chunks, reduction order and accumulator dtype match the current plan. Under the rows the sweep states what it did not look at; rows chosen from a capped chunk search are marked because untried chunkings may improve them. Without an accumulator limit
-it is led by one task computing a whole output. The sweep chooses tile extents and chunks only:
+plan edit. A row reads `current` only when its tiling, chunks, reduction order and accumulator dtype match the current plan. Under the rows the sweep states what it did not look at; rows chosen from a capped chunk search are marked because untried chunkings may improve them. Task count is shown but not compared: fewer tasks is not better in itself, and the largest task
+is what grows when work is gathered into few of them. With a rate stated the rows are ordered by
+the time bound; without one, a line says they are in the comparison order, which is not an order
+by speed, and one task computing a whole output usually leads it because it moves the fewest
+bytes. The sweep chooses tile extents and chunks only:
 a declared loop order and accumulator dtype are kept, the accumulator limit is checked in the
 declared dtype, and using a row leaves them as they were.
 
 **Rates.** Under the plan's totals, **rates** takes a peak FLOP rate and a memory bandwidth,
 typed as `36 TFLOP/s`, `1.8 TB/s` or a number. With one stated the plan shows `time ≥`: the
 larger of FLOPs over the FLOP rate and distinct bytes read plus written over the bandwidth,
-with each term and which one is the larger. It is a lower bound under those stated rates, not a
+with each term and which one is the larger. With a FLOP rate it also shows a **largest task**
+term: the FLOPs of the task that does the most, over one SM's share of the rate (the rate divided
+by the **SMs** field, which defaults to the preset's 188; state your GPU's count when the rate is
+another machine's). Times are rounded down, since each is a lower bound. A plan cannot finish before its largest task, so a plan that puts all
+the work in one task gets a bound that many tasks would beat. It is a lower bound under those stated rates, not a
 predicted run time, and a plan whose work is only an upper bound has no bound. Rates travel in
 share links and workspace files.
 
@@ -373,10 +380,11 @@ executed, all counted logical traffic must cross the boundary described by the b
 supplied rates must be ceilings for the corresponding work. It is not an unconditional GPU
 runtime prediction; cache-served intermediates need not cross a device-memory boundary. Each
 rate can establish its own term. The API reports both terms and their limiting modeled lower
-term when both are known; otherwise it marks the result partial. Only absent rates on both
-channels remove the result. An unusable term is `unknown` and does not discard a known bound
+term when both are known; otherwise it marks the result partial. Only when no rate at all is
+given is there no result. An unusable term is `unknown` and does not discard a known bound
 from the other channel. Summed traffic is reported separately as a scenario, not a runtime upper
-bound. Preset rates remain unset.
+bound. Preset rates remain unset. An optional `taskFlopsPerSecond` adds `terms.largestTask`,
+`Work.largestTask` over that rate, assuming no task runs faster than it.
 
 ## Headless API
 
