@@ -11,10 +11,10 @@
  * What is reported for a step is what any kernel running that step touches,
  * and nothing about how it holds it (docs/STAGING.md, the scope rule):
  *
- * - `reads`: what the step's terms read at the plan's frontier, per operation
+ * - `reads`: what the step's terms read at the consumer's frontier, per operation
  *   and operand slot, as a task's demand is reported;
- * - `needs`: the untiled tensors between those reads and the contraction, with
- *   the region of each the step's terms use;
+ * - `needs`: the tensors computed inside the task between those reads and the
+ *   contraction, with the region of each the step's terms use;
  * - `flops`: the work of the step's own terms.
  *
  * A task has one **accumulator**, the contraction's result over the tile in the
@@ -48,7 +48,7 @@ import { limitsOf } from "../ops/limits";
 import type { OpCtx, OpSpec } from "../ops/types";
 import type { BoundedCone, Crossing } from "../propagate";
 import { type Box, canonicalize, count, isEmpty, iv, type Region, sameBox, sortRegion, unionOf } from "../region";
-import { familyOf, type StepSpec, type TaskRef, taskDemand, type TilePlan } from "./plan";
+import { familyOf, frontierOf, type StepSpec, type TaskRef, taskDemand, type TilePlan } from "./plan";
 import { PlanError, tileBox, tiles as tilesOf } from "./tile-family";
 
 /** One reduced loop axis of a staged tensor, as the plan divides it. */
@@ -95,8 +95,8 @@ const fail = (message: string): never => {
   throw new PlanError("PLAN_STEPS", message);
 };
 
-function isComputedInTask(plan: TilePlan, tensorId: string): boolean {
-  return Boolean(plan.graph.tensors[tensorId].producer) && !plan.families.has(tensorId);
+function isComputedInTask(plan: TilePlan, consumer: string, tensorId: string): boolean {
+  return Boolean(plan.graph.tensors[tensorId].producer) && !frontierOf(plan, consumer).includes(tensorId);
 }
 
 /**
@@ -132,7 +132,7 @@ function findContraction(
         return { reason: `${name(tensor)} is computed by ${opLabel(node)}, which reduces no axis` };
     } else if (!spec.pointwise && !(typeof spec.boxToBox === "function" ? spec.boxToBox(ctx) : spec.boxToBox))
       return { reason: `${name(tensor)} is computed by ${opLabel(node)}, which is not a contraction` };
-    const computed = [...new Set(node.inputs.filter((id) => isComputedInTask(plan, id)))];
+    const computed = [...new Set(node.inputs.filter((id) => isComputedInTask(plan, tensorId, id)))];
     if (computed.length === 0)
       return { reason: `no contraction is fused into the tasks of ${name(tensorId)}` };
     if (computed.length > 1)
@@ -307,8 +307,8 @@ export type Step = Readonly<{
   /** The step's box of the contraction's iteration domain. */
   box: Box;
   reads: readonly StepRead[];
-  /** Untiled tensors the step's terms use, the contraction's operands among
-   * them, each with the region used. */
+  /** Tensors computed in the task that the step's terms use, the contraction's
+   * operands among them, each with the region used. */
   needs: readonly { tensorId: string; region: Region }[];
   /** The work of the step's own terms. Work on what it `needs` is not included:
    * two steps may need the same element, and the task counts it once. */
@@ -355,7 +355,7 @@ export function stepOf(plan: TilePlan, steps: TaskSteps, index: number): Step {
   node.inputs.forEach((tensorId, slot) => {
     const region = projectInput(staging.domain, slot, box, diagEnum);
     if (isEmpty(region)) return;
-    if (isComputedInTask(plan, tensorId))
+    if (isComputedInTask(plan, staging.tensorId, tensorId))
       computed.set(tensorId, [...(computed.get(tensorId) ?? []), region]);
     else reads.push({ node: node.id, slot, tensorId, region });
   });
@@ -366,7 +366,7 @@ export function stepOf(plan: TilePlan, steps: TaskSteps, index: number): Step {
       tensorId,
       region: canonicalize(unionOf(regions)),
       direction: "backward",
-      frontier: plan.frontier,
+      frontier: frontierOf(plan, staging.tensorId),
     });
     for (const crossing of cone.crossings) {
       const key = `${crossing.node}\u0000${crossing.slot}\u0000${crossing.tensorId}`;
@@ -375,7 +375,7 @@ export function stepOf(plan: TilePlan, steps: TaskSteps, index: number): Step {
       else behind.set(key, { ...crossing, regions: [crossing.region] });
     }
     for (const [id, result] of cone.tensors)
-      if (isComputedInTask(plan, id)) needs.set(id, [...(needs.get(id) ?? []), result.region]);
+      if (isComputedInTask(plan, staging.tensorId, id)) needs.set(id, [...(needs.get(id) ?? []), result.region]);
   }
   for (const { regions, ...row } of behind.values())
     reads.push(regions.length === 1 ? row : { ...row, region: sortRegion(canonicalize(unionOf(regions))) });
@@ -440,7 +440,7 @@ export function stepsPositionFree(plan: TilePlan, staging: Staged): boolean {
   const operands = nodeById(plan.graph, staging.node)!.inputs;
   return (
     new Set(operands).size === operands.length &&
-    operands.every((id) => !isComputedInTask(plan, id)) &&
+    operands.every((id) => !isComputedInTask(plan, staging.tensorId, id)) &&
     staging.domain.inputs.every((access) => new Set(access).size === access.length)
   );
 }

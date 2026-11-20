@@ -1169,7 +1169,7 @@ function LineageSection({
                 const first = [...coordinatePage(row.coordinates, 0, 1)][0];
                 return (
                   <li
-                    key={row.tensorId}
+                    key={`${row.tensorId}:${row.kind}`}
                     onMouseEnter={() => setLineageFocus({
                       tensorId: row.tensorId, coordinates: row.coordinates, definite: row.definiteCoordinates,
                     })}
@@ -1200,7 +1200,7 @@ function LineageSection({
                 );
               }
               return (
-                <li key={row.tensorId}>
+                <li key={`${row.tensorId}:${row.kind}`}>
                   <code>{name(row)}</code>
                   {row.kind === "input" ? (
                     <span className="badge input" title="read from memory; no task produces it">graph input</span>

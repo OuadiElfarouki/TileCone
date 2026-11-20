@@ -5,7 +5,7 @@ import { DEFAULT_LIMITS, Limits } from "../../../src/core/ops/limits";
 import { getOp } from "../../../src/core/ops/index";
 import { propagateWithin } from "../../../src/core/propagate";
 import { interfaceOf, taskSupplyOf, producerPage, joinDemand, planReport, supplyOf, Supply, Work } from "../../../src/core/plan/interfaces";
-import { TaskRef, taskDemand, tilePlan, TilePlan } from "../../../src/core/plan/plan";
+import { frontierOf, TaskRef, taskDemand, tilePlan, TilePlan } from "../../../src/core/plan/plan";
 import { PlanError, tileBox, tileOrdinal, tiles } from "../../../src/core/plan/tile-family";
 import { Box, fromBox, points, Region } from "../../../src/core/region";
 import { compileDSL } from "../../../src/parse/compiler";
@@ -338,7 +338,7 @@ type TaskTruth = {
 
 function truthTask(plan: TilePlan, tensorId: string, box: Box): TaskTruth {
   const g = plan.graph;
-  const frontier = new Set(plan.frontier);
+  const frontier = new Set(frontierOf(plan, tensorId));
   const reads: TaskTruth["reads"] = new Map();
   const computes: TaskTruth["computes"] = new Map();
   const queue: [string, number[]][] = [...points(fromBox(box))].map((p) => [tensorId, p]);
@@ -383,7 +383,7 @@ function tilesOf(plan: TilePlan, tensorId: string, flats: Iterable<number>): Set
 function supplyUnder(plan: TilePlan, task: TaskRef, limits?: Limits): Supply {
   if (!limits) return supplyOf(plan, task);
   const seed = { tensorId: task.tensorId, region: fromBox(tileBox(plan.families.get(task.tensorId)!, task.coord)) };
-  return joinDemand(plan, task, propagateWithin(plan.graph, seed, "backward", plan.frontier, limits));
+  return joinDemand(plan, task, propagateWithin(plan.graph, seed, "backward", frontierOf(plan, task.tensorId), limits));
 }
 
 /** Truth keys for the producer tiles a task reads. */
@@ -502,6 +502,50 @@ function checkInterface(plan: TilePlan, tensorId: string): boolean {
 }
 
 describe("plans against a task oracle", () => {
+  it("agrees with pointwise demand for different recomputation policies per consuming family", () => {
+    const r = rng(75);
+    const limits: Limits = { ...DEFAULT_LIMITS, stridedEnum: 2, diagEnum: 2, reshapeRuns: 1, maxBoxes: 2 };
+    let recomputing = 0;
+    let tasks = 0;
+    for (let trial = 0; trial < 30; trial++) {
+      const g = resolveGraph(randomGraph(r, randInt(r, 5, 14)));
+      const tiling: Record<string, number[]> = {};
+      for (const t of Object.values(g.tensors))
+        if (t.producer && r() < 0.8) tiling[t.id] = t.resolved.map((e) => randInt(r, 1, e + 2));
+      const policies: Record<string, string[]> = {};
+      for (const consumer of Object.keys(tiling)) {
+        const bypass: string[] = [];
+        const seen = new Set<string>();
+        const queue = [...g.nodes.find((n) => n.id === g.tensors[consumer].producer!.nodeId)!.inputs];
+        while (queue.length) {
+          const id = queue.pop()!;
+          if (seen.has(id)) continue;
+          seen.add(id);
+          const producer = g.tensors[id].producer;
+          if (!producer) continue;
+          if (tiling[id]) {
+            if (r() < 0.5) bypass.push(id);
+            else continue;
+          }
+          queue.push(...g.nodes.find((n) => n.id === producer.nodeId)!.inputs);
+        }
+        if (bypass.length) { policies[consumer] = bypass; recomputing++; }
+      }
+      const plan = tilePlan(g, tiling, {}, policies);
+      for (const family of plan.families.values()) {
+        for (const coord of [...tiles(family)].slice(0, 8)) {
+          const task = { tensorId: family.tensorId, coord };
+          checkTask(plan, task);
+          checkTask(plan, task, limits);
+          tasks++;
+        }
+        checkInterface(plan, family.tensorId);
+      }
+    }
+    expect(recomputing).toBeGreaterThan(30);
+    expect(tasks).toBeGreaterThan(100);
+  });
+
   /* Random graphs with most produced tensors tiled at random extents, some
      wider than their axis; the rest are computed by the tasks that read them.
      Tasks are checked one at a time, and small families as a whole, against

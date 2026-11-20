@@ -30,7 +30,7 @@ import {
 import type { BoundedCone } from "../propagate";
 import { canonicalize, count, fromBox, intersect, Region, unionOf } from "../region";
 import { elementCount } from "../shapes";
-import { TaskRef, taskDemand, TilePlan } from "./plan";
+import { frontierOf, TaskRef, taskDemand, TilePlan } from "./plan";
 import {
   PlanError,
   coordinatePage,
@@ -70,7 +70,8 @@ export type ProducerNeed = {
   definite: boolean;
 };
 
-/** An untiled tensor a task computes on the way to its tile, and how much of it. */
+/** An intermediate a task computes on the way to its tile, including a tiled
+ * tensor this consumer explicitly recomputes, and how much of it. */
 export type Computed = { tensorId: string; region: Region };
 
 /**
@@ -97,8 +98,8 @@ export type TaskSupply = {
   /** Producer sets in tensor order, compact even for millions of tiles. */
   producerGroups: ProducerGroup[];
   /**
-   * The untiled tensors the task computes itself, sorted by tensor. Empty when
-   * its operation reads only tiled tensors and graph inputs.
+   * The intermediates the task computes itself, sorted by tensor. Empty when
+   * its operation reads only tensors on its family's frontier.
    */
   computes: Computed[];
   /** FLOPs to compute the tile and everything in `computes`. */
@@ -184,9 +185,10 @@ function summarizeDemand(
 
   // The cone's produced tensors that are not on the frontier are the ones the
   // task computes itself. Its own tile is computed too, and is not listed.
+  const frontier = new Set(frontierOf(plan, task.tensorId));
   const computes: Computed[] = [...cone.tensors]
     .filter(([id]) =>
-      id !== task.tensorId && plan.graph.tensors[id].producer && !plan.families.has(id))
+      id !== task.tensorId && plan.graph.tensors[id].producer && !frontier.has(id))
     .map(([tensorId, { region }]) => ({ tensorId, region }))
     .sort((a, b) => a.tensorId.localeCompare(b.tensorId));
   const work = new Map<string, { region: Region }>(computes.map((c) => [c.tensorId, c]));

@@ -18,7 +18,7 @@ import { getOp } from "../../../src/core/ops/index";
 import { nodeById } from "../../../src/core/graph";
 import { flopsOver } from "../../../src/core/metrics";
 import { box, count, fromBox, points, canonicalize, unionOf, type Region } from "../../../src/core/region";
-import { tilePlan, taskDemand, type TilePlan, type TaskRef, type StepSpec } from "../../../src/core/plan/plan";
+import { frontierOf, tilePlan, taskDemand, type TilePlan, type TaskRef, type StepSpec } from "../../../src/core/plan/plan";
 import { supplyOf } from "../../../src/core/plan/interfaces";
 import { PlanError } from "../../../src/core/plan/tile-family";
 import {
@@ -272,7 +272,7 @@ describe("steps against the task they divide", () => {
       // Brute force: the terms in each step's box, followed pointwise to the
       // frontier, read exactly what the step reports.
       const g = plan.graph;
-      const frontier = new Set(plan.frontier);
+      const frontier = new Set(frontierOf(plan, task.tensorId));
       const oracle = computeOracle(g, frontier);
       const node = nodeById(g, steps.staging.node)!;
       const spec = getOp(node.op)!;

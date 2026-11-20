@@ -31,7 +31,7 @@ import type { BoundedCone } from "../propagate";
 import { getOp } from "../ops/index";
 import { canonicalize, count, fromBox, intersect, isEmpty, markInexact, Region } from "../region";
 import { readOrder } from "./interfaces";
-import { familyOf, regionDemand, TaskRef, TilePlan } from "./plan";
+import { familyOf, frontierOf, regionDemand, TaskRef, TilePlan } from "./plan";
 import { coordinatePage, PlanError, tileBox, tileCoord, tileRange, tilesBox, type TileFamily } from "./tile-family";
 
 /** What a run reaches on one tensor, and the part the inspected task reaches too. */
@@ -41,8 +41,8 @@ export type ReplayReach = {
   /** The nearest level the run reaches this tensor at: 1 for its own tasks' demand. */
   level: number;
   /**
-   * On a tiled tensor, the tiles the run needs: the producer tasks of what it
-   * reads, whole tiles. Absent on graph inputs and untiled tensors.
+   * The producer tasks the run actually reads, as whole tiles. A tiled tensor
+   * computed within this task does not by itself have producer tasks here.
    */
   producers?: Region;
 };
@@ -140,6 +140,12 @@ const merged = (a: Region, b: Region): Region => canonicalize({
   reasons: [...new Set([...a.reasons, ...b.reasons])],
 });
 
+// Definite coverage must not be coarsened: the hull of two exact regions can
+// include elements no exact path reached. Keep their boxes as an exact union.
+const mergeDefinite = (a: Region, b: Region): Region => ({
+  boxes: [...a.boxes, ...b.boxes], exact: true, reasons: [],
+});
+
 const depthLimits = new WeakMap<TilePlan, ReadonlyMap<string, number>>();
 
 /**
@@ -149,9 +155,10 @@ const depthLimits = new WeakMap<TilePlan, ReadonlyMap<string, number>>();
  *
  * One topological pass counts tiled tensors along each upstream path. Untiled
  * tensors carry that count without adding a level, so shared fused prefixes
- * are visited once. Cache every limit by the immutable plan: subsequent frame,
- * fade and family queries are constant-time, and another tiling gets its own
- * index. Weak keys let discarded plans and their indexes be collected.
+ * are visited once for default families. For a family with recomputation
+ * declarations, its own structural walk bypasses those tensors and stops at
+ * its remaining materialized inputs. Each such input's depth is already known
+ * in topological order. Cache every limit by the immutable plan.
  */
 export function replayDepthLimit(plan: TilePlan, tensorId: string): number {
   let limits = depthLimits.get(plan);
@@ -160,9 +167,28 @@ export function replayDepthLimit(plan: TilePlan, tensorId: string): number {
     const computed = new Map<string, number>();
     for (const node of plan.graph.topo) {
       let upstream = 0;
-      for (const input of node.inputs) upstream = Math.max(upstream, carried.get(input) ?? 0);
-      const limit = upstream + 1;
+      const inputs = node.inputs;
+      for (const input of inputs) upstream = Math.max(upstream, carried.get(input) ?? 0);
       for (const output of node.outputs) {
+        const bypass = plan.recompute.get(output);
+        let limit = upstream + 1;
+        if (bypass) {
+          let maximum = 0;
+          const seen = new Set<string>();
+          const pending = [...inputs];
+          while (pending.length) {
+            const id = pending.pop()!;
+            if (seen.has(id)) continue;
+            seen.add(id);
+            if (plan.families.has(id) && !bypass.has(id)) {
+              maximum = Math.max(maximum, computed.get(id) ?? 0);
+              continue;
+            }
+            const producer = producerNode(plan.graph, id);
+            if (producer) pending.push(...producer.inputs);
+          }
+          limit = maximum + 1;
+        }
         computed.set(output, limit);
         carried.set(output, plan.families.has(output) ? limit : upstream);
       }
@@ -173,9 +199,10 @@ export function replayDepthLimit(plan: TilePlan, tensorId: string): number {
   return limits.get(tensorId) ?? 1;
 }
 
-/** `definite` is the union of the exact parts: what is reached for certain,
- *  where `region` may be widened by some path. */
-type Reached = { region: Region; level: number; definite: Region | null };
+/** Each role keeps its own region and provenance. A tensor may be computed by
+ * one task and read from producer tasks along a different path. */
+type ReachPart = { region: Region; level: number; definite: Region | null };
+type Reached = { region: Region; level: number; roles: Partial<Record<"tasks" | "computed" | "input", ReachPart>> };
 
 /**
  * Everything the tasks computing `region` of `tensorId` reach, `depth` levels
@@ -185,32 +212,51 @@ type Reached = { region: Region; level: number; definite: Region | null };
  */
 function reachOf(plan: TilePlan, tensorId: string, region: Region, depth: number): Map<string, Reached> {
   const reached = new Map<string, Reached>();
-  const add = (id: string, part: Region, level: number) => {
+  const add = (id: string, part: Region, level: number, role: "tasks" | "computed" | "input", definite: Region | null) => {
     const prior = reached.get(id);
-    const exact = part.exact ? part : null;
+    const previousRole = prior?.roles[role];
+    const rolePart: ReachPart = previousRole
+      ? {
+          region: merged(previousRole.region, part),
+          level: Math.min(previousRole.level, level),
+          definite: previousRole.definite && definite ? mergeDefinite(previousRole.definite, definite) : previousRole.definite ?? definite,
+        }
+      : { region: part, level, definite };
     reached.set(id, prior
       ? {
           region: merged(prior.region, part),
           level: Math.min(prior.level, level),
-          definite: prior.definite && exact ? merged(prior.definite, exact) : prior.definite ?? exact,
+          roles: { ...prior.roles, [role]: rolePart },
         }
-      : { region: part, level, definite: exact });
+      : { region: part, level, roles: { [role]: rolePart } });
   };
   let wave = new Map<string, Region>([[tensorId, region]]);
   for (let level = 1; level <= depth && wave.size; level++) {
     const next = new Map<string, Region>();
-    for (const [id, computed] of wave)
-      for (const [read, { region: part }] of regionDemand(plan, id, computed).tensors) {
+    for (const [id, computed] of wave) {
+      const cone = regionDemand(plan, id, computed);
+      const crossings = new Map<string, Region[]>();
+      for (const crossing of cone.crossings) {
+        const parts = crossings.get(crossing.tensorId) ?? [];
+        parts.push(crossing.region);
+        crossings.set(crossing.tensorId, parts);
+      }
+      for (const [read, { region: part }] of cone.tensors) {
         if (read === id) continue;
-        add(read, part, level);
+        const parts = crossings.get(read);
         const family = plan.families.get(read);
-        if (!family || level === depth) continue;
+        const role = parts && family ? "tasks" : plan.graph.tensors[read].producer ? "computed" : "input";
+        const exactParts = parts?.filter((r) => r.exact) ?? (part.exact ? [part] : []);
+        const definite = exactParts.length ? exactParts.reduce(mergeDefinite) : null;
+        add(read, part, level, role, definite);
+        if (role !== "tasks" || !family || level === depth) continue;
         // The producers of what was read compute whole tiles, and their own
         // demand is the next level.
         const tiles = tilesMet(family, part);
         const prior = next.get(read);
         next.set(read, prior ? merged(prior, tiles) : tiles);
       }
+    }
     wave = next;
   }
   return reached;
@@ -250,7 +296,7 @@ export function familyReplay(
       reasons: [],
     };
     const reach = new Map<string, ReplayReach>();
-    for (const [tensorId, { region: reached, level }] of reachOf(plan, task.tensorId, region, levels)) {
+    for (const [tensorId, { region: reached, level, roles }] of reachOf(plan, task.tensorId, region, levels)) {
       const mine = inspected.get(tensorId)?.region;
       const shared = mine ? intersect(reached, mine) : null;
       const producerFamily = plan.families.get(tensorId);
@@ -258,7 +304,7 @@ export function familyReplay(
         region: reached,
         shared: shared && !isEmpty(shared) ? shared : null,
         level,
-        ...(producerFamily ? { producers: tilesMet(producerFamily, reached) } : {}),
+        ...(producerFamily && roles.tasks ? { producers: tilesMet(producerFamily, roles.tasks.region) } : {}),
       });
     }
     const firstTask = { tensorId: task.tensorId, coord: tileCoord(family, first) };
@@ -308,6 +354,19 @@ function steppedReplay(
       throw new PlanError("PLAN_BUDGET", `stepping ${graph.tensors[task.tensorId].name} exceeds ${workBudget} traversal work steps; choose a smaller depth`);
   };
   const cones = new Map<string, BoundedCone>();
+  // Families using the default policy share their frontier array. Key by that
+  // array so a deep replay keeps one set for the shared boundary, not one per
+  // visited family.
+  const frontierSets = new Map<readonly string[], Set<string>>();
+  const frontierFor = (tensorId: string): Set<string> => {
+    const boundary = frontierOf(plan, tensorId);
+    let frontier = frontierSets.get(boundary);
+    if (!frontier) {
+      frontier = new Set(boundary);
+      frontierSets.set(boundary, frontier);
+    }
+    return frontier;
+  };
   const tileOf = (t: TaskRef): Region => fromBox(tileBox(plan.families.get(t.tensorId)!, t.coord));
   const coneOf = (t: TaskRef): BoundedCone => {
     const key = `${t.tensorId}|${t.coord.join(",")}`;
@@ -390,7 +449,8 @@ function steppedReplay(
     const key = JSON.stringify([from, to]);
     const cached = passages.get(key);
     if (cached) return cached;
-    const fused = (tensorId: string) => !plan.families.has(tensorId);
+    const frontier = frontierFor(to);
+    const fused = (tensorId: string) => !frontier.has(tensorId);
     const ahead = new Set<string>();
     const reached = new Set([from]);
     for (const queue = [from]; queue.length; ) {
@@ -468,7 +528,7 @@ function steppedReplay(
         for (const [outSlot, out] of node.outputs.entries()) {
           const outputs = cone.tensors.get(out)?.region;
           // Each output can independently be fused, tiled, or outside this task.
-          if (!outputs || (out !== consumer.tensorId && plan.families.has(out))) continue;
+          if (!outputs || (out !== consumer.tensorId && frontierFor(consumer.tensorId).has(out))) continue;
           let reachedOut: Region | null = null;
           blocks.forEach((block, slot) => {
             if (!block) return;
@@ -491,10 +551,12 @@ function steppedReplay(
     }
     // What the last task on the path reads and computes, one level further.
     const last = path[path.length - 1];
-    for (const [id, { region }] of coneOf(last).tensors) {
+    const lastCone = coneOf(last);
+    const crossed = new Set(lastCone.crossings.map((c) => c.tensorId));
+    for (const [id, { region }] of lastCone.tensors) {
       if (id === last.tensorId) continue;
       const producer = plan.families.get(id);
-      add(id, region, path.length, producer ? tilesMet(producer, region) : undefined);
+      add(id, region, path.length, producer && crossed.has(id) ? tilesMet(producer, region) : undefined);
     }
     reach.delete(task.tensorId);
     return reach;
@@ -576,8 +638,9 @@ export type LineageRow = {
 
 /**
  * Everything one task depends on through the plan, to the graph's inputs: per
- * tensor upstream, the nearest level it is reached at and the tasks, input
- * elements or fused computation that supply it. The same walk a replay takes,
+ * tensor and supplier role, the nearest level it is reached at and the tasks,
+ * input elements or fused computation that supply it. A tensor both recomputed
+ * and read from tasks appears in two rows. The same walk a replay takes,
  * for one task and at the deepest level the plan has, so an output task can be
  * related to the tasks of any tensor above it without a sweep of its family.
  * Rows run by level, then in the order the source declares the tensors.
@@ -587,23 +650,29 @@ export function taskLineage(plan: TilePlan, task: TaskRef): LineageRow[] {
   const depth = replayDepthLimit(plan, task.tensorId);
   const order = new Map(Object.keys(plan.graph.tensors).map((id, i) => [id, i]));
   const rows = [...reachOf(plan, task.tensorId, fromBox(tileBox(family, task.coord)), depth)]
-    .map(([tensorId, { region, level, definite }]): LineageRow => {
+    .flatMap(([tensorId, { roles }]): LineageRow[] => {
+      const result: LineageRow[] = [];
       const producer = plan.families.get(tensorId);
-      if (producer) {
+      const taskPart = roles.tasks;
+      if (producer && taskPart) {
         // Exact covers of tile coordinates, even where the demand is a bound.
         const cover = (r: Region | null): Region => ({
           boxes: r ? r.boxes.map((b) => tileRange(producer, b)) : [],
           exact: true,
           reasons: [],
         });
-        const coordinates = cover(region);
-        const definiteCoordinates = cover(definite);
-        return {
-          tensorId, level, kind: "tasks", region, coordinates, definiteCoordinates,
+        const coordinates = cover(taskPart.region);
+        const definiteCoordinates = cover(taskPart.definite);
+        result.push({
+          tensorId, level: taskPart.level, kind: "tasks", region: taskPart.region, coordinates, definiteCoordinates,
           tasks: count(coordinates), definiteTasks: count(definiteCoordinates), of: producer.count,
-        };
+        });
       }
-      return { tensorId, level, kind: plan.graph.tensors[tensorId].producer ? "computed" : "input", region };
+      for (const kind of ["computed", "input"] as const) {
+        const part = roles[kind];
+        if (part) result.push({ tensorId, level: part.level, kind, region: part.region });
+      }
+      return result;
     });
   return rows.sort((a, b) => a.level - b.level || order.get(a.tensorId)! - order.get(b.tensorId)!);
 }

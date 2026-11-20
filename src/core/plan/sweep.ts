@@ -16,7 +16,9 @@
  * count, FLOPs and bytes read depend on its own tile extents and not on any
  * other family's, because every task stops at the same frontier whatever the
  * other tilings are; and a step's payload depends on its own tile and chunks
- * alone. So each tiled tensor is measured on its own, one tile extent at a
+ * alone. That holds for the default recompute policy, the only one the sweep
+ * builds: a declared policy changes only its own family's frontier, so it
+ * would enter the search as one more per-family option. So each tiled tensor is measured on its own, one tile extent at a
  * time, and candidates are built up one tensor at a time from the options that
  * survive a prune. An option, or a partial combination, is pruned when another
  * over the same tensors is no worse on task count, FLOPs, bytes read and
