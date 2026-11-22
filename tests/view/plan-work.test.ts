@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { figure, type Figure } from "../../src/core/metrics";
-import { planReport, type Work } from "../../src/core/plan/interfaces";
+import { planReport, taskSupplyOf, type Work } from "../../src/core/plan/interfaces";
 import { tilePlan } from "../../src/core/plan/plan";
 import { compileDSL } from "../../src/parse/compiler";
 import { FIGURE_MARK } from "../../src/view/format";
@@ -8,6 +8,7 @@ import {
   describePlanChange,
   describeTiling,
   describeTilingChange,
+  producerReads,
   WORK_ROWS,
   workCell,
   workCellTitle,
@@ -149,5 +150,32 @@ describe("what a plan changes from a kept one", () => {
       .toBe("From P1, the current plan fuses C into its consumers.");
     expect(describePlanChange("P2", { tiles, work: written }, { tiles, work: written }, isOutput, name))
       .toBe("P2 is the current plan.");
+  });
+});
+
+describe("producerReads", () => {
+  // Y's task reads P's one tile directly, and every tile of Q through the
+  // untiled S it computes. The million Q records the full join would build
+  // take seconds; asking for P alone must not build them.
+  const resolved = compileDSL(`A = Tensor(4)
+B = Tensor(1000000)
+P = relu(A)
+Q = relu(B)
+S = sum(Q, axis=0)
+Y = add(P, S)
+`).resolved;
+  const plan = tilePlan(resolved, { P: [4], Q: [1], Y: [4] });
+  const task = { tensorId: "Y", coord: [0] };
+
+  it("pages only the asked producer's group", () => {
+    expect(taskSupplyOf(plan, task).producerGroups.map((g) => [g.tensorId, g.count]))
+      .toEqual([["P", 1], ["Q", 1000000]]);
+    const started = performance.now();
+    expect(producerReads(plan, task, "P")).toEqual(new Map([[0, true]]));
+    expect(performance.now() - started).toBeLessThan(500);
+  });
+
+  it("is empty for a family the task does not read", () => {
+    expect(producerReads(plan, task, "Y")).toEqual(new Map());
   });
 });

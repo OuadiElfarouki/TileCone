@@ -3,12 +3,12 @@
  * producer/consumer matrix, and the replay that walks the family on the cards.
  */
 import React, { useMemo } from "react";
-import { supplyOf, type BoundaryDemand, type InterfaceReport } from "../../core/plan/interfaces";
+import type { BoundaryDemand, InterfaceReport } from "../../core/plan/interfaces";
 import type { TaskRef, TilePlan } from "../../core/plan/plan";
 import { tileOrdinal, tiles, type TileFamily } from "../../core/plan/tile-family";
 import { demandDetail, demandSummary } from "../../view/demand";
 import { boxColor, rgbCss } from "../../view/palette";
-import { taskName } from "../../view/plan-work";
+import { producerReads, taskName } from "../../view/plan-work";
 import { useDark, useStore } from "../../state/store";
 import { useExplanation } from "../chrome/Explain";
 import { ReplayDepth, ReplayStatus, replayExplanation } from "./PlanReplay";
@@ -40,11 +40,7 @@ function DependencyMatrix({
     () =>
       [...tiles(consumer)].map((coord) => ({
         coord,
-        needs: new Map(
-          supplyOf(plan, { tensorId: consumer.tensorId, coord }).producers
-            .filter((p) => p.task.tensorId === producer.tensorId)
-            .map((p) => [tileOrdinal(producer, p.task.coord), p.definite] as const)
-        ),
+        needs: producerReads(plan, { tensorId: consumer.tensorId, coord }, producer.tensorId),
       })),
     [plan, consumer, producer]
   );

@@ -5,7 +5,9 @@
  */
 
 import { ratioFigure, type Figure } from "../core/metrics";
-import type { Work } from "../core/plan/interfaces";
+import { producerPage, taskSupplyOf, type Work } from "../core/plan/interfaces";
+import type { TaskRef, TilePlan } from "../core/plan/plan";
+import { tileOrdinal } from "../core/plan/tile-family";
 import { FIGURE_MARK, fmt, formatBytes, formatFigure } from "./format";
 
 export type WorkRow = {
@@ -180,3 +182,20 @@ export { readOrder } from "../core/plan/interfaces";
 /** A task by tensor name and tile coordinate. The element slice goes beside it. */
 export const taskName = (name: string, coord: readonly number[]): string =>
   coord.length ? `${name} (${coord.join(", ")})` : name;
+
+/**
+ * The tiles of one producer family that a task reads, by ordinal within that
+ * family, each mapped to whether the dependency is definite. Only that
+ * producer's group is paged, so the cost follows the producer's tiles and not
+ * those of the task's other producers.
+ */
+export function producerReads(plan: TilePlan, task: TaskRef, producerId: string): Map<number, boolean> {
+  const supply = taskSupplyOf(plan, task);
+  const group = supply.producerGroups.find((g) => g.tensorId === producerId);
+  const producer = plan.families.get(producerId);
+  if (!group || !producer) return new Map();
+  return new Map(
+    producerPage(plan, supply, producerId, 0, group.count)
+      .map((p) => [tileOrdinal(producer, p.task.coord), p.definite] as const)
+  );
+}
