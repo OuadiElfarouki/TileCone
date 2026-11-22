@@ -2,7 +2,7 @@
 
 import { producerNode, ResolvedGraph } from "../core/graph";
 import { PlanReport, taskSupplyOf } from "../core/plan/interfaces";
-import { StepSpec, TaskRef, tilePlan } from "../core/plan/plan";
+import { StepSpec, TaskRef, TilePlan, tilePlan } from "../core/plan/plan";
 import { stagingOf } from "../core/plan/steps";
 import { isTile } from "../core/plan/tile-family";
 import { defaultPlanTile } from "../view/tensor/seeds";
@@ -15,6 +15,14 @@ import { KeptPlan, State } from "./types";
  * three columns, which is what the inspector's width holds legibly.
  */
 export const MAX_KEPT_PLANS = 2;
+
+/** Plans of up to this many tasks in all are evaluated whenever the plan
+ * changes; larger ones on request (`evaluatePlan`). */
+export const AUTO_PLAN_TASKS = 256;
+
+/** Tasks across every family of a plan. */
+export const planTaskCount = (plan: TilePlan): number =>
+  [...plan.families.values()].reduce((n, family) => n + family.count, 0);
 
 /**
  * The rates the engineer states for the time bound, plus how many SMs the

@@ -61,6 +61,7 @@ export const useStore = create<State>((set, get) => {
   planBudget: DEFAULT_BUDGET,
   planRates: {},
   sweep: { status: "idle" },
+  planEvaluation: { status: "idle" },
   keptPlans: [],
   planTrail: null,
   lineageFocus: null,
@@ -104,6 +105,14 @@ export const useStore = create<State>((set, get) => {
   ...planActions(set, get),
   ...layoutActions(set, get),
   });
+});
+
+/* The evaluation follows the plan: every change of plan - an edit, an undo, a
+   restore, a new graph - is a change of `plan`, so this one subscription keeps
+   `planEvaluation` idle or about the current tiling. Without a Worker the
+   evaluation is synchronous and has landed when the edit returns. */
+useStore.subscribe((state, previous) => {
+  if (state.plan !== previous.plan) void state.evaluatePlan();
 });
 
 /** Four components derive the same boolean from the theme to mix tile hues. */

@@ -21,9 +21,7 @@ describe("plan time bound", () => {
     expect(result.seconds).toEqual(figure(10.4, "lower"));
     expect(result.terms.compute).toEqual(figure(4, "lower"));
     expect(result.terms.memory).toEqual(figure(10.4, "lower"));
-    expect(result).toMatchObject({ completeness: "complete", limiting: "memory", scope: "declared-work-and-traffic", assumptions: {
-      countedArithmeticExecuted: true, countedDistinctReadsAndWritesCrossBandwidthBoundary: true, ratesAreUpperLimits: true,
-    } });
+    expect(result).toMatchObject({ completeness: "complete", limiting: "memory" });
     expect(planTimeBound(work(), { flopsPerSecond: 12, bytesPerSecond: 1000 })!.limiting).toBe("compute");
     expect(planTimeBound(work(), { flopsPerSecond: 12, bytesPerSecond: 26 })!.limiting).toBe("tied");
   });
@@ -32,9 +30,9 @@ describe("plan time bound", () => {
     expect(planTimeBound(work())).toBeNull();
     expect(planTimeBound(work(), {})).toBeNull();
     const compute = planTimeBound(work(), { flopsPerSecond: 12 })!;
-    expect(compute).toMatchObject({ seconds: { value: 4, status: "lower" }, terms: { memory: null, memorySummed: null }, completeness: "partial", limiting: "undetermined", assumptions: { countedArithmeticExecuted: true, countedDistinctReadsAndWritesCrossBandwidthBoundary: false } });
+    expect(compute).toMatchObject({ seconds: { value: 4, status: "lower" }, terms: { memory: null, largestTask: null }, completeness: "partial", limiting: "undetermined" });
     const memory = planTimeBound(work(), { bytesPerSecond: 10 })!;
-    expect(memory).toMatchObject({ seconds: { value: 10.4, status: "lower" }, terms: { compute: null }, completeness: "partial", limiting: "undetermined", assumptions: { countedArithmeticExecuted: false, countedDistinctReadsAndWritesCrossBandwidthBoundary: true } });
+    expect(memory).toMatchObject({ seconds: { value: 10.4, status: "lower" }, terms: { compute: null, largestTask: null }, completeness: "partial", limiting: "undetermined" });
     for (const invalid of [0, -1, NaN, Infinity, -Infinity]) {
       for (const invalidRates of [{ flopsPerSecond: invalid }, { ...rates, bytesPerSecond: invalid }]) {
         expect(() => planTimeBound(work(), invalidRates)).toThrow(PlanError);
@@ -66,14 +64,13 @@ describe("plan time bound", () => {
     expect(planTimeBound(work(), { flopsPerSecond: Number.MIN_VALUE })!.seconds.status).toBe("unknown");
   });
 
-  it("reports summed traffic as a separate scenario without altering the bound or input", () => {
+  it("reads distinct traffic, not reads summed over tasks, and leaves its input as it was", () => {
     const w = work();
     const before = structuredClone(w);
     const changed = { ...w, read: figure(1000, "exact") };
     const original = planTimeBound(w, rates)!;
     const result = planTimeBound(changed, rates)!;
-    expect(result.terms.memorySummed).toEqual({ seconds: figure(103.2, "exact"), scenario: "summed-logical-reads-and-writes" });
-    expect(result.seconds).toEqual(original.seconds);
+    expect(result).toEqual(original);
     expect(w).toEqual(before);
   });
 
@@ -83,18 +80,10 @@ describe("plan time bound", () => {
       terms: {
         compute: figure(4, "lower"),
         memory: figure(10.4, "lower"),
-        memorySummed: { seconds: figure(10.4, "exact"), scenario: "summed-logical-reads-and-writes" },
         largestTask: null,
       },
       completeness: "complete",
       limiting: "memory",
-      scope: "declared-work-and-traffic",
-      assumptions: {
-        countedArithmeticExecuted: true,
-        countedDistinctReadsAndWritesCrossBandwidthBoundary: true,
-        ratesAreUpperLimits: true,
-        taskRateBoundsEachTask: false,
-      },
     });
   });
 
@@ -106,7 +95,7 @@ describe("plan time bound", () => {
     const result = planTimeBound(w, { ...rates, taskFlopsPerSecond: rates.flopsPerSecond / 188 })!;
     expect(result.terms.largestTask!.status).toBe("lower");
     expect(result.terms.largestTask!.value).toBeCloseTo(188 * result.terms.compute!.value!);
-    expect(result).toMatchObject({ completeness: "complete", limiting: "largest-task", assumptions: { taskRateBoundsEachTask: true } });
+    expect(result).toMatchObject({ completeness: "complete", limiting: "largest-task" });
     expect(result.seconds.value).toBe(result.terms.largestTask!.value);
     expect(result.seconds.status).toBe("lower");
   });
@@ -124,7 +113,7 @@ describe("plan time bound", () => {
     const alone = planTimeBound(work(), { taskFlopsPerSecond: 4 })!;
     expect(alone).toMatchObject({
       seconds: { value: 12, status: "lower" },
-      terms: { compute: null, memory: null, memorySummed: null, largestTask: { value: 12, status: "lower" } },
+      terms: { compute: null, memory: null, largestTask: { value: 12, status: "lower" } },
       completeness: "partial",
       limiting: "undetermined",
     });

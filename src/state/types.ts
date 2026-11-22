@@ -45,6 +45,20 @@ export type SweepState =
   | { status: "done"; scope: SweepScope; budget: Budget; result: Sweep }
   | { status: "failed"; scope: SweepScope; message: string };
 
+/**
+ * The evaluation of the current tiling: `planReport` of the plan, run in the
+ * query Worker where there is one. It names the graph and tiling it answers
+ * for. The store starts it whenever the plan changes and has at most
+ * `AUTO_PLAN_TASKS` tasks, and on request otherwise, so it is idle or about the
+ * current tiling. Step declarations do not change a report, so a steps edit
+ * keeps it.
+ */
+export type PlanEvaluation =
+  | { status: "idle" }
+  | { status: "running"; graph: ResolvedGraph; tiles: Record<string, number[]> }
+  | { status: "done"; graph: ResolvedGraph; tiles: Record<string, number[]>; report: PlanReport }
+  | { status: "failed"; graph: ResolvedGraph; tiles: Record<string, number[]>; message: string };
+
 export type KeptPlan = {
   id: number;
   tiles: Record<string, number[]>;
@@ -353,6 +367,8 @@ export type State = {
    * `all` the sets `sweepPlans` searches by default.
    */
   sweep: SweepState;
+  /** The current tiling's report; transient, like the sweep. */
+  planEvaluation: PlanEvaluation;
   /** The task the Plan view describes. */
   planTask: TaskRef | null;
   /** Derived from `planTiles` against `resolved`; null when nothing is tiled. */
@@ -475,6 +491,10 @@ export type State = {
    * finite number, or an SM count that is not a positive whole number, changes
    * nothing. */
   setPlanRates: (rates: StatedRates) => void;
+  /** Evaluate the current tiling, in the Worker where there is one. Without
+   * `requested`, only a plan of at most `AUTO_PLAN_TASKS` tasks is evaluated.
+   * A tiling already evaluated or being evaluated is not evaluated again. */
+  evaluatePlan: (requested?: boolean) => Promise<void>;
   /** Sweep the plans within the budget, in the Worker where there is one. */
   runSweep: (scope: SweepScope) => Promise<void>;
   /** Drop the sweep's result, ending one that is running. */

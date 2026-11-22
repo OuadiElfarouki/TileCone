@@ -7,7 +7,6 @@ import { DTYPES, dtypeFamily, type DType } from "../core/dtypes";
 import { nodeById } from "../core/graph";
 import type { StepSpec, TilePlan } from "../core/plan/plan";
 import { defaultAccumulator, type Staged } from "../core/plan/steps";
-import type { Budget } from "../core/plan/sweep";
 import { formatBytes } from "./format";
 
 /**
@@ -162,6 +161,3 @@ export function budgetVerdict(bytes: { value: number | null; status: string }, l
   if (bytes.value <= limit) return bytes.status === "exact" || bytes.status === "upper" ? "within" : "unknown";
   return bytes.status === "exact" || bytes.status === "lower" ? "over" : "unknown";
 }
-
-export const sameBudgetBytes = (a: Budget, b: Budget): boolean =>
-  a.stepBytes === b.stepBytes && a.accumulatorBytes === b.accumulatorBytes;

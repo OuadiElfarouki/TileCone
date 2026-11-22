@@ -14,28 +14,21 @@ export type TimeBoundRates = {
 
 export type PlanTimeBound = {
   seconds: Figure;
+  /** One term per stated rate; null where its rate is not stated. */
   terms: {
     compute: Figure | null;
     memory: Figure | null;
-    memorySummed: { seconds: Figure; scenario: "summed-logical-reads-and-writes" } | null;
     largestTask: Figure | null;
   };
   completeness: "complete" | "partial";
   limiting: "compute" | "memory" | "largest-task" | "tied" | "undetermined";
-  scope: "declared-work-and-traffic";
-  assumptions: {
-    countedArithmeticExecuted: boolean;
-    countedDistinctReadsAndWritesCrossBandwidthBoundary: boolean;
-    ratesAreUpperLimits: true;
-    taskRateBoundsEachTask: boolean;
-  };
 };
 
 /**
  * Conditional lower bound under the declared model, not a physical runtime
  * guarantee: counted arithmetic must execute, and logical distinct reads and
- * writes must cross the specified bandwidth boundary. Logical reads can include
- * cache reads. The assumption flags indicate which channels were requested.
+ * writes must cross the stated bandwidth. Logical reads can include cache
+ * reads.
  *
  * The largest-task term divides the FLOPs of the task that does the most work
  * by the rate one task can run at, under the assumption that no task executes
@@ -51,10 +44,6 @@ export type PlanTimeBound = {
  * largest-task term too when its rate was supplied. Limiting identifies the
  * largest modeled lower term only when complete; it does not prove a physical
  * bottleneck, particularly when the input figures themselves are lower bounds.
- *
- * memorySummed reports a separate summed logical reads plus writes scenario. Its
- * figure retains the input arithmetic's status; it is neither a physical runtime
- * bracket nor an input to seconds. It makes no boundary-crossing claim.
  */
 export function planTimeBound(work: Work, rates?: TimeBoundRates): PlanTimeBound | null {
   for (const rate of [rates?.flopsPerSecond, rates?.bytesPerSecond, rates?.taskFlopsPerSecond]) {
@@ -75,14 +64,6 @@ export function planTimeBound(work: Work, rates?: TimeBoundRates): PlanTimeBound
   const compute = computeRate === undefined ? null : lowerTerm(work.flops, computeRate);
   const memory = memoryRate === undefined ? null : lowerTerm(addFigures(work.readDistinct, work.written), memoryRate);
   const largestTask = taskRate === undefined ? null : lowerTerm(work.largestTask, taskRate);
-  const summed = memoryRate === undefined ? null : addFigures(work.read, work.written);
-  const summedValue = summed?.value === null || summed === null ? NaN : summed.value / memoryRate!;
-  const memorySummed = summed === null ? null : {
-    seconds: Number.isFinite(summedValue)
-      ? figure(summedValue, summed.status, summed.reasons)
-      : figure(0, "unknown", [...summed.reasons, "cannot calculate summed traffic scenario"]),
-    scenario: "summed-logical-reads-and-writes" as const,
-  };
   const named = [
     { name: "compute", term: compute },
     { name: "memory", term: memory },
@@ -101,15 +82,8 @@ export function planTimeBound(work: Work, rates?: TimeBoundRates): PlanTimeBound
     : ranked[0].name;
   return {
     seconds,
-    terms: { compute, memory, memorySummed, largestTask },
+    terms: { compute, memory, largestTask },
     completeness: complete ? "complete" : "partial",
     limiting,
-    scope: "declared-work-and-traffic",
-    assumptions: {
-      countedArithmeticExecuted: computeRate !== undefined,
-      countedDistinctReadsAndWritesCrossBandwidthBoundary: memoryRate !== undefined,
-      ratesAreUpperLimits: true,
-      taskRateBoundsEachTask: taskRate !== undefined,
-    },
   };
 }

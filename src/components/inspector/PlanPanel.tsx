@@ -15,7 +15,6 @@ import { byteFigure, regionSliceExprs, type Figure } from "../../core/metrics";
 import { operandReads } from "../../core/multiplicity";
 import { opLabel } from "../../core/ops/index";
 import {
-  planReport,
   producerPage,
   supplyOf,
   type BoundaryDemand,
@@ -47,15 +46,7 @@ import { PlanSweep } from "./PlanSweep";
 import { AddPlanTensor, PlanTileAxes } from "./PlanTileControls";
 import type { ReplayPlayback } from "../../view/workspace";
 import { sameTiles } from "../../state/history";
-import { activePlanTrail, MAX_KEPT_PLANS } from "../../state/plan";
-import {
-  analysisWorkerAvailable,
-  isAnalysisCancelled,
-  planInWorker,
-} from "../../state/analysis-worker-client";
-
-/** Plans up to this many tasks in all are evaluated as soon as they are shown; larger ones on request. */
-export const AUTO_PLAN_TASKS = 256;
+import { activePlanTrail, AUTO_PLAN_TASKS, MAX_KEPT_PLANS, planTaskCount } from "../../state/plan";
 /** The dependency matrix is drawn when both sides have at most this many tiles. */
 export const MATRIX_MAX_SIDE = 64;
 
@@ -63,7 +54,7 @@ export const MATRIX_MAX_SIDE = 64;
 export const taskName = (name: string, coord: readonly number[]): string =>
   coord.length ? `${name} (${coord.join(", ")})` : name;
 
-/** The plan's evaluation: every family and their total, computed once per tiling. */
+/** The plan's evaluation as the panel reads it (`State.planEvaluation`). */
 type PlanRun = {
   report: PlanReport | null;
   evaluating: boolean;
@@ -76,72 +67,16 @@ type PlanRun = {
 };
 
 function usePlanRun(plan: TilePlan | null): PlanRun {
-  const workerGraphId = useStore((s) => s.workerGraphId);
-  const tasks = plan ? [...plan.families.values()].reduce((n, f) => n + f.count, 0) : 0;
-  const auto = tasks <= AUTO_PLAN_TASKS;
-  const workerEnabled = analysisWorkerAvailable();
-  const tiles = useMemo(
-    () => Object.fromEntries(
-      [...(plan?.families ?? [])].map(([tensorId, family]) => [tensorId, [...family.tile]])
-    ),
-    [plan]
-  );
-  const analysisKey = useMemo(
-    () => plan && JSON.stringify([workerGraphId ?? plan.graph.nodes.map((node) => node.id), tiles]),
-    [plan, tiles, workerGraphId]
-  );
-  const automatic = useMemo(
-    () => (plan && !workerEnabled && auto ? planReport(plan) : null),
-    [auto, plan, workerEnabled]
-  );
-  const [run, setRun] = useState<{ plan: TilePlan; report: PlanReport } | null>(null);
-  const [requestedKey, setRequestedKey] = useState<string | null>(null);
-  const [workerRun, setWorkerRun] = useState<{
-    key: string;
-    report: PlanReport | null;
-    error: string | null;
-  } | null>(null);
-  const shouldRunInWorker = !!plan && workerEnabled && (auto || requestedKey === analysisKey);
-  /* A cancellation is the lane dropping this work, not an answer about it, and
-     the question is unchanged - so ask again rather than leaving `evaluating`
-     true with no dependency left that could retry it. This terminates: only
-     one query holds the lane at a time, a build cancels a plan run once per
-     build, and the family replay that shares the lane is not offered while a
-     run is evaluating and gives way after one retry when a run interrupts it. */
-  const [attempt, setAttempt] = useState(0);
-
-  useEffect(() => {
-    if (!shouldRunInWorker || !plan || !analysisKey) return;
-    let live = true;
-    setWorkerRun({ key: analysisKey, report: null, error: null });
-    void planInWorker({ graphId: workerGraphId, graph: plan.graph, tiles }).then((report) => {
-      if (live) setWorkerRun({ key: analysisKey, report, error: null });
-    }).catch((error) => {
-      if (!live) return;
-      if (isAnalysisCancelled(error)) setAttempt((previous) => previous + 1);
-      else setWorkerRun({
-        key: analysisKey,
-        report: null,
-        error: error instanceof Error ? error.message : String(error),
-      });
-    });
-    return () => { live = false; };
-  }, [analysisKey, attempt, shouldRunInWorker, workerGraphId]);
-
-  const requested = run && run.plan === plan ? run.report : null;
-  const currentWorkerRun = workerRun?.key === analysisKey ? workerRun : null;
+  const evaluation = useStore((s) => s.planEvaluation);
+  const evaluatePlan = useStore((s) => s.evaluatePlan);
+  const tasks = plan ? planTaskCount(plan) : 0;
   return {
-    report: automatic ?? requested ?? currentWorkerRun?.report ?? null,
-    evaluating: shouldRunInWorker &&
-      (!currentWorkerRun || (currentWorkerRun.report === null && !currentWorkerRun.error)),
-    error: currentWorkerRun?.error ?? null,
+    report: evaluation.status === "done" ? evaluation.report : null,
+    evaluating: evaluation.status === "running",
+    error: evaluation.status === "failed" ? evaluation.message : null,
     tasks,
-    auto,
-    evaluate: () => {
-      if (!plan) return;
-      if (workerEnabled) setRequestedKey(analysisKey);
-      else setRun({ plan, report: planReport(plan) });
-    },
+    auto: tasks <= AUTO_PLAN_TASKS,
+    evaluate: () => void evaluatePlan(true),
   };
 }
 

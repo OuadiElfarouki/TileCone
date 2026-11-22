@@ -4,17 +4,34 @@ import { hasUnitStride, stepCoordinate } from "../../core/coordinates";
 import { defaultPlanTile } from "../../view/tensor/seeds";
 import { idRecord, operationForTensor } from "../../view/workspace";
 import { recordWorkspace, sameNumbers, sameTask, sameTiles } from "../history";
-import { activePlanTrail, derivePlan, inspectTask, isRates, MAX_KEPT_PLANS, presentRates, sameRates, tileContaining } from "../plan";
+import {
+  activePlanTrail,
+  AUTO_PLAN_TASKS,
+  derivePlan,
+  inspectTask,
+  isRates,
+  MAX_KEPT_PLANS,
+  planTaskCount,
+  presentRates,
+  sameRates,
+  tileContaining,
+} from "../plan";
 import { revealHidden } from "../selection-edit";
 import { GetState, SetState, State } from "../types";
 import { isBudget, sameBudget } from "../../core/plan/presets";
 import { DEFAULT_MAX_WORK } from "../../core/plan/sweep";
+import { planReport } from "../../core/plan/interfaces";
 import { sweepArtifact } from "../../worker/analysis-jobs";
-import { analysisWorkerAvailable, cancelSweep, isAnalysisCancelled, sweepInWorker } from "../analysis-worker-client";
+import { analysisWorkerAvailable, cancelSweep, isAnalysisCancelled, planInWorker, sweepInWorker } from "../analysis-worker-client";
 
 /** Counts sweeps asked for, so a result arriving after a later request, a
  * cleared sweep or a new budget is recognised and dropped. */
 let sweepEpoch = 0;
+/** The same for plan evaluations. */
+let evaluationEpoch = 0;
+/** The last tiling evaluated on request. Coming back to it - an undo, a
+ * restored kept plan - evaluates it again without a second request. */
+let requestedTiling: { graph: unknown; tiles: Record<string, number[]> } | null = null;
 
 /** The declared tiling and the inspected task. */
 export const planActions = (set: SetState, get: GetState): Pick<
@@ -28,6 +45,7 @@ export const planActions = (set: SetState, get: GetState): Pick<
   | "setPlanSteps"
   | "setPlanBudget"
   | "setPlanRates"
+  | "evaluatePlan"
   | "runSweep"
   | "clearSweep"
   | "installSweepRow"
@@ -107,6 +125,62 @@ export const planActions = (set: SetState, get: GetState): Pick<
   setPlanRates: (rates) => {
     if (!isRates(rates) || sameRates(rates, get().planRates)) return;
     set({ planRates: presentRates(rates) });
+  },
+
+  evaluatePlan: async (requested = false) => {
+    const { resolved, plan, planTiles, planEvaluation, workerGraphId } = get();
+    const about =
+      planEvaluation.status !== "idle" &&
+      planEvaluation.graph === resolved &&
+      sameTiles(planEvaluation.tiles, planTiles);
+    // A failure is kept until it is asked again; a steps edit is not asking.
+    if (about && (planEvaluation.status !== "failed" || !requested)) return;
+    if (requested) requestedTiling = { graph: resolved, tiles: planTiles };
+    else requested = requestedTiling?.graph === resolved && sameTiles(requestedTiling.tiles, planTiles);
+    if (!resolved || !plan || (!requested && planTaskCount(plan) > AUTO_PLAN_TASKS)) {
+      // An evaluation of an earlier tiling answers nothing now.
+      evaluationEpoch++;
+      if (planEvaluation.status !== "idle") set({ planEvaluation: { status: "idle" } });
+      return;
+    }
+    const failed = (error: unknown) => ({
+      planEvaluation: {
+        status: "failed" as const,
+        graph: resolved,
+        tiles: planTiles,
+        message: error instanceof Error ? error.message : String(error),
+      },
+    });
+    const epoch = ++evaluationEpoch;
+    if (!analysisWorkerAvailable()) {
+      try {
+        set({ planEvaluation: { status: "done", graph: resolved, tiles: planTiles, report: planReport(plan) } });
+      } catch (error) {
+        set(failed(error));
+      }
+      return;
+    }
+    set({ planEvaluation: { status: "running", graph: resolved, tiles: planTiles } });
+    const stillAsked = () =>
+      epoch === evaluationEpoch && get().resolved === resolved && sameTiles(get().planTiles, planTiles);
+    try {
+      // A report depends on the tiling alone, so the tiles are the request.
+      const report = await planInWorker({ graphId: workerGraphId, graph: resolved, tiles: planTiles });
+      if (stillAsked()) set({ planEvaluation: { status: "done", graph: resolved, tiles: planTiles, report } });
+    } catch (error) {
+      if (!stillAsked()) return;
+      /* A cancellation is the query lane dropping this job for another, not an
+         answer about it, and the question is unchanged - so ask again. This
+         ends: the lane runs one query at a time, a build cancels an evaluation
+         once, and the family replay that shares the lane is not offered while
+         an evaluation runs. */
+      if (isAnalysisCancelled(error)) {
+        set({ planEvaluation: { status: "idle" } });
+        await get().evaluatePlan(requested);
+        return;
+      }
+      set(failed(error));
+    }
   },
 
   runSweep: async (scope) => {
@@ -256,8 +330,8 @@ export const planActions = (set: SetState, get: GetState): Pick<
     revealHidden(get, planTask.tensorId, tileBox(family, coord));
   },
 
-  /* `report` is the evaluation of the current tiling, which the caller holds:
-     the plan report is computed in the query Worker, not in the store. */
+  /* `report` is the evaluation of the current tiling (`planEvaluation`). It is
+     an argument so a caller can keep a report it measured itself. */
   keepPlan: ({ total, unwritten }) => {
     const { plan, planTiles, keptPlans } = get();
     if (!plan || !total || keptPlans.length >= MAX_KEPT_PLANS) return;
