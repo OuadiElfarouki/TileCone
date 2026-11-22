@@ -13,7 +13,12 @@
  *
  * **What a plan is compared by.** Recomputed FLOPs, bytes read plus written,
  * the FLOPs of the largest task, and the largest step payload, all
- * lower-is-better. Task count is reported but not compared: fewer tasks is
+ * lower-is-better; then total FLOPs and distinct bytes read plus written,
+ * which are the time bound's other two inputs (`time-bound.ts`). Those two are
+ * fixed by the set of tiled tensors, so they separate plans of different sets
+ * only. With them, a plan beaten by another has a time bound at least as large
+ * under any rates, and ordering the rows by the bound cannot miss a plan that
+ * was dropped. Task count is reported but not compared: fewer tasks is
  * not better in itself, and ranking by it favoured one task that computes
  * everything. The largest task stands in for parallelism instead: a plan
  * cannot finish before its largest task does (`time-bound.ts`), so it grows
@@ -157,7 +162,8 @@ export type SweepRow = Readonly<{
 export type Sweep = Readonly<{
   budget: Budget;
   /** Not beaten on recomputed FLOPs, bytes read and written, the largest
-   * task's FLOPs and step payload; ordered by those, in that order. */
+   * task's FLOPs, step payload, total FLOPs and distinct bytes read and
+   * written; ordered by those, in that order. */
   rows: readonly SweepRow[];
   /** Counts of tile extents are over the sets that were searched. */
   counts: Readonly<{
@@ -492,11 +498,17 @@ function fusionSets(graph: ResolvedGraph): { sets: string[][]; total: number } {
 
 type Partial = { options: Option[]; key: Key };
 
+/**
+ * The last two keys are constants of a fusion set: they separate plans of
+ * different sets only, and come last so they order nothing within one. They
+ * are what the time bound reads besides the largest task, so a plan beaten on
+ * this key has a bound at least as large under any rates.
+ */
 type Candidate = {
   tiles: Record<string, number[]>;
   steps: Record<string, StepSpec>;
   options: Record<string, Option>;
-  key: [recomputed: number, moved: number, largestTask: number, stepBytes: number];
+  key: [recomputed: number, moved: number, largestTask: number, stepBytes: number, flops: number, movedDistinct: number];
 };
 
 export function sweepPlans(graph: ResolvedGraph, options: SweepOptions): Sweep {
@@ -551,13 +563,17 @@ export function sweepPlans(graph: ResolvedGraph, options: SweepOptions): Sweep {
     const fronts: Option[][] = [];
     let once: number;
     let written: number;
+    let movedDistinct: number;
     try {
       // What the set fixes whatever the tile extents: the work done once over
-      // everything computed, and the bytes written.
+      // everything computed, the bytes written, and the distinct bytes read.
+      // With exact demand the union of the tasks' reads is the cone of the
+      // whole tiled tensors, however they are divided.
       const base = planReport(tilePlan(graph, full), { budget: taskBudget }).total;
       if (!base) throw new Inexact();
       once = exactly(base.flops) - exactly(base.recomputed);
       written = exactly(base.written);
+      movedDistinct = exactly(base.readDistinct) + written;
       for (const tensorId of set) {
         const measured: Option[] = [];
         // Which contraction a tensor's tasks perform depends on the set, not
@@ -620,6 +636,8 @@ export function sweepPlans(graph: ResolvedGraph, options: SweepOptions): Sweep {
           combo.reduce((n, o) => n + o.read, 0) + written,
           Math.max(...combo.map((o) => o.largestTask)),
           Math.max(...combo.map((o) => o.stepBytes)),
+          flops,
+          movedDistinct,
         ],
       });
     }
@@ -641,7 +659,9 @@ export function sweepPlans(graph: ResolvedGraph, options: SweepOptions): Sweep {
       total.recomputed.value !== candidate.key[0] ||
       exactly(total.read) + exactly(total.written) !== candidate.key[1] ||
       total.largestTask.status !== "exact" ||
-      total.largestTask.value !== candidate.key[2]
+      total.largestTask.value !== candidate.key[2] ||
+      exactly(total.flops) !== candidate.key[4] ||
+      exactly(total.readDistinct) + exactly(total.written) !== candidate.key[5]
     )
       throw new Error(`the sweep ranked plan ${JSON.stringify(candidate.tiles)} by figures its report does not have`);
     const accumulators = Object.values(candidate.options).flatMap((o) => (o.accumulatorBytes === null ? [] : [o.accumulatorBytes]));

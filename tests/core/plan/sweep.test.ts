@@ -7,7 +7,9 @@
  * tiled tensors, every power-of-two tile extent of every one of them - evaluates
  * each whole with `planReport`, takes each step payload as the largest over
  * every task and every step, and only then discards the beaten plans. The two
- * must list the same plans with the same figures, tied plans included.
+ * must list the same plans with the same figures, tied plans included. It
+ * also checks what the comparison is for: the plan with the smallest time
+ * bound under given rates, over every plan within the budget, is a row.
  *
  * What the brute force shares with the sweep: the tile and chunk extents tried
  * (`extentOptions`) and the rule that a tile takes its largest chunk within
@@ -20,11 +22,12 @@ import { describe, expect, it } from "vitest";
 import { compileDSL } from "../../../src/parse/compiler";
 import type { ResolvedGraph } from "../../../src/core/graph";
 import { graphOutputs } from "../../../src/core/graph";
-import { planReport, taskSupplyOf } from "../../../src/core/plan/interfaces";
+import { planReport, taskSupplyOf, type Work } from "../../../src/core/plan/interfaces";
 import { tilePlan, type StepSpec } from "../../../src/core/plan/plan";
 import { tiles as tilesOf, PlanError } from "../../../src/core/plan/tile-family";
 import { payloadOf, stagingOf, stepPayload, stepsOf, taskSteps } from "../../../src/core/plan/steps";
 import { extentOptions, sweepPlans, type Budget } from "../../../src/core/plan/sweep";
+import { planTimeBound } from "../../../src/core/plan/time-bound";
 
 const graphOf = (src: string) => compileDSL(src).resolved;
 
@@ -82,9 +85,20 @@ function cartesian<T>(lists: T[][]): T[][] {
 
 const beats = (a: number[], b: number[]) => a.every((v, i) => v <= b[i]) && a.some((v, i) => v < b[i]);
 
-type Brute = { tiles: Record<string, number[]>; steps: Record<string, StepSpec>; key: number[] };
+type Brute = { tiles: Record<string, number[]>; steps: Record<string, StepSpec>; key: number[]; total: Work };
 
-function bruteForce(graph: ResolvedGraph, budget: Budget): Brute[] {
+/** Every figure a plan is compared by, each from the plan's own report. */
+const keyOf = (total: Work, stepBytes: number): number[] => [
+  total.recomputed.value!,
+  total.read.value! + total.written.value!,
+  total.largestTask.value!,
+  stepBytes,
+  total.flops.value!,
+  total.readDistinct.value! + total.written.value!,
+];
+
+/** Every plan within the budget, beaten or not. */
+function withinBudget(graph: ResolvedGraph, budget: Budget): Brute[] {
   const outputs = graphOutputs(graph).map((t) => t.id);
   const intermediates = Object.values(graph.tensors).filter((t) => t.producer && !outputs.includes(t.id)).map((t) => t.id);
   const sets = cartesian(intermediates.map((id) => [[], [id]])).map((parts) => [...outputs, ...parts.flat()].sort());
@@ -141,9 +155,15 @@ function bruteForce(graph: ResolvedGraph, budget: Budget): Brute[] {
       plans.push({
         tiles,
         steps,
-        key: [total.recomputed.value!, total.read.value! + total.written.value!, total.largestTask.value!, largest],
+        key: keyOf(total, largest),
+        total,
       });
     }
+  return plans;
+}
+
+function bruteForce(graph: ResolvedGraph, budget: Budget): Brute[] {
+  const plans = withinBudget(graph, budget);
   return plans.filter((a) => !plans.some((b) => beats(b.key, a.key)));
 }
 
@@ -182,10 +202,41 @@ describe("the sweep lists what brute force lists", () => {
         // Every row is the plan's own report, and within the budget.
         const alone = planReport(tilePlan(graph, row.tiles, row.steps));
         expect(row.total).toEqual(alone.total);
-        expect([row.total.recomputed.value, row.total.read.value! + row.total.written.value!, row.total.largestTask.value, row.stepBytes]).toEqual(truth.key);
+        expect(keyOf(row.total, row.stepBytes)).toEqual(truth.key);
         expect(row.stepBytes).toBeLessThanOrEqual(budget.stepBytes);
         if (budget.accumulatorBytes !== undefined && row.accumulatorBytes !== null)
           expect(row.accumulatorBytes).toBeLessThanOrEqual(budget.accumulatorBytes);
+      }
+    });
+});
+
+describe("the plan with the smallest time bound", () => {
+  // Only the ratio of the rates matters. Ratios from 1/16 to 1024 FLOPs per
+  // byte, a quarter octave apart, make each term the largest in turn, and the
+  // SM counts bring in the largest-task term. The plans compared here are
+  // closest near their own FLOPs per byte, 2 to 3 for the MLP: there, the
+  // fused plans that move the fewest distinct bytes are the fastest, and a
+  // comparison on summed bytes alone dropped them.
+  const RATES = Array.from({ length: 57 }, (_, i) => 2 ** (i / 4 - 4)).flatMap((flops) =>
+    [1, 4, 64].map((sms) => ({ flopsPerSecond: flops, bytesPerSecond: 1, taskFlopsPerSecond: flops / sms }))
+  );
+  const cases: [string, string, Budget][] = [
+    ["mlp, a tight budget", MLP, { stepBytes: 40 }],
+    ["mlp, a bounded accumulator", MLP, { stepBytes: 96, accumulatorBytes: 64 }],
+    ["an epilogue", EPILOGUE, { stepBytes: 32 }],
+    ["a tensor without steps", SOFTMAX, { stepBytes: 48 }],
+    ["a step that reads more than the first", CONCAT_STEP, { stepBytes: 40 }],
+  ];
+
+  for (const [name, src, budget] of cases)
+    it(`is a row under any rates: ${name}`, () => {
+      const graph = graphOf(src);
+      const all = withinBudget(graph, budget);
+      const sweep = sweepPlans(graph, { budget, maxRows: 10_000, maxPlans: 1_000_000 });
+      const seconds = (total: Work, rates: (typeof RATES)[number]) => planTimeBound(total, rates)!.seconds.value!;
+      for (const rates of RATES) {
+        const best = Math.min(...all.map((plan) => seconds(plan.total, rates)));
+        expect(Math.min(...sweep.rows.map((row) => seconds(row.total, rates)))).toBe(best);
       }
     });
 });

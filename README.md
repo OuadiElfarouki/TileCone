@@ -184,8 +184,10 @@ Nothing models where a kernel holds anything; the default per-step budget is the
 memory a block may allocate on the RTX PRO 6000 Blackwell, which is unverified.
 
 **Plans within the budget** lists, on request, the plans no other plan beats on recomputed FLOPs,
-bytes moved, the FLOPs of the largest task and largest step, trying power-of-two tile extents and the largest chunks
-that fit. **these tensors** keeps which tensors are tiled; **every fusion choice** also tries
+bytes moved, the FLOPs of the largest task and largest step, total FLOPs and distinct bytes moved,
+trying power-of-two tile extents and the largest chunks that fit. The last two are what the time
+bound reads besides the largest task, so a plan dropped as beaten is never faster by the bound
+than the plan that beats it. **these tensors** keeps which tensors are tiled; **every fusion choice** also tries
 fusing and materializing intermediates. **use** makes a row the current plan and undoes like any
 plan edit. A row reads `current` only when its tiling, chunks, reduction order and accumulator dtype match the current plan. Under the rows the sweep states what it did not look at; rows chosen from a capped chunk search are marked because untried chunkings may improve them. Task count is shown but not compared: fewer tasks is not better in itself, and the largest task
 is what grows when work is gathered into few of them. With a rate stated the rows are ordered by
