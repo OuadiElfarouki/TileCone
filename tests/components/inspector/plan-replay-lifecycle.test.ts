@@ -86,7 +86,9 @@ const deferred = () => {
   vi.mocked(replayInWorker).mockReturnValueOnce(promise);
   return resolve;
 };
-const flushResponse = async () => { await Promise.resolve(); await Promise.resolve(); };
+/** Let an answer settle: the store's job and then the hook's start, however
+ * many promise steps lie between them. Effects still commit only by hand. */
+const flushResponse = () => new Promise<void>((done) => setTimeout(done, 0));
 
 beforeEach(() => {
   vi.clearAllMocks();

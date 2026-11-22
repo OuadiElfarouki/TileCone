@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { taskDemand, tilePlan } from "../../../src/core/plan/plan";
-import { familyReplay, REPLAY_FRAMES, replayDepthLimit, replayRuns } from "../../../src/core/plan/replay";
+import { familyReplay, REPLAY_FRAMES, replayDepthLimit, replayRuns, taskLineage } from "../../../src/core/plan/replay";
 import { tileBox, tileCoord } from "../../../src/core/plan/tile-family";
 import { box, count, fromBox, intersect, unionOf } from "../../../src/core/region";
 import { compileDSL } from "../../../src/parse/compiler";
@@ -357,5 +357,22 @@ describe("the cost of a deeper step", () => {
       try { replayOf(0)(budget); break; } catch { budget *= 2; }
     }
     expect(() => replayOf(100)(budget)).not.toThrow();
+  });
+});
+
+describe("the tasks a lineage row reaches for certain", () => {
+  /* W is read through two strided slices, every fourth element from 0 and from
+     2. Each slot's read is 150 exact boxes; their union is 300 boxes apart from
+     each other, past the 256-box cap, so the tensor's region in the cone is
+     coarsened and widened. The definite tasks are those the exact slots read,
+     kept apart from that union and never coarsened themselves. */
+  it("comes from each slot's exact read, kept as an exact union", () => {
+    const { resolved } = compileDSL("W0 = Tensor(600)\nW = relu(W0)\nA = W[0:600:4]\nB = W[2:600:4]\nY = add(A, B)\n");
+    const plan = tilePlan(resolved, { W: [1], Y: [150] });
+    const w = taskLineage(plan, { tensorId: "Y", coord: [0] }).find((row) => row.tensorId === "W")!;
+    if (w.kind !== "tasks") throw new Error("Expected task lineage");
+    expect(w.region.exact).toBe(false);
+    expect(w.tasks).toBeGreaterThan(300);
+    expect(w.definiteTasks).toBe(300);
   });
 });

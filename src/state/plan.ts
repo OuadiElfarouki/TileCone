@@ -3,6 +3,7 @@
 import { producerNode, ResolvedGraph } from "../core/graph";
 import { PlanReport, taskSupplyOf } from "../core/plan/interfaces";
 import { StepSpec, TaskRef, TilePlan, tilePlan } from "../core/plan/plan";
+import { replayDepthLimit } from "../core/plan/replay";
 import { stagingOf } from "../core/plan/steps";
 import { isTile } from "../core/plan/tile-family";
 import { defaultPlanTile } from "../view/tensor/seeds";
@@ -19,6 +20,15 @@ export const MAX_KEPT_PLANS = 2;
 /** Plans of up to this many tasks in all are evaluated whenever the plan
  * changes; larger ones on request (`evaluatePlan`). */
 export const AUTO_PLAN_TASKS = 256;
+
+/** The depth a replay of the inspected task's family follows - the one chosen
+ * for that family, at most the plan's (`replayDepthLimit`) - and that limit. */
+export function replayDepthOf(state: Pick<State, "plan" | "planTask" | "replayDepth">): { depth: number; limit: number } {
+  const { plan, planTask: task } = state;
+  if (!plan || !task) return { depth: 1, limit: 1 };
+  const limit = replayDepthLimit(plan, task.tensorId);
+  return { depth: Math.min(state.replayDepth[task.tensorId] ?? 1, limit), limit };
+}
 
 /** Tasks across every family of a plan. */
 export const planTaskCount = (plan: TilePlan): number =>

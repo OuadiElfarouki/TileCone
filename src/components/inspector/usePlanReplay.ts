@@ -1,15 +1,12 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import type { TaskRef, TilePlan } from "../../core/plan/plan";
-import { familyReplay, replayDepthLimit, type FamilyReplay } from "../../core/plan/replay";
+import type { FamilyReplay } from "../../core/plan/replay";
 import type { InspectorTab, ReplayPlayback } from "../../view/workspace";
-import { analysisWorkerAvailable, isAnalysisCancelled, replayInWorker } from "../../state/analysis-worker-client";
 import { sameTask } from "../../state/history";
+import { replayDepthOf } from "../../state/plan";
 import { useStore } from "../../state/store";
+import type { ReplayJob } from "../../state/types";
 import { TOGGLE_REPLAY_EVENT } from "../hooks/useKeyboard";
-
-/** The tiling a plan was checked with, as the Worker request carries it. */
-const tilesOf = (plan: TilePlan): Record<string, number[]> =>
-  Object.fromEntries([...plan.families].map(([tensorId, family]) => [tensorId, [...family.tile]]));
 
 /** How long a replay takes, and the bounds on one frame's turn within it.
  *  Playback is a sweep: it shows where demand moves across the family, in
@@ -25,6 +22,10 @@ const DEPART_FADE_MS = 240;
 /** Whether a playback is about this plan and this task, at this depth. */
 const about = (playback: ReplayPlayback | null, plan: TilePlan | null, task: TaskRef | null, depth: number) =>
   !!playback && playback.plan === plan && sameTask(playback.replay.task, task) && playback.replay.depth === depth;
+
+/** Whether a replay job was asked about this plan, task and depth. */
+const asked = (job: ReplayJob, plan: TilePlan | null, task: TaskRef | null, depth: number) =>
+  job.status !== "idle" && job.plan === plan && sameTask(job.task, task) && job.depth === depth;
 
 export type PlanReplayControl = {
   /** Replay the inspected task's family, computing the frames when needed. */
@@ -46,8 +47,10 @@ export type PlanReplayControl = {
 };
 
 /**
- * The family replay behind the Plan view: the Worker request, and the
- * playback that walks its frames on the cards.
+ * The family replay behind the Plan view: the playback that walks its frames
+ * on the cards. The frames are computed by the store (`computeReplay`), which
+ * holds the job and drops an answer the view no longer asks for; this hook
+ * holds what needs a clock.
  *
  * The playback's timers live here, so the hook also owns retiring them: on
  * pausing, at the end of the replay, on leaving the Plan view, when the
@@ -65,18 +68,17 @@ export function usePlanReplay({
   tab: InspectorTab;
 }): PlanReplayControl {
   const playback = useStore((s) => s.replayPlayback);
-  const depthLimit = plan && task ? replayDepthLimit(plan, task.tensorId) : 1;
-  const chosen = useStore((s) => (task ? s.replayDepth[task.tensorId] : undefined) ?? 1);
-  const depth = Math.min(chosen, depthLimit);
+  const job = useStore((s) => s.replayJob);
+  const chosen = useStore((s) => s.replayDepth);
+  const { depth, limit: depthLimit } = replayDepthOf({ plan, planTask: task, replayDepth: chosen });
   const setPlayback = useStore((s) => s.setReplayPlayback);
   const updatePlayback = useStore((s) => s.updateReplayPlayback);
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const computeReplay = useStore((s) => s.computeReplay);
+  const cancelReplay = useStore((s) => s.cancelReplay);
   const playbackTimer = useRef<number | null>(null);
   const fadeTimer = useRef<number | null>(null);
-  const request = useRef(0);
-  const current = useRef({ plan, task, tab, depth });
-  current.current = { plan, task, tab, depth };
+  /** Whether this hook still owns the overlay; an answer after unmount starts nothing. */
+  const live = useRef(true);
 
   const stopTimers = useCallback(() => {
     if (playbackTimer.current !== null) window.clearInterval(playbackTimer.current);
@@ -148,57 +150,23 @@ export function usePlanReplay({
   useEffect(() => {
     // Departing also invalidates work in flight: returning to the same task
     // must not revive a request made before the departure.
-    request.current++;
-    setPending(false);
-    setError(null);
-  }, [plan, task, tab, depth]);
+    cancelReplay();
+  }, [cancelReplay, plan, task, tab, depth]);
 
   /* Collapsing the panel unmounts this hook, which would leave the overlay
      frozen on every card with nothing left able to clear it. The state goes
      with the timers, and at once: there is no longer a panel on screen to
      have departed from. Work still in flight is invalidated first, so a late
      answer cannot start a playback nothing owns. */
-  useEffect(() => () => {
-    request.current++;
-    stopTimers();
-    setPlayback(null);
-  }, [setPlayback, stopTimers]);
-
-  const ask = (forPlan: TilePlan, forTask: TaskRef, forDepth: number, id: number, retried: boolean) => {
-    const stale = () =>
-      id !== request.current ||
-      current.current.tab !== "plan" ||
-      current.current.plan !== forPlan ||
-      current.current.depth !== forDepth ||
-      !sameTask(current.current.task, forTask);
-    const work = analysisWorkerAvailable()
-      ? replayInWorker({
-          graphId: useStore.getState().workerGraphId,
-          graph: forPlan.graph,
-          tiles: tilesOf(forPlan),
-          task: forTask,
-          depth: forDepth,
-        })
-      : Promise.resolve().then(() => familyReplay(forPlan, forTask, { depth: forDepth }));
-    void work.then((replay) => {
-      if (stale()) return;
-      setPending(false);
-      start(replay, forPlan);
-    }).catch((reason: unknown) => {
-      if (stale()) return;
-      /* The family evaluation shares the query lane, and either one cancels
-         the other. Re-ask once while the question still stands; a second
-         cancellation is that evaluation holding the lane, and giving way to
-         it beats a loop of each cancelling the other. */
-      if (isAnalysisCancelled(reason)) {
-        if (!retried && !stale()) return ask(forPlan, forTask, forDepth, id, true);
-        setPending(false);
-        return;
-      }
-      setPending(false);
-      setError(reason instanceof Error ? reason.message : String(reason));
-    });
-  };
+  useEffect(() => {
+    live.current = true;
+    return () => {
+      live.current = false;
+      cancelReplay();
+      stopTimers();
+      setPlayback(null);
+    };
+  }, [cancelReplay, setPlayback, stopTimers]);
 
   const run = () => {
     if (tab !== "plan" || !plan || !task) return;
@@ -206,9 +174,12 @@ export function usePlanReplay({
       start(playback.replay, plan);
       return;
     }
-    setPending(true);
-    setError(null);
-    ask(plan, task, depth, ++request.current, false);
+    // The store answers only while the view still asks, so the plan is current.
+    void computeReplay().then((replay) => {
+      // `cancelReplay` on unmount already drops the answer; this holds even if
+      // something asynchronous ever comes between the store's answer and here.
+      if (replay && live.current) start(replay, plan);
+    });
   };
 
   const own = tab === "plan" && about(playback, plan, task, depth) ? playback : null;
@@ -243,5 +214,17 @@ export function usePlanReplay({
     return () => window.removeEventListener(TOGGLE_REPLAY_EVENT, onToggle);
   }, []);
 
-  return { run, depth, depthLimit, pending, error, playback: own, play, pause, seek, clear };
+  const mine = tab === "plan" && asked(job, plan, task, depth) ? job : null;
+  return {
+    run,
+    depth,
+    depthLimit,
+    pending: mine?.status === "running",
+    error: mine?.status === "failed" ? mine.message : null,
+    playback: own,
+    play,
+    pause,
+    seek,
+    clear,
+  };
 }

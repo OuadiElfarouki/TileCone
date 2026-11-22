@@ -13,6 +13,7 @@ import {
   MAX_KEPT_PLANS,
   planTaskCount,
   presentRates,
+  replayDepthOf,
   sameRates,
   tileContaining,
 } from "../plan";
@@ -21,14 +22,24 @@ import { GetState, SetState, State } from "../types";
 import { isBudget, sameBudget } from "../../core/plan/presets";
 import { DEFAULT_MAX_WORK } from "../../core/plan/sweep";
 import { planReport } from "../../core/plan/interfaces";
+import { familyReplay, type FamilyReplay } from "../../core/plan/replay";
 import { sweepArtifact } from "../../worker/analysis-jobs";
-import { analysisWorkerAvailable, cancelSweep, isAnalysisCancelled, planInWorker, sweepInWorker } from "../analysis-worker-client";
+import {
+  analysisWorkerAvailable,
+  cancelSweep,
+  isAnalysisCancelled,
+  planInWorker,
+  replayInWorker,
+  sweepInWorker,
+} from "../analysis-worker-client";
 
 /** Counts sweeps asked for, so a result arriving after a later request, a
  * cleared sweep or a new budget is recognised and dropped. */
 let sweepEpoch = 0;
 /** The same for plan evaluations. */
 let evaluationEpoch = 0;
+/** The same for replays. */
+let replayEpoch = 0;
 /** The last tiling evaluated on request. Coming back to it - an undo, a
  * restored kept plan - evaluates it again without a second request. */
 let requestedTiling: { graph: unknown; tiles: Record<string, number[]> } | null = null;
@@ -46,6 +57,8 @@ export const planActions = (set: SetState, get: GetState): Pick<
   | "setPlanBudget"
   | "setPlanRates"
   | "evaluatePlan"
+  | "computeReplay"
+  | "cancelReplay"
   | "runSweep"
   | "clearSweep"
   | "installSweepRow"
@@ -135,6 +148,9 @@ export const planActions = (set: SetState, get: GetState): Pick<
       sameTiles(planEvaluation.tiles, planTiles);
     // A failure is kept until it is asked again; a steps edit is not asking.
     if (about && (planEvaluation.status !== "failed" || !requested)) return;
+    // The replay shares the query lane; asking for both would cancel each in turn.
+    const replay = get().replayJob;
+    if (requested && replay.status === "running" && replay.plan === plan) return;
     if (requested) requestedTiling = { graph: resolved, tiles: planTiles };
     else requested = requestedTiling?.graph === resolved && sameTiles(requestedTiling.tiles, planTiles);
     if (!resolved || !plan || (!requested && planTaskCount(plan) > AUTO_PLAN_TASKS)) {
@@ -171,9 +187,10 @@ export const planActions = (set: SetState, get: GetState): Pick<
       if (!stillAsked()) return;
       /* A cancellation is the query lane dropping this job for another, not an
          answer about it, and the question is unchanged - so ask again. This
-         ends: the lane runs one query at a time, a build cancels an evaluation
-         once, and the family replay that shares the lane is not offered while
-         an evaluation runs. */
+         ends: the lane runs one query at a time and a build cancels a job once.
+         The evaluation and the replay share the lane, and neither is asked for
+         while the other runs (`computeReplay`, and the request check above);
+         the evaluation a plan change starts makes a running replay stale. */
       if (isAnalysisCancelled(error)) {
         set({ planEvaluation: { status: "idle" } });
         await get().evaluatePlan(requested);
@@ -181,6 +198,63 @@ export const planActions = (set: SetState, get: GetState): Pick<
       }
       set(failed(error));
     }
+  },
+
+  computeReplay: () => {
+    const state = get();
+    const { plan, planTask: task } = state;
+    if (state.inspectorTab !== "plan" || !plan || !task || state.planEvaluation.status === "running")
+      return Promise.resolve(null);
+    const { depth } = replayDepthOf(state);
+    const epoch = ++replayEpoch;
+    set({ replayJob: { status: "running", plan, task, depth } });
+    // The Plan view still shows what was asked about. Leaving it, another task,
+    // plan or depth, or `cancelReplay`, retires the question.
+    const stillAsked = () => {
+      const now = get();
+      return epoch === replayEpoch && now.inspectorTab === "plan" && now.plan === plan &&
+        sameTask(now.planTask, task) && replayDepthOf(now).depth === depth;
+    };
+    // An answer no longer asked for retires its job, unless a newer one holds it.
+    const dropped = (): null => {
+      if (epoch === replayEpoch) set({ replayJob: { status: "idle" } });
+      return null;
+    };
+    const ask = (): Promise<FamilyReplay | null> =>
+      (analysisWorkerAvailable()
+        ? replayInWorker({
+            graphId: get().workerGraphId,
+            graph: plan.graph,
+            tiles: Object.fromEntries([...plan.families].map(([id, family]) => [id, [...family.tile]])),
+            task,
+            depth,
+          })
+        : Promise.resolve().then(() => familyReplay(plan, task, { depth }))
+      ).then(
+        (replay) => {
+          if (!stillAsked()) return dropped();
+          set({ replayJob: { status: "idle" } });
+          return replay;
+        },
+        (error: unknown) => {
+          if (!stillAsked()) return dropped();
+          // Asked again for the reason `evaluatePlan` asks again.
+          if (isAnalysisCancelled(error)) return ask();
+          set({
+            replayJob: {
+              status: "failed", plan, task, depth,
+              message: error instanceof Error ? error.message : String(error),
+            },
+          });
+          return null;
+        }
+      );
+    return ask();
+  },
+
+  cancelReplay: () => {
+    replayEpoch++;
+    if (get().replayJob.status !== "idle") set({ replayJob: { status: "idle" } });
   },
 
   runSweep: async (scope) => {

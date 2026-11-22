@@ -3,6 +3,7 @@ import { Entanglement } from "../core/entangle";
 import { Graph, ResolvedGraph } from "../core/graph";
 import { PlanReport, TaskSupply, Work } from "../core/plan/interfaces";
 import { StepSpec, TaskRef, TilePlan } from "../core/plan/plan";
+import type { FamilyReplay } from "../core/plan/replay";
 import type { Budget, Sweep } from "../core/plan/sweep";
 import { PropResult } from "../core/propagate";
 import { Box, Region } from "../core/region";
@@ -58,6 +59,18 @@ export type PlanEvaluation =
   | { status: "running"; graph: ResolvedGraph; tiles: Record<string, number[]> }
   | { status: "done"; graph: ResolvedGraph; tiles: Record<string, number[]>; report: PlanReport }
   | { status: "failed"; graph: ResolvedGraph; tiles: Record<string, number[]>; message: string };
+
+/**
+ * The family replay being computed for the Plan view: the frames of the
+ * inspected task's family at its depth, in the query Worker where there is one.
+ * It names the plan, task and depth it was asked for; an answer is kept only
+ * while the Plan view still shows them. Its playback, once computed, is
+ * `replayPlayback`, walked by the panel's timers (`usePlanReplay`).
+ */
+export type ReplayJob =
+  | { status: "idle" }
+  | { status: "running"; plan: TilePlan; task: TaskRef; depth: number }
+  | { status: "failed"; plan: TilePlan; task: TaskRef; depth: number; message: string };
 
 export type KeptPlan = {
   id: number;
@@ -369,6 +382,8 @@ export type State = {
   sweep: SweepState;
   /** The current tiling's report; transient, like the sweep. */
   planEvaluation: PlanEvaluation;
+  /** The family replay being computed; transient. */
+  replayJob: ReplayJob;
   /** The task the Plan view describes. */
   planTask: TaskRef | null;
   /** Derived from `planTiles` against `resolved`; null when nothing is tiled. */
@@ -495,6 +510,13 @@ export type State = {
    * `requested`, only a plan of at most `AUTO_PLAN_TASKS` tasks is evaluated.
    * A tiling already evaluated or being evaluated is not evaluated again. */
   evaluatePlan: (requested?: boolean) => Promise<void>;
+  /** Compute the replay of the inspected task's family at its depth, in the
+   * Worker where there is one. Resolves with the frames while the Plan view
+   * still shows that plan, task and depth, and with null otherwise. Not offered
+   * while the plan is being evaluated: the two share the query lane. */
+  computeReplay: () => Promise<FamilyReplay | null>;
+  /** Drop a replay being computed; its answer is then discarded. */
+  cancelReplay: () => void;
   /** Sweep the plans within the budget, in the Worker where there is one. */
   runSweep: (scope: SweepScope) => Promise<void>;
   /** Drop the sweep's result, ending one that is running. */

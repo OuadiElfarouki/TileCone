@@ -6,7 +6,7 @@ import { ELEMENTWISE_FNS } from "../ops/elementwise";
 import { getOp } from "../ops";
 import { resolveInteger, type Sym } from "../shapes";
 import { stagingOf } from "./steps";
-import { frontierOf, type TilePlan } from "./plan";
+import type { TilePlan } from "./plan";
 
 type Domain = "tile" | "chunk" | "taskCoord" | "stepCoord";
 export type ClosedExpr =
@@ -85,11 +85,10 @@ export function closedFormsOf(plan: TilePlan, tensorId: string): ClosedForms {
   const unavailable = (reason: string): ClosedForms => ({ status: "unavailable", reason });
   const staged = stagingOf(plan, tensorId);
   if (!staged.staged) return unavailable(staged.reason);
-  const frontier = frontierOf(plan, tensorId);
   const node = nodeById(plan.graph, staged.node)!;
   if (!["einsum", "matmul", "linear"].includes(node.op)) return unavailable("operation is not a supported contraction");
   if (new Set(node.inputs).size !== node.inputs.length) return unavailable("shared operands are not supported");
-  if (node.inputs.some((id) => !frontier.includes(id))) return unavailable("fused prologue is not supported");
+  if (node.inputs.some((id) => !plan.frontier.includes(id))) return unavailable("fused prologue is not supported");
   const domain = staged.domain;
   if (domain.inputs.some((access) => new Set(access).size !== access.length)) return unavailable("diagonal access is not supported");
   const syms: (Sym | undefined)[] = domain.axes.map(() => undefined);
@@ -121,7 +120,7 @@ export function closedFormsOf(plan: TilePlan, tensorId: string): ClosedForms {
     if (add) {
       if (sides.length) return unavailable("multiple epilogue additions are not supported");
       const side = op.inputs.find((id) => id !== chain)!;
-      if (!frontier.includes(side) || used.has(side)) return unavailable("epilogue side operand must be a distinct frontier tensor");
+      if (!plan.frontier.includes(side) || used.has(side)) return unavailable("epilogue side operand must be a distinct frontier tensor");
       const tensor = plan.graph.tensors[side];
       if (tensor.symShape.length > baseShape.length) return unavailable("epilogue side rank exceeds output rank");
       const offset = baseShape.length - tensor.symShape.length;

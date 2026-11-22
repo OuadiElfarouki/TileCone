@@ -35,8 +35,7 @@ export type PlanErrorCode =
   | "PLAN_UNPLANNED"
   | "PLAN_TASK"
   | "PLAN_BUDGET"
-  | "PLAN_STEPS"
-  | "PLAN_POLICY";
+  | "PLAN_STEPS";
 
 export class PlanError extends Error {
   constructor(

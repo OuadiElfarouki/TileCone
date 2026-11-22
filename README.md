@@ -427,14 +427,7 @@ const plan = tilePlan(mlp.resolved, { H: [64, 128], Y: [64, 64] });
 const supply = supplyOf(plan, { tensorId: "Y", coord: [1, 0] }); // four H producer tasks
 const family = interfaceOf(plan, "Y"); // per tensor read: summed, distinct, duplication, fan-out
 const report = planReport(plan); // each family's work, and the plan's total
-
-// Y's tasks compute the rows of H they need instead of reading H's tasks.
-// H is still tiled, so its tasks and writes are still counted.
-const fused = tilePlan(mlp.resolved, { H: [64, 128], Y: [64, 64] }, {}, { Y: ["H"] });
 ```
-
-The fourth argument declares, per consuming tensor, which tiled tensors its tasks recompute rather
-than read. The app does not expose it yet.
 
 `core/` and `parse/` import no React or browser API, so the oracle and any CLI run without a DOM.
 

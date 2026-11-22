@@ -62,6 +62,7 @@ export const useStore = create<State>((set, get) => {
   planRates: {},
   sweep: { status: "idle" },
   planEvaluation: { status: "idle" },
+  replayJob: { status: "idle" },
   keptPlans: [],
   planTrail: null,
   lineageFocus: null,

@@ -1,28 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { compileArtifact, sweepArtifact } from "../../src/worker/analysis-jobs";
-import type { AnalysisRequest, AnalysisResponse } from "../../src/worker/analysis-protocol";
+import { FakeWorker } from "./fake-worker";
 
 const DSL = "A = Tensor(4, 4)\nB = Tensor(4, 4)\nY = matmul(A, B)\n";
 const REPLACEMENT = "X = Tensor(4, 4)\nY = relu(X)\n";
-
-class FakeWorker {
-  static instances: FakeWorker[] = [];
-  readonly messages: AnalysisRequest[] = [];
-  readonly name: string;
-  terminated = false;
-  onmessage: ((event: MessageEvent<AnalysisResponse>) => void) | null = null;
-  onerror: ((event: ErrorEvent) => void) | null = null;
-
-  constructor(_url: URL, options?: WorkerOptions) {
-    this.name = options?.name ?? "";
-    FakeWorker.instances.push(this);
-  }
-  postMessage(message: AnalysisRequest): void { this.messages.push(message); }
-  terminate(): void { this.terminated = true; }
-  respond(response: AnalysisResponse): void {
-    this.onmessage?.({ data: response } as MessageEvent<AnalysisResponse>);
-  }
-}
 
 beforeEach(() => {
   vi.resetModules();

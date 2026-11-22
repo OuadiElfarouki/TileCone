@@ -1,0 +1,311 @@
+/**
+ * The top of the Plan panel: the tiled tensors with their work, and the whole
+ * plan beside the plans kept for comparison.
+ */
+import React from "react";
+import type { Figure } from "../../core/metrics";
+import type { PlanReport, Work } from "../../core/plan/interfaces";
+import type { TilePlan } from "../../core/plan/plan";
+import { stagingOf } from "../../core/plan/steps";
+import { fmt, formatBytes, formatFigure, formatIntensity } from "../../view/format";
+import { describePlanChange, describeTiling, WORK_ROWS, workCell, workCellTitle } from "../../view/plan-work";
+import { sameTiles } from "../../state/history";
+import { AUTO_PLAN_TASKS, MAX_KEPT_PLANS } from "../../state/plan";
+import { useStore } from "../../state/store";
+import { useExplanation } from "../chrome/Explain";
+import { TensorLaws } from "./PlanLaws";
+import { PlanBudget, PlanRates, TensorSteps } from "./PlanSteps";
+import { AddPlanTensor, PlanTileAxes } from "./PlanTileControls";
+import type { PlanRun } from "./usePlanRun";
+
+const flopText = (f: Figure) => formatFigure(f, fmt);
+
+/** One family's work on a line: what it computes, moves, and the ratio of the two. */
+function WorkLine({ work }: { work: Work }): React.ReactElement {
+  const recomputed = (work.recomputed.value ?? 0) !== 0;
+  return (
+    <span className="plan-work muted">
+      <span title={work.flops.reasons.join("; ") || undefined}>{flopText(work.flops)} FLOP</span>
+      {recomputed && (
+        <span title="work more than one task does">, {flopText(work.recomputed)} recomputed</span>
+      )}
+      {" · "}
+      <span title={`each task's reads summed; ${formatFigure(work.readDistinct, formatBytes)} distinct`}>
+        reads {formatFigure(work.read, formatBytes)}
+      </span>
+      {" · "}
+      <span>writes {formatFigure(work.written, formatBytes)}</span>
+      {" · "}
+      <span title="FLOPs per byte read or written">{formatIntensity(work.intensity)}</span>
+    </span>
+  );
+}
+
+/**
+ * The whole plan in the figures plans are compared by, beside the plans kept
+ * for comparison. Every row is always shown, so the columns line up.
+ */
+function PlanTotals({ report }: { report: PlanReport | null }): React.ReactElement {
+  const resolved = useStore((s) => s.resolved)!;
+  const planTiles = useStore((s) => s.planTiles);
+  const kept = useStore((s) => s.keptPlans);
+  const keepPlan = useStore((s) => s.keepPlan);
+  const dropKeptPlan = useStore((s) => s.dropKeptPlan);
+  const restoreKeptPlan = useStore((s) => s.restoreKeptPlan);
+  const nameOf = (tensorId: string) => resolved.tensors[tensorId].name;
+  const isOutput = (tensorId: string) => !resolved.consumers[tensorId]?.length;
+  const total = report?.total ?? null;
+
+  const same = kept.find((k) => sameTiles(k.tiles, planTiles));
+  const full = kept.length >= MAX_KEPT_PLANS;
+  const keepTitle = !total
+    ? "evaluate the plan to keep its figures"
+    : same
+      ? `this tiling is kept as P${same.id}`
+      : full
+        ? `at most ${MAX_KEPT_PLANS} plans are kept: remove one to keep this one`
+        : "keep this plan's figures, to compare it with the next tiling";
+  const columns = [
+    ...kept.map((k) => ({ key: `P${k.id}`, work: k.total as Work | null, unwritten: k.unwritten })),
+    { key: "current", work: total, unwritten: report?.unwritten ?? [] },
+  ];
+  const works = columns.flatMap((c) => (c.work ? [c.work] : []));
+  const figures = works.flatMap((w) => WORK_ROWS.map((row) => row.figure(w)));
+  const explain = useExplanation(
+    "these figures",
+    <>
+      Logical figures for each plan: each task reads its own demand and each tiled tensor is
+      written once. Not measured traffic; FLOPs follow each operation's cost formula.
+    </>
+  );
+
+  return (
+    <>
+      <div className="plan-total-head">
+        <span className="muted">whole plan</span>
+        <span className="ins-title-actions">
+          <button
+            className="mini"
+            onClick={() => report && keepPlan(report)}
+            disabled={!total || !!same || full}
+            title={keepTitle}
+          >
+            keep
+          </button>
+          {explain.button}
+        </span>
+      </div>
+      {explain.panel}
+      <div
+        className="plan-compare"
+        style={{ gridTemplateColumns: `auto repeat(${columns.length}, auto)` }}
+      >
+        {kept.length > 0 && (
+          <>
+            <span />
+            {columns.map((c) => (
+              <span key={c.key} className="plan-compare-head">{c.key}</span>
+            ))}
+          </>
+        )}
+        {WORK_ROWS.map((row) => (
+          <React.Fragment key={row.label}>
+            <span className="muted" title={row.title}>{row.label}</span>
+            {columns.map((c) => (
+              <span
+                key={c.key}
+                className="num"
+                title={c.work ? workCellTitle(row, c.work, total) : undefined}
+              >
+                {c.work ? workCell(row, c.work) : "–"}
+              </span>
+            ))}
+          </React.Fragment>
+        ))}
+        {/* A plan that skips an output looks cheaper for doing less of the
+            program. The row is shown whenever any plan here does, so that
+            reading stays beside the figures it qualifies. */}
+        {columns.some((c) => c.work && c.unwritten.length > 0) && (
+          <>
+            <span
+              className="muted"
+              title="graph outputs the plan does not tile: its figures leave out their work"
+            >
+              not written
+            </span>
+            {columns.map((c) => (
+              <span key={c.key} className="num">
+                {c.work ? (c.unwritten.length ? c.unwritten.map(nameOf).join(", ") : "none") : "–"}
+              </span>
+            ))}
+          </>
+        )}
+      </div>
+      {/* The bound divides the current plan's own work; a kept plan's column
+          gets none. */}
+      {total && <PlanRates total={total} />}
+      {kept.length > 0 && (
+        <ul className="plan-list plan-kept">
+          {kept.map((k) => (
+            <li key={k.id}>
+              <span className="plan-compare-head">P{k.id}</span>
+              <span className="muted plan-kept-tiling">{describeTiling(k.tiles, nameOf)}</span>
+              <button
+                className="mini"
+                onClick={() => restoreKeptPlan(k.id)}
+                disabled={sameTiles(k.tiles, planTiles)}
+                title="make this tiling the current plan"
+              >
+                restore
+              </button>
+              <button
+                className="mini danger"
+                aria-label={`stop keeping P${k.id}`}
+                title={`stop keeping P${k.id}`}
+                onClick={() => dropKeptPlan(k.id)}
+              >
+                ×
+              </button>
+              <span className="hint plan-change">
+                {describePlanChange(
+                  `P${k.id}`,
+                  { tiles: k.tiles, work: k.total },
+                  { tiles: planTiles, work: total },
+                  isOutput,
+                  nameOf
+                )}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {works.some((w) => w.flops.status === "unknown") ? (
+        <p className="hint overlap">
+          No FLOP total: some task computes an operation whose arithmetic is not modelled. The byte
+          figures still hold.
+        </p>
+      ) : figures.some((f) => f.status === "upper" || f.status === "lower" || f.status === "approximate") ? (
+        <p className="hint overlap">
+          Some figures are bounded: ≤ is “no more than”, ≥ is “at least”, ~ moved in an unknown direction.
+        </p>
+      ) : null}
+    </>
+  );
+}
+
+export function TiledTensors({ plan, run }: { plan: TilePlan | null; run: PlanRun }): React.ReactElement {
+  const resolved = useStore((s) => s.resolved)!;
+  // The store refuses a requested evaluation while a replay of this plan is
+  // computed (`evaluatePlan`); the button says so rather than doing nothing.
+  const replaying = useStore((s) => s.replayJob.status === "running" && s.replayJob.plan === plan);
+  const setPlanTile = useStore((s) => s.setPlanTile);
+  const families = plan ? [...plan.families.values()] : [];
+  const reports = new Map(run.report?.families.map((r) => [r.tensorId, r]) ?? []);
+  const keptCount = useStore((s) => s.keptPlans.length);
+  // A report is about the plan it was evaluated for, and there is none to
+  // show while nothing is tiled; kept plans are still shown, to restore one.
+  const total = plan ? run.report?.total ?? null : null;
+  const unwritten = run.report?.unwritten ?? [];
+  const explain = useExplanation(
+    "a plan",
+    <>
+      A plan divides produced tensors into tiles, one task per tile, and writes each tiled tensor
+      to memory. A task computes any untiled tensor it needs itself, so fusing a tensor makes the
+      tasks that read it compute it; type new extents to divide it differently. Figures are exact
+      for the plan as given, or bounded with the reason named. The arrow keys step the inspected
+      task.
+    </>
+  );
+  return (
+    <div className="ins-section">
+      <div className="ins-title with-action">
+        Tiled tensors
+        <span className="ins-title-actions">
+          {plan && !run.auto && !run.report && (
+            <button
+              className="mini"
+              onClick={run.evaluate}
+              disabled={run.evaluating || replaying}
+              title={replaying
+                ? "a replay is being prepared on the same query lane; evaluate once it is ready"
+                : "run one bounded query per task of every tiled tensor"}
+            >
+              {run.evaluating ? "evaluating…" : "evaluate"}
+            </button>
+          )}
+          {explain.button}
+        </span>
+      </div>
+      {explain.panel}
+      <PlanBudget />
+      <AddPlanTensor />
+      <p className="hint">Any positive whole-number tile extent; edge tasks are clipped.</p>
+      {families.length === 0 ? (
+        <p className="hint">Nothing is tiled yet. Graph inputs have no tasks and cannot be tiled.</p>
+      ) : (
+        <>
+        <ul className="plan-list">
+          {families.map((family) => {
+            const tensor = resolved.tensors[family.tensorId];
+            const report = reports.get(family.tensorId);
+            // Untiling an intermediate fuses it into its readers; untiling a
+            // graph output leaves it unwritten. Different results, so different words.
+            const output = !resolved.consumers[family.tensorId]?.length;
+            return (
+              <li key={family.tensorId}>
+                <code>{tensor.name}</code>
+                <PlanTileAxes tensor={tensor} tile={family.tile} />
+                <span className="muted">
+                  {family.count} task{family.count === 1 ? "" : "s"}
+                </span>
+                <button
+                  className="mini"
+                  title={output
+                    ? `stop writing ${tensor.name}: this plan no longer computes the graph output`
+                    : `fuse ${tensor.name} into its consumers: the tasks that read it compute it instead of reading it from memory`}
+                  aria-label={output ? `stop writing ${tensor.name}` : `fuse ${tensor.name} into its consumers`}
+                  onClick={() => setPlanTile(family.tensorId, null)}
+                >
+                  {output ? "stop writing" : "fuse"}
+                </button>
+                {families.length > 1 && report?.status === "evaluated" && (
+                  <WorkLine work={report.work} />
+                )}
+                {report?.status === "over-budget" && (
+                  <span className="plan-work muted">over the budget of {report.budget} tasks</span>
+                )}
+                {plan && <TensorSteps plan={plan} tensorId={family.tensorId} />}
+                {plan && stagingOf(plan, family.tensorId).staged && (
+                  <TensorLaws plan={plan} tensorId={family.tensorId} />
+                )}
+              </li>
+            );
+          })}
+        </ul>
+        {run.error ? (
+          <p className="hint overlap">Plan analysis failed: {run.error}</p>
+        ) : run.evaluating ? (
+          <p className="hint">Evaluating one bounded query per task…</p>
+        ) : !run.report ? (
+          <p className="hint">
+            {run.tasks} tasks in all · plans above {AUTO_PLAN_TASKS} tasks are evaluated on request.
+          </p>
+        ) : !total ? (
+          <p className="hint">
+            No totals: a tensor is over the task budget, and a total over part of the plan would
+            understate it.
+          </p>
+        ) : null}
+        {run.report && unwritten.length > 0 && (
+          <p className="hint">
+            Not written by this plan:{" "}
+            {unwritten.map((id) => resolved.tensors[id].name).join(", ")}. Tile a graph output to
+            count its work.
+          </p>
+        )}
+        </>
+      )}
+      {(total || keptCount > 0) && <PlanTotals report={plan ? run.report : null} />}
+    </div>
+  );
+}

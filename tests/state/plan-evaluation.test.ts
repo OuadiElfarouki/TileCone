@@ -7,31 +7,13 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { planReport } from "../../src/core/plan/interfaces";
-import { planArtifact } from "../../src/worker/analysis-jobs";
-import type { AnalysisRequest, AnalysisResponse } from "../../src/worker/analysis-protocol";
+import { planArtifact, replayArtifact } from "../../src/worker/analysis-jobs";
+import type { AnalysisRequest } from "../../src/worker/analysis-protocol";
+import { FakeWorker } from "./fake-worker";
 
 const DSL = "A = Tensor(4, 8)\nB = Tensor(8, 4)\nY = matmul(A, B)\n";
 // 32 x 32 tiles of one element each: 1024 tasks, above AUTO_PLAN_TASKS.
 const LARGE = "A = Tensor(32, 8)\nB = Tensor(8, 32)\nY = matmul(A, B)\n";
-
-class FakeWorker {
-  static instances: FakeWorker[] = [];
-  readonly messages: AnalysisRequest[] = [];
-  readonly name: string;
-  terminated = false;
-  onmessage: ((event: MessageEvent<AnalysisResponse>) => void) | null = null;
-  onerror: ((event: ErrorEvent) => void) | null = null;
-
-  constructor(_url: URL, options?: WorkerOptions) {
-    this.name = options?.name ?? "";
-    FakeWorker.instances.push(this);
-  }
-  postMessage(message: AnalysisRequest): void { this.messages.push(message); }
-  terminate(): void { this.terminated = true; }
-  respond(response: AnalysisResponse): void {
-    this.onmessage?.({ data: response } as MessageEvent<AnalysisResponse>);
-  }
-}
 
 const queryWorker = () => FakeWorker.instances.filter((w) => w.name === "tilecone-query").slice(-1)[0];
 const planRequests = () =>
@@ -183,5 +165,96 @@ describe("with a Worker", () => {
     void S().evaluatePlan(true);
     expect(planRequests()).toHaveLength(2);
     expect(S().planEvaluation.status).toBe("running");
+  });
+});
+
+describe("the replay job, which shares the query lane", () => {
+  beforeEach(() => {
+    vi.resetModules();
+    FakeWorker.instances = [];
+    vi.stubGlobal("Worker", FakeWorker);
+  });
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  const replayRequests = () =>
+    FakeWorker.instances
+      .filter((w) => w.name === "tilecone-query")
+      .flatMap((w) => w.messages.filter((m): m is Extract<AnalysisRequest, { kind: "replay" }> => m.kind === "replay"));
+  const answerReplay = (graph: Parameters<typeof replayArtifact>[0]) => {
+    const request = replayRequests().slice(-1)[0];
+    const result = replayArtifact(graph, request.tiles, request.task, request.depth);
+    queryWorker().respond({ id: request.id, kind: "replay", result });
+    return result;
+  };
+  /** A plan in the Plan view with a task inspected, its evaluation answered. */
+  const inspecting = async (src = DSL, tile = [2, 2]) => {
+    const { useStore } = await import("../../src/state/store");
+    const S = () => useStore.getState();
+    S().applyDSL(src);
+    S().setPlanTile("Y", tile);
+    S().selectPlanTask({ tensorId: "Y", coord: [0, 0] });
+    S().setInspectorTab("plan");
+    if (S().planEvaluation.status === "running") answer(S().resolved!);
+    await settle();
+    return S;
+  };
+
+  it("resolves with the frames while the view still asks for them", async () => {
+    const S = await inspecting();
+    const replaying = S().computeReplay();
+    expect(S().replayJob).toMatchObject({ status: "running", task: { tensorId: "Y", coord: [0, 0] }, depth: 1 });
+    const result = answerReplay(S().resolved!);
+    await expect(replaying).resolves.toEqual(result);
+    expect(S().replayJob).toEqual({ status: "idle" });
+  });
+
+  it("is not computed while the plan is being evaluated", async () => {
+    const { useStore } = await import("../../src/state/store");
+    const S = () => useStore.getState();
+    S().applyDSL(DSL);
+    S().setPlanTile("Y", [2, 2]);
+    S().selectPlanTask({ tensorId: "Y", coord: [0, 0] });
+    S().setInspectorTab("plan");
+    expect(S().planEvaluation.status).toBe("running");
+    await expect(S().computeReplay()).resolves.toBeNull();
+    expect(replayRequests()).toHaveLength(0);
+  });
+
+  it("holds off a requested evaluation of the same plan while it runs", async () => {
+    const S = await inspecting(LARGE, [1, 1]);
+    expect(S().planEvaluation).toEqual({ status: "idle" });
+    void S().computeReplay();
+    void S().evaluatePlan(true);
+    expect(planRequests()).toHaveLength(0);
+    expect(S().replayJob.status).toBe("running");
+  });
+
+  it("drops its answer, and its job, once the view shows another task", async () => {
+    const S = await inspecting();
+    const replaying = S().computeReplay();
+    S().selectPlanTask({ tensorId: "Y", coord: [1, 1] });
+    answerReplay(S().resolved!);
+    await expect(replaying).resolves.toBeNull();
+    expect(S().replayJob).toEqual({ status: "idle" });
+  });
+
+  it("asks again when the lane cancels it while still asked", async () => {
+    const S = await inspecting();
+    const { planInWorker } = await import("../../src/state/analysis-worker-client");
+    const replaying = S().computeReplay();
+    void planInWorker({ graphId: null, graph: S().resolved!, tiles: { Y: [2, 2] } }).catch(() => undefined);
+    await settle();
+    expect(replayRequests()).toHaveLength(2);
+    const result = answerReplay(S().resolved!);
+    await expect(replaying).resolves.toEqual(result);
+  });
+
+  it("keeps a failure about the task it was asked for", async () => {
+    const S = await inspecting();
+    const replaying = S().computeReplay();
+    const request = replayRequests()[0];
+    queryWorker().respond({ id: request.id, kind: "error", message: "too deep" });
+    await expect(replaying).resolves.toBeNull();
+    expect(S().replayJob).toMatchObject({ status: "failed", message: "too deep", task: { coord: [0, 0] } });
   });
 });

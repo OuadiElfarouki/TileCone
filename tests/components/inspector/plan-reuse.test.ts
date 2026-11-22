@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Inspector } from "../../../src/components/inspector/Inspector";
-import { replayExplanation } from "../../../src/components/inspector/PlanPanel";
+import { replayExplanation } from "../../../src/components/inspector/PlanReplay";
 import { useStore } from "../../../src/state/store";
 import { familyReplay } from "../../../src/core/plan/replay";
 import { EXAMPLES } from "../../../src/examples/index";

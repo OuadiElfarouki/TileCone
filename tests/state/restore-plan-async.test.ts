@@ -2,36 +2,11 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { compileArtifact, planArtifact, planRestoreArtifact } from "../../src/worker/analysis-jobs";
-import type { AnalysisRequest, AnalysisResponse } from "../../src/worker/analysis-protocol";
+import type { AnalysisRequest } from "../../src/worker/analysis-protocol";
+import { FakeWorker } from "./fake-worker";
 
 const CHAIN = "A = Tensor(16, 16, dtype=float16)\nB = Tensor(16, 16, dtype=float16)\n" +
   "W = Tensor(16, 8, dtype=float16)\nC = matmul(A, B)\nY = matmul(C, W)\n";
-
-class FakeWorker {
-  static instances: FakeWorker[] = [];
-  readonly messages: AnalysisRequest[] = [];
-  readonly name: string;
-  terminated = false;
-  onmessage: ((event: MessageEvent<AnalysisResponse>) => void) | null = null;
-  onerror: ((event: ErrorEvent) => void) | null = null;
-
-  constructor(_url: URL, options?: WorkerOptions) {
-    this.name = options?.name ?? "";
-    FakeWorker.instances.push(this);
-  }
-
-  postMessage(message: AnalysisRequest): void {
-    this.messages.push(message);
-  }
-
-  terminate(): void {
-    this.terminated = true;
-  }
-
-  respond(response: AnalysisResponse): void {
-    this.onmessage?.({ data: response } as MessageEvent<AnalysisResponse>);
-  }
-}
 
 /** The first unanswered request of `kind` on a live worker, once one is posted. */
 async function pending(kind: AnalysisRequest["kind"], answered: Set<number>) {

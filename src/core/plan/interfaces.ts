@@ -31,7 +31,7 @@ import {
 import type { BoundedCone } from "../propagate";
 import { canonicalize, count, fromBox, intersect, Region, unionOf } from "../region";
 import { elementCount } from "../shapes";
-import { frontierOf, TaskRef, taskDemand, TilePlan } from "./plan";
+import { TaskRef, taskDemand, TilePlan } from "./plan";
 import {
   PlanError,
   coordinatePage,
@@ -71,8 +71,7 @@ export type ProducerNeed = {
   definite: boolean;
 };
 
-/** An intermediate a task computes on the way to its tile, including a tiled
- * tensor this consumer explicitly recomputes, and how much of it. */
+/** An untiled tensor a task computes on the way to its tile, and how much of it. */
 export type Computed = { tensorId: string; region: Region };
 
 /**
@@ -99,8 +98,8 @@ export type TaskSupply = {
   /** Producer sets in tensor order, compact even for millions of tiles. */
   producerGroups: ProducerGroup[];
   /**
-   * The intermediates the task computes itself, sorted by tensor. Empty when
-   * its operation reads only tensors on its family's frontier.
+   * The untiled tensors the task computes itself, sorted by tensor. Empty when
+   * its operation reads only tiled tensors and graph inputs.
    */
   computes: Computed[];
   /** FLOPs to compute the tile and everything in `computes`. */
@@ -133,7 +132,7 @@ export function supplyOf(plan: TilePlan, task: TaskRef): Supply {
 
 /**
  * The join behind `supplyOf`, over any bounded cone from the task's tile to
- * its family's frontier.
+ * the plan's frontier.
  *
  * @internal Exported so tests can join a cone computed under lowered fallback
  * thresholds, which the checked executor does not accept.
@@ -186,10 +185,9 @@ function summarizeDemand(
 
   // The cone's produced tensors that are not on the frontier are the ones the
   // task computes itself. Its own tile is computed too, and is not listed.
-  const frontier = new Set(frontierOf(plan, task.tensorId));
   const computes: Computed[] = [...cone.tensors]
     .filter(([id]) =>
-      id !== task.tensorId && plan.graph.tensors[id].producer && !frontier.has(id))
+      id !== task.tensorId && plan.graph.tensors[id].producer && !plan.families.has(id))
     .map(([tensorId, { region }]) => ({ tensorId, region }))
     .sort((a, b) => a.tensorId.localeCompare(b.tensorId));
   const work = new Map<string, { region: Region }>(computes.map((c) => [c.tensorId, c]));
@@ -265,8 +263,7 @@ export type Work = {
   largestTask: Figure;
   /**
    * The part of `flops` that is the same work done by more than one task: an
-   * intermediate that several tasks compute (including a tiled tensor a
-   * consumer recomputes on top of its own tasks), or a row statistic that
+   * untiled intermediate that several tasks compute, or a row statistic that
    * every tile across a normalised axis computes again. `flops` less the work
    * of computing everything the tasks compute once.
    */
