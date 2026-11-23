@@ -11,6 +11,7 @@ import {
   taskSteps,
   type Staging,
 } from "../../core/plan/steps";
+import { DEFAULT_PLAN_LIMITS } from "../../core/plan/limits";
 import { MACHINE_PRESETS } from "../../core/plan/presets";
 import { planTimeBound } from "../../core/plan/time-bound";
 import { DTYPE_TO_DSL } from "../../parse/bind";
@@ -34,10 +35,6 @@ import { useStore } from "../../state/store";
 import { DraftField } from "../chrome/DraftField";
 import { useExplanation } from "../chrome/Explain";
 import "./PlanSteps.css";
-
-/** Steps of a task above this are not all measured in the panel; the step
- * shown still is. */
-const TASK_STEPS_MEASURED = 512;
 
 const bytesText = (f: Figure) => formatFigure(f, formatBytes);
 
@@ -344,7 +341,7 @@ export function TaskStepsSection({ plan, task }: { plan: TilePlan; task: TaskRef
   /** The largest step of this task, over all of them, where there are few
    * enough to measure here. */
   const largest = useMemo(() => {
-    if (!staged || count > TASK_STEPS_MEASURED) return null;
+    if (!staged || count > DEFAULT_PLAN_LIMITS.taskStepEvaluations) return null;
     let best = { index: 0, bytes: -1 };
     let smallest = Infinity;
     let exact = true;
@@ -476,7 +473,7 @@ export function TaskStepsSection({ plan, task }: { plan: TilePlan; task: TaskRef
                   )}
                 </>
               ) : (
-                <>More than {TASK_STEPS_MEASURED} steps: only the step shown is measured here.</>
+                <>More than {DEFAULT_PLAN_LIMITS.taskStepEvaluations} steps: only the step shown is measured here.</>
               )}
             </p>
           )}

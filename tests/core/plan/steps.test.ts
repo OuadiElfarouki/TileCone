@@ -20,6 +20,7 @@ import { flopsOver } from "../../../src/core/metrics";
 import { box, count, fromBox, points, canonicalize, unionOf, type Region } from "../../../src/core/region";
 import { tilePlan, taskDemand, type TilePlan, type TaskRef, type StepSpec } from "../../../src/core/plan/plan";
 import { supplyOf } from "../../../src/core/plan/interfaces";
+import { DEFAULT_PLAN_LIMITS } from "../../../src/core/plan/limits";
 import { PlanError } from "../../../src/core/plan/tile-family";
 import {
   familyPayload,
@@ -577,9 +578,9 @@ describe("a family's largest step", () => {
 
   it("declines with the count where position matters and there is too much to measure, and never samples", () => {
     const plan = tilePlan(graphOf(SMALL.mlp), { Y: [1, 1] }, { Y: { chunk: { k: 1 } } });
-    expect(familyPayload(plan, "Y", 16)).toEqual({ status: "unmeasured", staged: true, stepsPerTask: 8, reason: "36 tasks of 8 steps to measure" });
+    expect(familyPayload(plan, "Y", { limits: { ...DEFAULT_PLAN_LIMITS, payloadEvaluations: 16 } })).toEqual({ status: "unmeasured", staged: true, stepsPerTask: 8, reason: "36 tasks of 8 steps to measure" });
     // Operands read directly cost one step whatever the family's size.
     const direct = tilePlan(graphOf(SMALL.ragged), { C: [1, 1] }, { C: { chunk: { k: 1 } } });
-    expect(familyPayload(direct, "C", 1).status).toBe("measured");
+    expect(familyPayload(direct, "C", { limits: { ...DEFAULT_PLAN_LIMITS, payloadEvaluations: 1 } }).status).toBe("measured");
   });
 });

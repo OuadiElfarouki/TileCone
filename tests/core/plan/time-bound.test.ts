@@ -36,7 +36,7 @@ describe("plan time bound", () => {
     for (const invalid of [0, -1, NaN, Infinity, -Infinity]) {
       for (const invalidRates of [{ flopsPerSecond: invalid }, { ...rates, bytesPerSecond: invalid }]) {
         expect(() => planTimeBound(work(), invalidRates)).toThrow(PlanError);
-        try { planTimeBound(work(), invalidRates); } catch (error) { expect(error).toMatchObject({ code: "PLAN_BUDGET" }); }
+        try { planTimeBound(work(), invalidRates); } catch (error) { expect(error).toMatchObject({ code: "PLAN_RATES" }); }
       }
     }
   });
@@ -119,7 +119,7 @@ describe("plan time bound", () => {
     });
     for (const invalid of [0, -1, NaN, Infinity]) {
       expect(() => planTimeBound(work(), { ...rates, taskFlopsPerSecond: invalid })).toThrow(PlanError);
-      try { planTimeBound(work(), { taskFlopsPerSecond: invalid }); } catch (error) { expect(error).toMatchObject({ code: "PLAN_BUDGET" }); }
+      try { planTimeBound(work(), { taskFlopsPerSecond: invalid }); } catch (error) { expect(error).toMatchObject({ code: "PLAN_RATES" }); }
     }
   });
 });

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { compileDSL } from "../../src/parse/compiler";
 import { sweepPlans, type Sweep } from "../../src/core/plan/sweep";
+import { DEFAULT_PLAN_LIMITS } from "../../src/core/plan/limits";
 import { tilePlan } from "../../src/core/plan/plan";
 import { figure, type Figure } from "../../src/core/metrics";
 import type { Work } from "../../src/core/plan/interfaces";
@@ -47,7 +48,7 @@ describe("what a sweep left out", () => {
 
   it("describes capped candidates even when pruning or the row limit removes them", () => {
     const graph = compileDSL(`A = Tensor(4, 16, 16, 16, 16)\nB = Tensor(16, 16, 16, 16, 4)\nY = einsum("iabcd,abcdj->ij", A, B)`).resolved;
-    const result = sweepPlans(graph, { budget: { stepBytes: 1e9 }, tiled: [["Y"]], maxRows: 1 });
+    const result = sweepPlans(graph, { budget: { stepBytes: 1e9 }, tiled: [["Y"]], limits: { ...DEFAULT_PLAN_LIMITS, sweepRows: 1 } });
     expect(result.rows).toHaveLength(1);
     expect(result.counts.chunkingsCapped).toBeGreaterThan(result.rows.length);
     const caveat = sweepCaveats(result.counts).find((text) => text.includes("capped chunk search"))!;
@@ -58,7 +59,7 @@ describe("what a sweep left out", () => {
 
 describe("a sweep's summary and rows", () => {
   const graph = compileDSL(`A = Tensor(8, 8, dtype=float16)\nB = Tensor(8, 4, dtype=float16)\nC = matmul(A, B)\n`).resolved;
-  const sweep = sweepPlans(graph, { budget: { stepBytes: 64, accumulatorBytes: 64 }, maxRows: 2 });
+  const sweep = sweepPlans(graph, { budget: { stepBytes: 64, accumulatorBytes: 64 }, limits: { ...DEFAULT_PLAN_LIMITS, sweepRows: 2 } });
 
   it("says how many rows are shown of how many unbeaten", () => {
     expect(sweep.counts.unbeaten).toBeGreaterThan(2);

@@ -31,6 +31,7 @@ import {
 import type { BoundedCone } from "../propagate";
 import { canonicalize, count, fromBox, intersect, Region, unionOf } from "../region";
 import { elementCount } from "../shapes";
+import { planLimitsOf, type PlanLimits } from "./limits";
 import { TaskRef, taskDemand, TilePlan } from "./plan";
 import {
   PlanError,
@@ -225,8 +226,15 @@ export function producerPage(plan: TilePlan, supply: TaskSupply, tensorId: strin
   });
 }
 
-/** Tasks a family may have before `interfaceOf` declines to evaluate it. */
-export const DEFAULT_TASK_BUDGET = 4096;
+/**
+ * How many consumer tasks read each tile of a planned tensor, over the tiles
+ * read at all. Possible dependencies are counted with definite ones, so when
+ * the row is not `exact` the tiles read and the largest count are upper
+ * bounds and the smallest count is not bounded either way.
+ */
+export type FanOut =
+  | Readonly<{ status: "measured"; tilesRead: number; min: number; max: number }>
+  | Readonly<{ status: "unmeasured"; reason: string }>;
 
 /**
  * One tensor's demand across every task of a consumer family (`SharedDemand`,
@@ -234,12 +242,8 @@ export const DEFAULT_TASK_BUDGET = 4096;
  */
 export type BoundaryDemand = SharedDemand & {
   supplier: Supplier;
-  /**
-   * For a planned tensor, the number of consumer tasks that read each producer
-   * tile, keyed by tile ordinal. Tiles no task reads are absent. Null for any
-   * other supplier. Counts only definite dependencies when `exact`.
-   */
-  fanOut: ReadonlyMap<number, number> | null;
+  /** For a planned tensor, how many consumer tasks read its tiles. Null for any other supplier. */
+  fanOut: FanOut | null;
 };
 
 /**
@@ -308,17 +312,23 @@ type FamilyEvaluation = {
   computed: Map<string, Region>;
 };
 
-function checkBudget(budget: number): void {
-  if (!Number.isSafeInteger(budget) || budget < 1)
-    throw new PlanError("PLAN_SIZE", `task budget must be a positive safe integer, not ${String(budget)}`);
+/** The fan-out of the tiles counted in `counts`, without spreading them into arguments. */
+function fanOutOf(counts: ReadonlyMap<number, number>): FanOut {
+  let min = Infinity;
+  let max = 0;
+  for (const n of counts.values()) {
+    if (n < min) min = n;
+    if (n > max) max = n;
+  }
+  return { status: "measured", tilesRead: counts.size, min: counts.size ? min : 0, max };
 }
 
-function evaluateFamily(plan: TilePlan, tensorId: string, budget: number): FamilyEvaluation {
+function evaluateFamily(plan: TilePlan, tensorId: string, limits: PlanLimits): FamilyEvaluation {
   const family = plan.families.get(tensorId);
   if (!family) throw new PlanError("PLAN_UNPLANNED", `the plan does not tile "${tensorId}"`);
-  if (family.count > budget)
+  if (family.count > limits.familyTasks)
     return {
-      report: { status: "over-budget", tensorId, tasks: family.count, budget },
+      report: { status: "over-budget", tensorId, tasks: family.count, budget: limits.familyTasks },
       reads: new Map(),
       computed: new Map(),
     };
@@ -332,9 +342,10 @@ function evaluateFamily(plan: TilePlan, tensorId: string, budget: number): Famil
   let largestTask = figure(0, "exact");
   let edges = 0;
   let edgesExact = true;
+  let fanOutCounted = true;
 
   for (const coord of tiles(family)) {
-    const supply = supplyOf(plan, { tensorId, coord });
+    const supply = taskSupplyOf(plan, { tensorId, coord });
 
     const perTensor = new Map<string, { supplier: Supplier; regions: Region[] }>();
     for (const d of supply.demand) {
@@ -352,13 +363,26 @@ function evaluateFamily(plan: TilePlan, tensorId: string, budget: number): Famil
       a.regions.push(unionOf(regions));
     }
 
-    for (const need of supply.producers) {
-      const producer = plan.families.get(need.task.tensorId)!;
-      const fanOut = acc.get(need.task.tensorId)!.fanOut!;
-      const ordinal = tileOrdinal(producer, need.task.coord);
-      fanOut.set(ordinal, (fanOut.get(ordinal) ?? 0) + 1);
-      edges++;
-      edgesExact &&= need.definite;
+    // The dependency count comes from each group's size. A tile is in
+    // `definiteCoordinates` exactly when an exact demand meets it, so every
+    // dependency is definite when the two counts agree. Fan-out needs each
+    // tile's count, so it walks the group's coordinates, without building the
+    // per-tile witness records of `producerPage`, until the family passes its
+    // `familyDependencies` limit; then the counts are dropped and fan-out is unmeasured.
+    for (const group of supply.producerGroups) {
+      edges += group.count;
+      edgesExact &&= group.definiteCount === group.count;
+      if (fanOutCounted && edges > limits.familyDependencies) {
+        fanOutCounted = false;
+        for (const a of acc.values()) a.fanOut?.clear();
+      }
+      if (!fanOutCounted) continue;
+      const producer = plan.families.get(group.tensorId)!;
+      const fanOut = acc.get(group.tensorId)!.fanOut!;
+      for (const coord of coordinatePage(group.coordinates, 0, group.count)) {
+        const ordinal = tileOrdinal(producer, coord);
+        fanOut.set(ordinal, (fanOut.get(ordinal) ?? 0) + 1);
+      }
     }
 
     flops = addFigures(flops, supply.flops);
@@ -372,13 +396,20 @@ function evaluateFamily(plan: TilePlan, tensorId: string, budget: number): Famil
   }
 
   const reads = new Map<string, Region>();
+  // Possible dependencies are counted too, so the family is only known to
+  // have more than the limit when every dependency is definite.
+  const dependencyExcess = edgesExact
+    ? `the family has more than ${limits.familyDependencies} dependencies`
+    : `the family has more than ${limits.familyDependencies} definite or possible dependencies`;
   const boundary = [...acc.keys()].sort().map((id): BoundaryDemand => {
     const a = acc.get(id)!;
     reads.set(id, unionOf(a.regions));
     return {
       ...sharedDemand(plan.graph.tensors[id], a.regions),
       supplier: a.supplier,
-      fanOut: a.fanOut,
+      fanOut: !a.fanOut ? null
+        : fanOutCounted ? fanOutOf(a.fanOut)
+        : { status: "unmeasured", reason: dependencyExcess },
     };
   });
 
@@ -441,15 +472,16 @@ function workOf(
  * Demand across every task of the family planned for `tensorId`: per boundary
  * tensor, the summed and distinct bytes read, their ratio, and the fan-out of
  * each producer tile, and the family's `Work`. Each task costs one bounded
- * query, so families with more than `budget` tasks are declined.
+ * query, so families with more than `limits.familyTasks` tasks are declined.
+ * Fan-out costs one step per dependency and is left unmeasured past
+ * `limits.familyDependencies`.
  */
 export function interfaceOf(
   plan: TilePlan,
   tensorId: string,
-  { budget = DEFAULT_TASK_BUDGET }: { budget?: number } = {}
+  options: { limits?: PlanLimits } = {}
 ): InterfaceReport {
-  checkBudget(budget);
-  return evaluateFamily(plan, tensorId, budget).report;
+  return evaluateFamily(plan, tensorId, planLimitsOf(options)).report;
 }
 
 export type PlanReport = {
@@ -471,10 +503,10 @@ export type PlanReport = {
  */
 export function planReport(
   plan: TilePlan,
-  { budget = DEFAULT_TASK_BUDGET }: { budget?: number } = {}
+  options: { limits?: PlanLimits } = {}
 ): PlanReport {
-  checkBudget(budget);
-  const evaluations = [...plan.families.keys()].map((id) => evaluateFamily(plan, id, budget));
+  const limits = planLimitsOf(options);
+  const evaluations = [...plan.families.keys()].map((id) => evaluateFamily(plan, id, limits));
   const unwritten = graphOutputs(plan.graph)
     .map((t) => t.id)
     .filter((id) => !plan.families.has(id))

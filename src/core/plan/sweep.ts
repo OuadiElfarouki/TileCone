@@ -65,7 +65,7 @@
  * **Limits.** Every limit that leaves something out is counted in the result:
  * tile extents with too many tasks or too many steps to measure, chunk
  * searches that were capped, sets not reached within the work limit, and
- * partial combinations dropped past `maxPlans`. When `combinationsDropped` is
+ * partial combinations dropped past `limits.sweepPlans`. When `combinationsDropped` is
  * not zero the rows are unbeaten among the combinations kept, not among all.
  */
 
@@ -73,6 +73,7 @@ import { graphOutputs, type ResolvedGraph } from "../graph";
 import { type Figure, viewLayouts } from "../metrics";
 import type { BoundedCone } from "../propagate";
 import { planReport, taskSupplyFrom, type Work } from "./interfaces";
+import { planLimitsOf, type PlanLimits } from "./limits";
 import { type StepSpec, type TaskRef, taskDemand, tilePlan } from "./plan";
 import { payloadOf, type Staged, stagingOf, stepOf, stepPayload, stepsPositionFree, taskSteps } from "./steps";
 import { PlanError, tiles as tilesOf } from "./tile-family";
@@ -91,8 +92,9 @@ export type SweepOptions = Readonly<{
    * The sets of tiled tensors to consider; an empty set is ignored. Left out:
    * every graph output tiled, and each computed intermediate that is not a
    * view either tiled or fused - all combinations for up to
-   * `ALL_FUSIONS_UP_TO` such intermediates, and otherwise none of them, each
-   * alone, and all of them.
+   * `limits.sweepAllFusionsUpTo` such intermediates, and otherwise none of
+   * them, each alone, and all of them. A single set given here is searched
+   * under `limits.sweepWorkOneSet` rather than `limits.sweepWork`.
    */
   tiled?: readonly (readonly string[])[];
   /**
@@ -104,34 +106,9 @@ export type SweepOptions = Readonly<{
    * for that set, and the tensor takes the defaults.
    */
   declared?: Readonly<Record<string, Pick<StepSpec, "order" | "accumulator">>>;
-  /** Partial combinations kept per set while building candidates. */
-  maxPlans?: number;
-  /** Rows evaluated as whole plans and returned. */
-  maxRows?: number;
-  /** Tasks in one family; a tile extent with more is not measured. */
-  taskBudget?: number;
-  /** Step evaluations for one chunking of one tile extent, where every step
-   * must be measured; a chunking needing more is not tried. */
-  stepWork?: number;
-  /** Candidate visits plus task and step evaluations in all, each counted as
-   * the number of operations in the graph, since a cone visits each; sets not
-   * reached are not searched. Rejected candidates also consume work. */
-  maxWork?: number;
+  /** The sweep's bounds; the `sweep*` fields apply here. */
+  limits?: PlanLimits;
 }>;
-
-export const ALL_FUSIONS_UP_TO = 4;
-export const DEFAULT_MAX_PLANS = 4096;
-export const DEFAULT_MAX_ROWS = 64;
-/**
- * Tasks in one family, by default. Every tile extent of every tensor is
- * measured task by task, so this bounds the sweep's work. Finer tilings are
- * counted in `overTasks`, not silently dropped.
- */
-export const SWEEP_TASK_BUDGET = 256;
-export const DEFAULT_STEP_WORK = 4096;
-export const DEFAULT_MAX_WORK = 200_000;
-/** Chunkings tried per tile extent. */
-const MAX_CHUNKINGS = 256;
 
 export type SweepRow = Readonly<{
   tiles: Record<string, number[]>;
@@ -174,23 +151,23 @@ export type Sweep = Readonly<{
     setsSkipped: number;
     /** Tile extents measured, over all tensors and sets. */
     measured: number;
-    /** Tile extents left unmeasured: more tasks than the task budget. */
+    /** Tile extents left unmeasured: more tasks than `limits.sweepFamilyTasks`. */
     overTasks: number;
     /** Tile extents with no chunking within the budget. */
     overBudget: number;
     /** Tile extents whose fitting chunkings all need more step evaluations
-     * than `stepWork`: within the budget or not is not known. */
+     * than `limits.sweepStepEvaluations`: within the budget or not is not known. */
     overSteps: number;
     /** Tile extents that are candidates by a chunking chosen from a search
-     * capped at `MAX_CHUNKINGS`, the smallest chunks of each axis left out: a
+     * capped at `limits.sweepChunkings`, the smallest chunks of each axis left out: a
      * left-out chunking may have fewer steps or a smaller payload. */
     chunkingsCapped: number;
     /** Extents of a capped search where only a left-out chunking fits. They
      * are not candidates, and are not over the budget either. */
     cappedUnresolved: number;
-    /** Partial combinations dropped past `maxPlans` while building candidates. */
+    /** Partial combinations dropped past `limits.sweepPlans` while building candidates. */
     combinationsDropped: number;
-    /** Unbeaten candidates, of which `rows` holds the first `maxRows`. */
+    /** Unbeaten candidates, of which `rows` holds the first `limits.sweepRows`. */
     unbeaten: number;
   }>;
 }>;
@@ -293,10 +270,10 @@ const exactly = (f: Figure): number => {
 
 /** Every chunking of the reduced axes, fewest steps first. Past the cap the
  * smallest chunks of every axis are left out, so the whole axis always stays. */
-function chunkingsOf(reduced: Staged["reduced"]): { list: { chunks: number[]; steps: number }[]; capped: boolean } {
+function chunkingsOf(reduced: Staged["reduced"], cap: number): { list: { chunks: number[]; steps: number }[]; capped: boolean } {
   const perAxis = reduced.map((axis) => extentOptions(axis.extent).reverse());
   let capped = false;
-  while (perAxis.reduce((n, list) => n * list.length, 1) > MAX_CHUNKINGS) {
+  while (perAxis.reduce((n, list) => n * list.length, 1) > cap) {
     const longest = perAxis.reduce((best, list, i) => (list.length > perAxis[best].length ? i : best), 0);
     perAxis[longest].pop();
     capped = true;
@@ -336,7 +313,8 @@ function declaredFor(
   }
 }
 
-type Limits = { taskBudget: number; stepWork: number; weight: number; work: { left: number } };
+/** The sweep limits `measure` reads, and the work left, shared across calls. */
+type MeasureLimits = { familyTasks: number; stepEvaluations: number; chunkings: number; weight: number; work: { left: number } };
 
 /**
  * One tile extent of one tensor, with the other tiled tensors at their full
@@ -351,7 +329,7 @@ function measure(
   tile: number[],
   declared: Declared | undefined,
   budget: Budget,
-  limits: Limits,
+  limits: MeasureLimits,
   counts: ExtentCounts
 ): Option | null {
   const spend = (n: number) => {
@@ -364,7 +342,7 @@ function measure(
   const tiles = { ...others, [tensorId]: tile };
   const plan = tilePlan(graph, tiles, declared ? { [tensorId]: declared } : {});
   const family = plan.families.get(tensorId)!;
-  if (family.count > limits.taskBudget) {
+  if (family.count > limits.familyTasks) {
     counts.overTasks++;
     return null;
   }
@@ -442,14 +420,14 @@ function measure(
       return largest;
     };
 
-    const { list, capped } = chunkingsOf(reduced);
+    const { list, capped } = chunkingsOf(reduced, limits.chunkings);
     // Fewest steps first; among the chunkings with as few steps as the first
     // that fits, the smallest payload, then the order tried.
     let tooMuchWork = false;
     let best: { spec: StepSpec | null; steps: number; stepBytes: number } | null = null;
     for (const { chunks, steps } of list) {
       if (best && steps > best.steps) break;
-      if (!positionFree && tasks.length * steps > limits.stepWork) {
+      if (!positionFree && tasks.length * steps > limits.stepEvaluations) {
         // Later chunkings have at least as many steps, so none can be tried.
         tooMuchWork = true;
         break;
@@ -469,7 +447,7 @@ function measure(
       // extent is within the budget by a chunking this search did not reach.
       const ones = reduced.map(() => 1);
       const steps = reduced.reduce((n, axis) => n * axis.extent, 1);
-      if (!positionFree && tasks.length * steps > limits.stepWork) counts.overSteps++;
+      if (!positionFree && tasks.length * steps > limits.stepEvaluations) counts.overSteps++;
       else if (payloadWithin(specOf(ones), steps) !== null) counts.cappedUnresolved++;
       else counts.overBudget++;
     } else counts.overBudget++;
@@ -479,7 +457,7 @@ function measure(
 }
 
 /** The sets of tiled tensors searched by default, and how many exist. */
-function fusionSets(graph: ResolvedGraph): { sets: string[][]; total: number } {
+function fusionSets(graph: ResolvedGraph, allFusionsUpTo: number): { sets: string[][]; total: number } {
   const outputs = graphOutputs(graph).map((t) => t.id).sort();
   const { views } = viewLayouts(graph);
   const candidates = Object.values(graph.tensors)
@@ -488,7 +466,7 @@ function fusionSets(graph: ResolvedGraph): { sets: string[][]; total: number } {
     .sort();
   const total = 2 ** candidates.length;
   const subsets: string[][] =
-    candidates.length <= ALL_FUSIONS_UP_TO
+    candidates.length <= allFusionsUpTo
       ? product(candidates.map((id) => [[], [id]])).map((parts) => parts.flat())
       : [[], ...candidates.map((id) => [id]), candidates];
   return { sets: subsets.map((subset) => [...outputs, ...subset].sort()), total };
@@ -511,15 +489,13 @@ type Candidate = {
 
 export function sweepPlans(graph: ResolvedGraph, options: SweepOptions): Sweep {
   const { budget } = options;
-  const maxPlans = options.maxPlans ?? DEFAULT_MAX_PLANS;
-  const maxRows = options.maxRows ?? DEFAULT_MAX_ROWS;
-  const taskBudget = options.taskBudget ?? SWEEP_TASK_BUDGET;
-  const stepWork = options.stepWork ?? DEFAULT_STEP_WORK;
-  const maxWork = options.maxWork ?? DEFAULT_MAX_WORK;
+  const limits = planLimitsOf(options);
+  // The internal reports measure a family under the sweep's own task limit.
+  // Rows keep a report's total and unwritten outputs, never its fan-out, so
+  // the reports skip counting it.
+  const reportLimits: PlanLimits = { ...limits, familyTasks: limits.sweepFamilyTasks, familyDependencies: 1 };
   for (const [name, n] of [["step budget", budget.stepBytes], ["accumulator budget", budget.accumulatorBytes ?? 1]] as const)
     if (!(n >= 1) || !Number.isFinite(n)) throw new PlanError("PLAN_BUDGET", `the ${name} must be a positive number`);
-  for (const [name, n] of [["plan limit", maxPlans], ["row limit", maxRows], ["task budget", taskBudget], ["step work limit", stepWork], ["work limit", maxWork]] as const)
-    if (!Number.isSafeInteger(n) || n < 1) throw new PlanError("PLAN_BUDGET", `the ${name} must be a positive integer`);
 
   // A given set is checked as a tiling, each tensor once, and a set given
   // twice is searched once.
@@ -540,12 +516,21 @@ export function sweepPlans(graph: ResolvedGraph, options: SweepOptions): Sweep {
     }
     searched = { sets, total: sets.length };
   } else {
-    const all = fusionSets(graph);
+    const all = fusionSets(graph, limits.sweepAllFusionsUpTo);
     searched = { sets: all.sets.filter((set) => set.length), total: all.total };
   }
 
   const counts = noCounts();
-  const limits: Limits = { taskBudget, stepWork, weight: Math.max(1, graph.topo.length), work: { left: maxWork } };
+  // One given set is the whole search, so it gets the larger work bound (see
+  // `PlanLimits.sweepWorkOneSet`).
+  const workBound = options.tiled && searched.sets.length === 1 ? limits.sweepWorkOneSet : limits.sweepWork;
+  const measureLimits: MeasureLimits = {
+    familyTasks: limits.sweepFamilyTasks,
+    stepEvaluations: limits.sweepStepEvaluations,
+    chunkings: limits.sweepChunkings,
+    weight: Math.max(1, graph.topo.length),
+    work: { left: workBound },
+  };
   const candidates: Candidate[] = [];
   let combinationsDropped = 0;
   let setsSearched = 0;
@@ -567,7 +552,7 @@ export function sweepPlans(graph: ResolvedGraph, options: SweepOptions): Sweep {
       // everything computed, the bytes written, and the distinct bytes read.
       // With exact demand the union of the tasks' reads is the cone of the
       // whole tiled tensors, however they are divided.
-      const base = planReport(tilePlan(graph, full), { budget: taskBudget }).total;
+      const base = planReport(tilePlan(graph, full), { limits: reportLimits }).total;
       if (!base) throw new Inexact();
       once = exactly(base.flops) - exactly(base.recomputed);
       written = exactly(base.written);
@@ -578,7 +563,7 @@ export function sweepPlans(graph: ResolvedGraph, options: SweepOptions): Sweep {
         // on the tile extents, so the declaration is checked once per set.
         const declared = declaredFor(graph, full, tensorId, options.declared);
         for (const tile of tileChoices(graph.tensors[tensorId].resolved.map(extentOptions))) {
-          const option = measure(graph, full, tensorId, tile, declared, budget, limits, local);
+          const option = measure(graph, full, tensorId, tile, declared, budget, measureLimits, local);
           if (option) measured.push(option);
         }
         fronts.push(unbeaten(measured, (o): Key => [o.flops, o.read, o.largestTask, o.stepBytes], 2));
@@ -599,7 +584,7 @@ export function sweepPlans(graph: ResolvedGraph, options: SweepOptions): Sweep {
     for (const name of Object.keys(local) as (keyof ExtentCounts)[]) counts[name] += local[name];
 
     // Build combinations one tensor at a time, pruning partial ones by the
-    // same rule as options. Past `maxPlans` the best by key are kept.
+    // same rule as options. Past `limits.sweepPlans` the best by key are kept.
     let partials: Partial[] = [{ options: [], key: [0, 0, 0, 0] }];
     for (const front of fronts) {
       const grown: Partial[] = [];
@@ -616,9 +601,9 @@ export function sweepPlans(graph: ResolvedGraph, options: SweepOptions): Sweep {
           });
       // Sorted first so the quadratic prune runs on a bounded number.
       grown.sort((a, b) => byKey(a.key, b.key));
-      const bounded = grown.slice(0, 4 * maxPlans);
+      const bounded = grown.slice(0, 4 * limits.sweepPlans);
       const kept = unbeaten(bounded, (p) => p.key, 2);
-      partials = kept.slice(0, maxPlans);
+      partials = kept.slice(0, limits.sweepPlans);
       combinationsDropped += grown.length - bounded.length + (kept.length - partials.length);
     }
 
@@ -646,8 +631,8 @@ export function sweepPlans(graph: ResolvedGraph, options: SweepOptions): Sweep {
   );
 
   const rows: SweepRow[] = [];
-  for (const candidate of front.slice(0, maxRows)) {
-    const report = planReport(tilePlan(graph, candidate.tiles, candidate.steps), { budget: taskBudget });
+  for (const candidate of front.slice(0, limits.sweepRows)) {
+    const report = planReport(tilePlan(graph, candidate.tiles, candidate.steps), { limits: reportLimits });
     const total = report.total;
     // The figures a row is ranked by were added up per tensor; the plan's own
     // report is the check on that. A disagreement is a fault in the sweep.

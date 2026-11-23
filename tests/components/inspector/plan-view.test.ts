@@ -1,6 +1,7 @@
 import { producerPage } from "../../../src/core/plan/interfaces";
 import { beforeEach, describe, expect, it } from "vitest";
 import { planReport } from "../../../src/core/plan/interfaces";
+import { DEFAULT_PLAN_LIMITS } from "../../../src/core/plan/limits";
 import { tileFamily } from "../../../src/core/plan/tile-family";
 import { box, fromBox } from "../../../src/core/region";
 import { useStore } from "../../../src/state/store";
@@ -337,7 +338,7 @@ describe("kept plans", () => {
   });
 
   it("does not keep a plan with no total", () => {
-    S().keepPlan(planReport(S().plan!, { budget: 1 }));
+    S().keepPlan(planReport(S().plan!, { limits: { ...DEFAULT_PLAN_LIMITS, familyTasks: 1 } }));
     expect(S().keptPlans).toEqual([]);
   });
 

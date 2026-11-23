@@ -36,7 +36,7 @@ export type PlanTimeBound = {
  * this term is what makes a plan with a few large tasks lose to one that
  * spreads the same work over many: the compute term alone sees only the total.
  *
- * Each supplied rate must be finite and positive (otherwise PLAN_BUDGET is
+ * Each supplied rate must be finite and positive (otherwise PLAN_RATES is
  * thrown). No supplied rates returns null. An absent channel has a null term;
  * an upper, approximate, unknown, or non-finite input gives an unknown term.
  * `seconds` is the maximum available lower term, or unknown if none is known.
@@ -48,7 +48,7 @@ export type PlanTimeBound = {
 export function planTimeBound(work: Work, rates?: TimeBoundRates): PlanTimeBound | null {
   for (const rate of [rates?.flopsPerSecond, rates?.bytesPerSecond, rates?.taskFlopsPerSecond]) {
     if (rate !== undefined && (!Number.isFinite(rate) || rate <= 0))
-      throw new PlanError("PLAN_BUDGET", "Time-bound rates must be finite and positive");
+      throw new PlanError("PLAN_RATES", "Time-bound rates must be finite and positive");
   }
   const computeRate = rates?.flopsPerSecond;
   const memoryRate = rates?.bytesPerSecond;

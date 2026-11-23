@@ -429,6 +429,9 @@ const family = interfaceOf(plan, "Y"); // per tensor read: summed, distinct, dup
 const report = planReport(plan); // each family's work, and the plan's total
 ```
 
+Functions with a work bound or an output cap take `{ limits }`, a `PlanLimits` from
+`core/plan/limits.ts`; left out, the defaults apply.
+
 `core/` and `parse/` import no React or browser API, so the oracle and any CLI run without a DOM.
 
 ## Testing

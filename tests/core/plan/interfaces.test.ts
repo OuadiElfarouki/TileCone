@@ -5,7 +5,8 @@ import { figure } from "../../../src/core/metrics";
 import { DEFAULT_LIMITS, Limits } from "../../../src/core/ops/limits";
 import { getOp } from "../../../src/core/ops/index";
 import { propagateWithin } from "../../../src/core/propagate";
-import { interfaceOf, taskSupplyOf, producerPage, joinDemand, planReport, supplyOf, Supply, Work } from "../../../src/core/plan/interfaces";
+import { interfaceOf, InterfaceReport, taskSupplyOf, producerPage, joinDemand, planReport, supplyOf, Supply, Work } from "../../../src/core/plan/interfaces";
+import { DEFAULT_PLAN_LIMITS } from "../../../src/core/plan/limits";
 import { TaskRef, taskDemand, tilePlan, TilePlan } from "../../../src/core/plan/plan";
 import { PlanError, tileBox, tileOrdinal, tiles } from "../../../src/core/plan/tile-family";
 import { Box, fromBox, points, Region } from "../../../src/core/region";
@@ -22,6 +23,13 @@ C = matmul(A, B)
 Y = matmul(C, W)
 `).resolved;
 
+/** The fan-out summary of per-tile reader counts, as `interfaceOf` reports it. */
+const fanOutOf = (counts: ReadonlyMap<number, number>) => ({
+  status: "measured",
+  tilesRead: counts.size,
+  min: counts.size ? Math.min(...counts.values()) : 0,
+  max: counts.size ? Math.max(...counts.values()) : 0,
+});
 const keys = (s: Supply) => s.producers.map((p) => `${p.task.tensorId}[${p.task.coord.join(",")}]`);
 const code = (fn: () => unknown) => {
   try {
@@ -33,10 +41,10 @@ const code = (fn: () => unknown) => {
 };
 
 describe("the two-matmul chain", () => {
-  it("rejects invalid task budgets instead of disabling the guard", () => {
+  it("rejects invalid task limits instead of disabling the guard", () => {
     const plan = tilePlan(chain(), { Y: [64, 64] });
-    for (const budget of [0, -1, NaN, Infinity])
-      expect(code(() => interfaceOf(plan, "Y", { budget }))).toBe("PLAN_SIZE");
+    for (const familyTasks of [0, -1, NaN, Infinity])
+      expect(code(() => interfaceOf(plan, "Y", { limits: { ...DEFAULT_PLAN_LIMITS, familyTasks } }))).toBe("PLAN_LIMIT");
   });
 
   it("has sixteen C tasks and eight Y tasks at 64x64", () => {
@@ -89,7 +97,7 @@ describe("the two-matmul chain", () => {
     expect(c.summed).toMatchObject({ value: 8 * 64 * 256 * 2, status: "exact" });
     expect(c.distinct).toMatchObject({ value: 256 * 256 * 2, status: "exact" });
     expect(c.duplication).toMatchObject({ value: 2, status: "exact" });
-    expect([...c.fanOut!.values()]).toEqual(new Array(16).fill(2));
+    expect(c.fanOut).toEqual({ status: "measured", tilesRead: 16, min: 2, max: 2 });
 
     // Each reads a 256x64 column block of W, which is 256x128 in total.
     expect(w).toMatchObject({ tensorId: "W", supplier: "input", fanOut: null });
@@ -278,7 +286,7 @@ Q = exp(C)
   });
 
   it("gives no total when a family is over budget, rather than part of one", () => {
-    const report = planReport(tilePlan(chain(), { C: [64, 64], Y: [64, 64] }), { budget: 8 });
+    const report = planReport(tilePlan(chain(), { C: [64, 64], Y: [64, 64] }), { limits: { ...DEFAULT_PLAN_LIMITS, familyTasks: 8 } });
     expect(report.families.map((f) => f.status)).toEqual(["over-budget", "evaluated"]);
     expect(report.total).toBeNull();
   });
@@ -394,7 +402,7 @@ describe("plan and task validation", () => {
   });
 
   it("declines a family with more tasks than its budget instead of summing part of it", () => {
-    const report = interfaceOf(tilePlan(chain(), { C: [64, 64], Y: [64, 64] }), "Y", { budget: 4 });
+    const report = interfaceOf(tilePlan(chain(), { C: [64, 64], Y: [64, 64] }), "Y", { limits: { ...DEFAULT_PLAN_LIMITS, familyTasks: 4 } });
     expect(report).toEqual({ status: "over-budget", tensorId: "Y", tasks: 8, budget: 4 });
   });
 });
@@ -519,11 +527,36 @@ function checkTask(plan: TilePlan, task: TaskRef, limits?: Limits): { supply: Su
   return { supply, extra: [...all].filter((k) => !truthKeys.has(k)).length };
 }
 
+/**
+ * A family's fan-out and dependency count, figures and status, are those of
+ * the full join, which builds every producer record. Returns the status.
+ */
+function checkAgainstJoin(plan: TilePlan, tensorId: string, report: Extract<InterfaceReport, { status: "evaluated" }>): string {
+  const joinedFan = new Map<string, Map<number, number>>();
+  let joinedEdges = 0;
+  let joinedExact = true;
+  for (const coord of tiles(plan.families.get(tensorId)!))
+    for (const need of supplyOf(plan, { tensorId, coord }).producers) {
+      const fan = joinedFan.get(need.task.tensorId) ?? new Map<number, number>();
+      joinedFan.set(need.task.tensorId, fan);
+      const o = tileOrdinal(plan.families.get(need.task.tensorId)!, need.task.coord);
+      fan.set(o, (fan.get(o) ?? 0) + 1);
+      joinedEdges++;
+      joinedExact &&= need.definite;
+    }
+  expect(report.work.dependencies).toMatchObject({ value: joinedEdges, status: joinedExact ? "exact" : "upper" });
+  for (const b of report.boundary)
+    if (b.fanOut) expect(b.fanOut, `${tensorId}->${b.tensorId} fan-out`).toEqual(fanOutOf(joinedFan.get(b.tensorId) ?? new Map()));
+  return report.work.dependencies.status;
+}
+
 function checkInterface(plan: TilePlan, tensorId: string): boolean {
-  const report = interfaceOf(plan, tensorId, { budget: 48 });
+  const report = interfaceOf(plan, tensorId, { limits: { ...DEFAULT_PLAN_LIMITS, familyTasks: 48 } });
   if (report.status !== "evaluated") return false;
   const g = plan.graph;
   const family = plan.families.get(tensorId)!;
+
+  checkAgainstJoin(plan, tensorId, report);
 
   // Truth per boundary tensor: each task's distinct demand, then summed and joined.
   const summed = new Map<string, number>();
@@ -563,8 +596,14 @@ function checkInterface(plan: TilePlan, tensorId: string): boolean {
     cmp(b!.summed.value! / bytes, total, `${tensorId}->${id} summed`);
     cmp(b!.distinct.value! / bytes, union.get(id)!.size, `${tensorId}->${id} distinct`);
     cmp(b!.readers, readers.get(id)!, `${tensorId}->${id} readers`);
-    for (const [o, n] of fanOut.get(id) ?? []) cmp(b!.fanOut!.get(o) ?? 0, n, `${tensorId}->${id} fan-out ${o}`);
-    if (b!.exact) expect(b!.fanOut?.size ?? 0).toBe(fanOut.get(id)?.size ?? 0);
+    if (b!.fanOut) {
+      const truth = fanOutOf(fanOut.get(id) ?? new Map());
+      if (b!.exact) expect(b!.fanOut, `${tensorId}->${id} fan-out`).toEqual(truth);
+      else if (b!.fanOut.status === "measured") {
+        expect(b!.fanOut.tilesRead, `${tensorId}->${id} tiles read`).toBeGreaterThanOrEqual(truth.tilesRead);
+        expect(b!.fanOut.max, `${tensorId}->${id} fan-out max`).toBeGreaterThanOrEqual(truth.max);
+      }
+    }
   }
 
   // The family's work: its tasks, its links, what it writes and reads.
@@ -615,6 +654,42 @@ describe("plans against a task oracle", () => {
     expect(joined).toBeGreaterThan(tasks / 4);
     expect(fused).toBeGreaterThan(tasks / 10);
     expect(families).toBeGreaterThan(30);
+  });
+
+  it("leaves fan-out unmeasured past the dependency budget, and keeps the rest", () => {
+    const plan = tilePlan(chain(), { C: [64, 64], Y: [64, 64] });
+    // Eight Y tasks each read four C tiles: 32 dependencies.
+    const counted = interfaceOf(plan, "Y", { limits: { ...DEFAULT_PLAN_LIMITS, familyDependencies: 32 } });
+    const over = interfaceOf(plan, "Y", { limits: { ...DEFAULT_PLAN_LIMITS, familyDependencies: 31 } });
+    if (counted.status !== "evaluated" || over.status !== "evaluated") throw new Error("not evaluated");
+    expect(counted.boundary[0].fanOut).toMatchObject({ status: "measured", tilesRead: 16 });
+    expect(over.boundary[0].fanOut).toEqual({ status: "unmeasured", reason: "the family has more than 31 dependencies" });
+    expect(over.boundary[1].fanOut).toBeNull();
+    expect(over.work).toEqual(counted.work);
+    expect(over.boundary.map(({ fanOut: _, ...rest }) => rest)).toEqual(counted.boundary.map(({ fanOut: _, ...rest }) => rest));
+    expect(code(() => interfaceOf(plan, "Y", { limits: { ...DEFAULT_PLAN_LIMITS, familyDependencies: 0 } }))).toBe("PLAN_LIMIT");
+  });
+
+  it("summarizes the fan-out of a producer with a million tiles", () => {
+    // One Y task reads every Q tile through the untiled S it computes.
+    const { resolved } = compileDSL(
+      "A = Tensor(4)\nB = Tensor(1000000)\nP = relu(A)\nQ = relu(B)\nS = sum(Q, axis=0)\nY = add(P, S)\n");
+    const report = interfaceOf(tilePlan(resolved, { P: [4], Q: [1], Y: [4] }), "Y");
+    if (report.status !== "evaluated") throw new Error(report.status);
+    expect(report.boundary.find((b) => b.tensorId === "Q")!.fanOut)
+      .toEqual({ status: "measured", tilesRead: 1000000, min: 1, max: 1 });
+    expect(report.work.dependencies).toMatchObject({ value: 1000001, status: "exact" });
+  });
+
+  it("counts possible dependencies as the full join does", () => {
+    // Unknown indices: each Y task may read any row of P, so every dependency
+    // is possible and the count is an upper bound.
+    const { resolved } = compileDSL(
+      "X = Tensor(64, 8)\nP = relu(X)\nI = Tensor(16, dtype=int32)\nY = take(P, I, axis=0)\n");
+    const plan = tilePlan(resolved, { P: [8, 8], Y: [4, 8] });
+    const report = interfaceOf(plan, "Y");
+    if (report.status !== "evaluated") throw new Error(report.status);
+    expect(checkAgainstJoin(plan, "Y", report)).toBe("upper");
   });
 
   /* The same corpus with demand computed under lowered fallback thresholds,
@@ -678,7 +753,7 @@ describe("plans against a task oracle", () => {
       for (const t of Object.values(g.tensors))
         if (t.producer && r() < 0.5) tiling[t.id] = t.resolved!.map((e) => randInt(r, 1, e + 2));
       if (!Object.keys(tiling).length) continue;
-      const report = planReport(tilePlan(g, tiling), { budget: 48 });
+      const report = planReport(tilePlan(g, tiling), { limits: { ...DEFAULT_PLAN_LIMITS, familyTasks: 48 } });
       if (!report.total) continue;
       const works = report.families.map((f) => (f.status === "evaluated" ? f.work : null)!);
       const sum = (pick: (w: Work) => number | null) => works.reduce((n, w) => n + pick(w)!, 0);

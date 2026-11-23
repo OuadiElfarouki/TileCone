@@ -5,6 +5,7 @@ import { Inspector } from "../../../src/components/inspector/Inspector";
 import { replayExplanation } from "../../../src/components/inspector/PlanReplay";
 import { useStore } from "../../../src/state/store";
 import { familyReplay } from "../../../src/core/plan/replay";
+import { DEFAULT_PLAN_LIMITS } from "../../../src/core/plan/limits";
 import { EXAMPLES } from "../../../src/examples/index";
 
 // Static-render tests read the live test store rather than Zustand's initial
@@ -90,7 +91,7 @@ describe("family replay in the Plan view", () => {
   });
 
   it("says how many tasks a run holds when the family is cut into runs", () => {
-    const replay = familyReplay(S().plan!, S().planTask!, { sampleCap: 5 });
+    const replay = familyReplay(S().plan!, S().planTask!, { limits: { ...DEFAULT_PLAN_LIMITS, replayFrames: 5 } });
     S().setReplayPlayback({ replay, plan: S().plan!, visited: 2, paused: true, exiting: false, opacity: 1 });
     const html = render();
     expect(html).toContain("Tasks Y (0, 3) to Y (1, 1) · 2 of 5 · 3–4 tasks per run · listing order");

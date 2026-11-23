@@ -26,6 +26,7 @@ import { planReport, taskSupplyOf, type Work } from "../../../src/core/plan/inte
 import { tilePlan, type StepSpec } from "../../../src/core/plan/plan";
 import { tiles as tilesOf, PlanError } from "../../../src/core/plan/tile-family";
 import { payloadOf, stagingOf, stepPayload, stepsOf, taskSteps } from "../../../src/core/plan/steps";
+import { DEFAULT_PLAN_LIMITS, type PlanLimits } from "../../../src/core/plan/limits";
 import { extentOptions, sweepPlans, type Budget } from "../../../src/core/plan/sweep";
 import { planTimeBound } from "../../../src/core/plan/time-bound";
 
@@ -188,7 +189,7 @@ describe("the sweep lists what brute force lists", () => {
     it(name, () => {
       const graph = graphOf(src);
       const brute = bruteForce(graph, budget);
-      const sweep = sweepPlans(graph, { budget, maxRows: 10_000, maxPlans: 1_000_000 });
+      const sweep = sweepPlans(graph, { budget, limits: { ...DEFAULT_PLAN_LIMITS, sweepRows: 10_000, sweepPlans: 1_000_000 } });
       expect(sweep.counts.combinationsDropped).toBe(0);
       expect(sweep.counts.setsSkipped + sweep.counts.setsInexact + sweep.counts.overSteps).toBe(0);
       expect(sweep.counts.fusionSets).toBe(sweep.counts.fusionSetsTotal);
@@ -232,7 +233,7 @@ describe("the plan with the smallest time bound", () => {
     it(`is a row under any rates: ${name}`, () => {
       const graph = graphOf(src);
       const all = withinBudget(graph, budget);
-      const sweep = sweepPlans(graph, { budget, maxRows: 10_000, maxPlans: 1_000_000 });
+      const sweep = sweepPlans(graph, { budget, limits: { ...DEFAULT_PLAN_LIMITS, sweepRows: 10_000, sweepPlans: 1_000_000 } });
       const seconds = (total: Work, rates: (typeof RATES)[number]) => planTimeBound(total, rates)!.seconds.value!;
       for (const rates of RATES) {
         const best = Math.min(...all.map((plan) => seconds(plan.total, rates)));
@@ -251,12 +252,12 @@ C = matmul(A, B)
 `);
   // A 16 x 16 float32 accumulator: the tile these tests measure chunks on.
   const bounds = { accumulatorBytes: 1024 };
-  // The task budget only bounds the work here: a 16 x 16 tiling is 16 tasks.
-  const limits = { maxRows: 10_000, taskBudget: 32 };
+  // The task limit only bounds the work here: a 16 x 16 tiling is 16 tasks.
+  const wide = { limits: { ...DEFAULT_PLAN_LIMITS, sweepRows: 10_000, sweepFamilyTasks: 32 } };
   const square = (r: { tiles: Record<string, number[]> }) => r.tiles.C[0] === 16 && r.tiles.C[1] === 16;
   // A 16 x 16 tile reads 16 x BK of A and BK x 16 of B per step: 64 * BK bytes.
   const chunkAt = (stepBytes: number) =>
-    sweepPlans(graph, { budget: { stepBytes, ...bounds }, ...limits }).rows.find(square)?.steps.C?.chunk?.k;
+    sweepPlans(graph, { budget: { stepBytes, ...bounds }, ...wide }).rows.find(square)?.steps.C?.chunk?.k;
 
   it("takes the largest chunk within it, and changes at the exact byte", () => {
     expect(chunkAt(2048)).toBe(32);
@@ -267,20 +268,20 @@ C = matmul(A, B)
 
   it("leaves out a tile extent no chunk brings within it", () => {
     // One element of K under a 16 x 16 tile is still 64 bytes.
-    const sweep = sweepPlans(graph, { budget: { stepBytes: 63, ...bounds }, ...limits });
+    const sweep = sweepPlans(graph, { budget: { stepBytes: 63, ...bounds }, ...wide });
     expect(sweep.rows.some(square)).toBe(false);
     expect(sweep.counts.overBudget).toBeGreaterThan(0);
     for (const row of sweep.rows) expect(row.stepBytes).toBeLessThanOrEqual(63);
   });
 
   it("reports the row's steps and accumulator", () => {
-    const row = sweepPlans(graph, { budget: { stepBytes: 2048, ...bounds }, ...limits }).rows.find(square)!;
+    const row = sweepPlans(graph, { budget: { stepBytes: 2048, ...bounds }, ...wide }).rows.find(square)!;
     expect(row.perTensor.C).toEqual({ stepsPerTask: 4, stepBytes: 2048, accumulatorBytes: 1024, chunkingCapped: false });
     expect(row.accumulatorBytes).toBe(1024);
   });
 
   it("keeps a declared accumulator dtype, measures with it, and drops a declaration that does not fit", () => {
-    const options = { budget: { stepBytes: 2048, ...bounds }, ...limits };
+    const options = { budget: { stepBytes: 2048, ...bounds }, ...wide };
     const largestTile = (rows: readonly { tiles: Record<string, number[]> }[]) =>
       Math.max(...rows.map((r) => r.tiles.C[0] * r.tiles.C[1]));
     const plain = sweepPlans(graph, options);
@@ -298,10 +299,10 @@ C = matmul(A, B)
   });
 
   it("counts what it did not measure and did not form", () => {
-    const sweep = sweepPlans(graph, { budget: { stepBytes: 99 * 1024, ...bounds }, taskBudget: 64 });
+    const sweep = sweepPlans(graph, { budget: { stepBytes: 99 * 1024, ...bounds }, limits: { ...DEFAULT_PLAN_LIMITS, sweepFamilyTasks: 64 } });
     expect(sweep.counts.overTasks).toBeGreaterThan(0);
     // H and Y each keep several options, and one combination is all that is allowed.
-    const capped = sweepPlans(graphOf(MLP), { budget: { stepBytes: 40 }, maxPlans: 1 });
+    const capped = sweepPlans(graphOf(MLP), { budget: { stepBytes: 40 }, limits: { ...DEFAULT_PLAN_LIMITS, sweepPlans: 1 } });
     expect(capped.counts.combinationsDropped).toBeGreaterThan(0);
     expect(capped.rows.length).toBeLessThanOrEqual(2); // one kept per set
   });
@@ -310,7 +311,7 @@ C = matmul(A, B)
     // 5^12 choices would allocate hundreds of millions of arrays eagerly.
     // The first choice exceeds the task budget, and must still spend its visit.
     const highRank = graphOf(`X = Tensor(${Array(12).fill(16).join(", ")})\nY = relu(X)\n`);
-    const sweep = sweepPlans(highRank, { budget: { stepBytes: 1e15 }, maxWork: 1, taskBudget: 1 });
+    const sweep = sweepPlans(highRank, { budget: { stepBytes: 1e15 }, limits: { ...DEFAULT_PLAN_LIMITS, sweepWork: 1, sweepFamilyTasks: 1 } });
     expect(sweep.rows).toEqual([]);
     expect(sweep.counts.setsSkipped).toBe(1);
     expect(sweep.counts.fusionSets).toBe(0);
@@ -325,7 +326,7 @@ C = matmul(A, B)
   it("without an accumulator bound, lists the one task that computes everything first, and many-task plans beside it", () => {
     // One task moves the fewest bytes, so it leads the key order; it is not the
     // only row, because every smaller tile has a smaller largest task.
-    const sweep = sweepPlans(graph, { budget: { stepBytes: 99 * 1024 }, ...limits });
+    const sweep = sweepPlans(graph, { budget: { stepBytes: 99 * 1024 }, ...wide });
     expect(sweep.rows[0].tiles).toEqual({ C: [64, 64] });
     expect(sweep.rows[0].total.tasks).toBe(1);
     expect(sweep.rows[0].accumulatorBytes).toBe(64 * 64 * 4);
@@ -336,7 +337,7 @@ C = matmul(A, B)
     expect(spread.total.largestTask.value).toBe(spread.total.flops.value! / most);
   });
 
-  it("refuses a budget that is not a positive number", () => {
+  it("refuses a budget or a limit that is not a positive number", () => {
     const codeOf = (options: Parameters<typeof sweepPlans>[1]) => {
       try {
         sweepPlans(graph, options);
@@ -348,17 +349,16 @@ C = matmul(A, B)
     for (const n of [0, -1, NaN, Infinity]) {
       expect(codeOf({ budget: { stepBytes: n } })).toBe("PLAN_BUDGET");
       expect(codeOf({ budget: { stepBytes: 64, accumulatorBytes: n } })).toBe("PLAN_BUDGET");
-      expect(codeOf({ budget: { stepBytes: 64 }, taskBudget: n })).toBe("PLAN_BUDGET");
     }
-    for (const n of [1.5, 0])
-      for (const limit of ["maxPlans", "maxRows", "taskBudget", "stepWork", "maxWork"] as const)
-        expect(codeOf({ budget: { stepBytes: 64 }, [limit]: n })).toBe("PLAN_BUDGET");
+    for (const n of [0, -1, 1.5, NaN, Infinity])
+      for (const field of Object.keys(DEFAULT_PLAN_LIMITS) as (keyof PlanLimits)[])
+        expect(codeOf({ budget: { stepBytes: 64 }, limits: { ...DEFAULT_PLAN_LIMITS, [field]: n } })).toBe("PLAN_LIMIT");
   });
 });
 
 describe("what is measured", () => {
   it("is every task: a row over the budget on an unprobed task is not listed", () => {
-    const sweep = sweepPlans(graphOf(CONCAT_TASK), { budget: { stepBytes: 20 }, tiled: [["Y"]], maxRows: 10_000 });
+    const sweep = sweepPlans(graphOf(CONCAT_TASK), { budget: { stepBytes: 20 }, tiled: [["Y"]], limits: { ...DEFAULT_PLAN_LIMITS, sweepRows: 10_000 } });
     // Tiles two rows tall read 16 bytes of A and 32 of B1 and B2 together.
     expect(sweep.rows.some((r) => r.tiles.Y[0] === 2 && r.tiles.Y[1] === 4)).toBe(false);
     for (const row of sweep.rows) expect(row.stepBytes).toBeLessThanOrEqual(20);
@@ -367,12 +367,12 @@ describe("what is measured", () => {
   it("is every step: the payload is the largest step's", () => {
     // One task over all of C, k in two halves: the first half reads A1 and four
     // rows of B, 32 bytes; the second reads P and Q and four rows of B, 48.
-    const sweep = sweepPlans(graphOf(CONCAT_STEP), { budget: { stepBytes: 48 }, tiled: [["C"]], maxRows: 10_000 });
+    const sweep = sweepPlans(graphOf(CONCAT_STEP), { budget: { stepBytes: 48 }, tiled: [["C"]], limits: { ...DEFAULT_PLAN_LIMITS, sweepRows: 10_000 } });
     const row = sweep.rows.find((r) => r.tiles.C[0] === 2 && r.tiles.C[1] === 2)!;
     expect(row.steps.C).toEqual({ chunk: { k: 4 } });
     expect(row.stepBytes).toBe(48);
     // One byte less and the halves no longer fit.
-    const tighter = sweepPlans(graphOf(CONCAT_STEP), { budget: { stepBytes: 47 }, tiled: [["C"]], maxRows: 10_000 });
+    const tighter = sweepPlans(graphOf(CONCAT_STEP), { budget: { stepBytes: 47 }, tiled: [["C"]], limits: { ...DEFAULT_PLAN_LIMITS, sweepRows: 10_000 } });
     expect(tighter.rows.find((r) => r.tiles.C[0] === 2 && r.tiles.C[1] === 2)!.steps.C).toEqual({ chunk: { k: 2 } });
   });
 
@@ -384,7 +384,7 @@ B = Tensor(4, 4, dtype=float16)
 C = Tensor(4, 1, dtype=float16)
 Y = einsum("ik,kl,lj->ij", A, B, C)
 `);
-    const sweep = sweepPlans(graph, { budget: { stepBytes: 84 }, tiled: [["Y"]], maxRows: 10_000 });
+    const sweep = sweepPlans(graph, { budget: { stepBytes: 84 }, tiled: [["Y"]], limits: { ...DEFAULT_PLAN_LIMITS, sweepRows: 10_000 } });
     const row = sweep.rows.find((r) => r.tiles.Y[0] === 8 && r.tiles.Y[1] === 1)!;
     expect(row.steps.Y).toEqual({ chunk: { k: 2 } });
     expect(row.perTensor.Y).toMatchObject({ stepsPerTask: 2, stepBytes: 56, chunkingCapped: false });
@@ -409,7 +409,7 @@ Y = einsum("abc,bcd,de->ae", A, B, C)
 
   it("counts an extent whose steps are too many to measure, apart from over the budget", () => {
     // S is fused, so position matters and every step of every task is measured.
-    const sweep = sweepPlans(graphOf(CONCAT_STEP), { budget: { stepBytes: 24 }, tiled: [["C"]], stepWork: 2 });
+    const sweep = sweepPlans(graphOf(CONCAT_STEP), { budget: { stepBytes: 24 }, tiled: [["C"]], limits: { ...DEFAULT_PLAN_LIMITS, sweepStepEvaluations: 2 } });
     expect(sweep.counts.overSteps).toBeGreaterThan(0);
     const free = sweepPlans(graphOf(CONCAT_STEP), { budget: { stepBytes: 24 }, tiled: [["C"]] });
     expect(free.counts.overSteps).toBe(0);
@@ -464,23 +464,39 @@ describe("the sets of tiled tensors", () => {
     };
     expect(codeOf([["Nope"]])).toBe("PLAN_UNKNOWN_TENSOR");
     expect(codeOf([["X"]])).toBe("PLAN_GRAPH_INPUT");
-    const once = sweepPlans(graph, { budget: { stepBytes: 1e9 }, tiled: [["Y"]], maxRows: 10_000 });
-    const twice = sweepPlans(graph, { budget: { stepBytes: 1e9 }, tiled: [["Y", "Y"], ["Y"]], maxRows: 10_000 });
+    const once = sweepPlans(graph, { budget: { stepBytes: 1e9 }, tiled: [["Y"]], limits: { ...DEFAULT_PLAN_LIMITS, sweepRows: 10_000 } });
+    const twice = sweepPlans(graph, { budget: { stepBytes: 1e9 }, tiled: [["Y", "Y"], ["Y"]], limits: { ...DEFAULT_PLAN_LIMITS, sweepRows: 10_000 } });
     expect(twice.rows).toEqual(once.rows);
     expect(twice.counts).toEqual(once.counts);
   });
 
   it("not reached within the work limit are counted as not searched", () => {
-    const none = sweepPlans(graphOf(MLP), { budget: { stepBytes: 40 }, maxWork: 1 });
+    const none = sweepPlans(graphOf(MLP), { budget: { stepBytes: 40 }, limits: { ...DEFAULT_PLAN_LIMITS, sweepWork: 1 } });
     expect(none.counts).toMatchObject({ fusionSets: 0, setsSkipped: 2, measured: 0 });
     expect(none.rows).toEqual([]);
     // Enough for the first set and not the second: only the first is counted.
     const all = sweepPlans(graphOf(MLP), { budget: { stepBytes: 40 } });
     let some = none;
-    for (let maxWork = 2; some.counts.fusionSets === 0; maxWork *= 2)
-      some = sweepPlans(graphOf(MLP), { budget: { stepBytes: 40 }, maxWork });
+    for (let sweepWork = 2; some.counts.fusionSets === 0; sweepWork *= 2)
+      some = sweepPlans(graphOf(MLP), { budget: { stepBytes: 40 }, limits: { ...DEFAULT_PLAN_LIMITS, sweepWork } });
     if (some.counts.setsSkipped === 1) expect(some.counts.measured).toBeLessThan(all.counts.measured);
     expect(some.counts.fusionSets + some.counts.setsSkipped).toBe(2);
+  });
+
+  it("given as one set take the one-set work limit, which a default search does not", () => {
+    const graph = graphOf(MLP);
+    const budget = { stepBytes: 40 };
+    const tight = { ...DEFAULT_PLAN_LIMITS, sweepWork: 1 };
+    const one = sweepPlans(graph, { budget, tiled: [["Y"]], limits: tight });
+    expect(one.counts).toMatchObject({ fusionSets: 1, setsSkipped: 0 });
+    expect(one.rows.length).toBeGreaterThan(0);
+    expect(sweepPlans(graph, { budget, tiled: [["Y"], ["H", "Y"]], limits: tight }).counts)
+      .toMatchObject({ fusionSets: 0, setsSkipped: 2 });
+    expect(sweepPlans(graph, { budget, tiled: [["Y"]], limits: { ...tight, sweepWorkOneSet: 1 } }).counts)
+      .toMatchObject({ fusionSets: 0, setsSkipped: 1 });
+    // GEMM has no intermediate, so its default search is one set; it keeps sweepWork.
+    expect(sweepPlans(graphOf(GEMM), { budget, limits: tight }).counts)
+      .toMatchObject({ fusionSetsTotal: 1, fusionSets: 0, setsSkipped: 1 });
   });
 
   it("can be given, and are otherwise every fusion of a few intermediates", () => {

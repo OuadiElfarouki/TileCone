@@ -5,7 +5,7 @@
  *
  * The family is walked in listing order - row-major over its grid, which is a
  * listing and not an execution order - one task per frame. A family longer
- * than `REPLAY_FRAMES` is cut into that many contiguous runs, so no task is
+ * than `limits.replayFrames` is cut into that many contiguous runs, so no task is
  * skipped; a run paints the union of its tasks, which is not a task's shape,
  * and the transport says how many tasks each run holds.
  *
@@ -31,6 +31,7 @@ import type { BoundedCone } from "../propagate";
 import { getOp } from "../ops/index";
 import { canonicalize, count, fromBox, intersect, isEmpty, markInexact, Region } from "../region";
 import { readOrder } from "./interfaces";
+import { planLimitsOf, type PlanLimits } from "./limits";
 import { familyOf, regionDemand, TaskRef, TilePlan } from "./plan";
 import { coordinatePage, PlanError, tileBox, tileCoord, tileRange, tilesBox, type TileFamily } from "./tile-family";
 
@@ -86,31 +87,6 @@ export type FamilyReplay = {
   /** The tensors whose tasks are the step at the deepest level reached. */
   stepTensors: string[];
 };
-
-/** Bounded queries a stepped replay may run before declining the depth. */
-export const STEP_QUERY_BUDGET = 4096;
-/** Independent limits: shared task queries do not bound paths through a DAG. */
-export const STEP_PATH_BUDGET = 16_384;
-export const STEP_WORK_BUDGET = 65_536;
-
-/**
- * Frames a depth-1 replay shows one task each before it cuts tasks into runs.
- * A task is the granularity a replay exists to show: a run paints the union of
- * several tasks, a strip several tiles long, and its demand bands are that
- * many times wider than one task's. Every frame's reach is computed up front
- * and copied out of the Worker, so the cap bounds that work: 512 frames of an
- * attention layer at S = 1024 take about 100 ms and 2 MB, where 2048 took
- * about 370 ms and 8 MB.
- */
-export const REPLAY_FRAMES = 512;
-
-/**
- * Frames a stepped replay shows one step each before it cuts steps into runs.
- * A step deeper than 1 is one producer tile and the block it meets, smaller
- * than a family task, and runs of steps paint a whole row of producer tiles -
- * the picture depth 1 already gives - so steps are kept single for longer.
- */
-export const STEP_FRAMES = 2048;
 
 /**
  * Listing positions cut into at most `cap` contiguous runs of near-equal
@@ -252,15 +228,14 @@ function reachOf(plan: TilePlan, tensorId: string, region: Region, depth: number
 export function familyReplay(
   plan: TilePlan,
   task: TaskRef,
-  { sampleCap = REPLAY_FRAMES, stepCap = STEP_FRAMES, depth = 1, budget = STEP_QUERY_BUDGET,
-    pathBudget = STEP_PATH_BUDGET, workBudget = STEP_WORK_BUDGET }:
-    { sampleCap?: number; stepCap?: number; depth?: number; budget?: number; pathBudget?: number; workBudget?: number } = {}
+  { depth = 1, limits }: { depth?: number; limits?: PlanLimits } = {}
 ): FamilyReplay {
+  const checked = planLimitsOf({ limits });
   const family = familyOf(plan, task);
   const levels = Math.max(1, Math.min(Math.floor(depth), replayDepthLimit(plan, task.tensorId)));
-  if (levels > 1) return steppedReplay(plan, task, family, levels, stepCap, budget, pathBudget, workBudget);
+  if (levels > 1) return steppedReplay(plan, task, family, levels, checked);
   const inspected = reachOf(plan, task.tensorId, fromBox(tileBox(family, task.coord)), levels);
-  const frames = replayRuns(family.count, sampleCap).map(([first, end]): ReplayFrame => {
+  const frames = replayRuns(family.count, checked.replayFrames).map(([first, end]): ReplayFrame => {
     const region: Region = {
       boxes: linearRangeToBoxes(first, end, [...family.grid]).map((coords) => tilesBox(family, coords)),
       exact: true,
@@ -310,19 +285,13 @@ function steppedReplay(
   task: TaskRef,
   family: TileFamily,
   levels: number,
-  stepCap: number,
-  budget: number,
-  pathBudget: number,
-  workBudget: number
+  limits: PlanLimits
 ): FamilyReplay {
   const graph = plan.graph;
-  for (const limit of [budget, pathBudget, workBudget])
-    if (!Number.isSafeInteger(limit) || limit < 1)
-      throw new PlanError("PLAN_BUDGET", "replay budgets must be positive safe integers");
   let work = 0;
   const spend = () => {
-    if (++work > workBudget)
-      throw new PlanError("PLAN_BUDGET", `stepping ${graph.tensors[task.tensorId].name} exceeds ${workBudget} traversal work steps; choose a smaller depth`);
+    if (++work > limits.stepTraversals)
+      throw new PlanError("PLAN_LIMIT", `stepping ${graph.tensors[task.tensorId].name} exceeds ${limits.stepTraversals} traversal steps; choose a smaller depth`);
   };
   const cones = new Map<string, BoundedCone>();
   const tileOf = (t: TaskRef): Region => fromBox(tileBox(plan.families.get(t.tensorId)!, t.coord));
@@ -330,10 +299,10 @@ function steppedReplay(
     const key = `${t.tensorId}|${t.coord.join(",")}`;
     let cone = cones.get(key);
     if (!cone) {
-      if (cones.size >= budget)
+      if (cones.size >= limits.stepQueries)
         throw new PlanError(
-          "PLAN_BUDGET",
-          `stepping ${graph.tensors[task.tensorId].name} at depth ${levels} needs more than ${budget} task queries; choose a smaller depth`
+          "PLAN_LIMIT",
+          `stepping ${graph.tensors[task.tensorId].name} at depth ${levels} needs more than ${limits.stepQueries} task queries; choose a smaller depth`
         );
       cone = regionDemand(plan, t.tensorId, tileOf(t));
       cones.set(key, cone);
@@ -380,8 +349,8 @@ function steppedReplay(
     const producers = path.length < levels ? producersOf(next.value) : [][Symbol.iterator]();
     const first = producers.next();
     if (first.done) {
-      if (paths.length >= pathBudget)
-        throw new PlanError("PLAN_BUDGET", `stepping ${graph.tensors[task.tensorId].name} exceeds ${pathBudget} task paths; choose a smaller depth`);
+      if (paths.length >= limits.stepPaths)
+        throw new PlanError("PLAN_LIMIT", `stepping ${graph.tensors[task.tensorId].name} exceeds ${limits.stepPaths} task paths; choose a smaller depth`);
       // Count the references retained as well as the nodes visited.
       for (let i = 0; i < path.length; i++) spend();
       paths.push(path.slice());
@@ -518,7 +487,7 @@ function steppedReplay(
   };
 
   const inspected = reachOf(plan, task.tensorId, tileOf(task), levels);
-  const frames = replayRuns(paths.length, stepCap).map(([first, end]): ReplayFrame => {
+  const frames = replayRuns(paths.length, limits.stepFrames).map(([first, end]): ReplayFrame => {
     const run = paths.slice(first, end);
     const merges = new Map<string, StepReach>();
     for (const path of run)

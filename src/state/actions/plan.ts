@@ -20,7 +20,6 @@ import {
 import { revealHidden } from "../selection-edit";
 import { GetState, SetState, State } from "../types";
 import { isBudget, sameBudget } from "../../core/plan/presets";
-import { DEFAULT_MAX_WORK } from "../../core/plan/sweep";
 import { planReport } from "../../core/plan/interfaces";
 import { familyReplay, type FamilyReplay } from "../../core/plan/replay";
 import { sweepArtifact } from "../../worker/analysis-jobs";
@@ -273,14 +272,13 @@ export const planActions = (set: SetState, get: GetState): Pick<
       )
     );
     const tiled = Object.keys(planTiles).sort();
-    // One set of tiled tensors is the whole search for the current scope: if
-    // the work limit ends it, nothing is listed. It gets five times the default,
-    // which the default would have spread over several sets.
+    // The current scope searches one set of tiled tensors; core gives a
+    // one-set sweep its larger work bound.
     const current = scope === "current" && tiled.length > 0;
     const options = {
       budget: planBudget,
       ...(Object.keys(declared).length ? { declared } : {}),
-      ...(current ? { tiled: [tiled], maxWork: 5 * DEFAULT_MAX_WORK } : {}),
+      ...(current ? { tiled: [tiled] } : {}),
     };
     const epoch = ++sweepEpoch;
     set({ sweep: { status: "running", scope } });

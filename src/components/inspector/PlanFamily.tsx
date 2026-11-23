@@ -88,7 +88,7 @@ function DependencyMatrix({
   );
 }
 
-function BoundaryRow({
+export function BoundaryRow({
   row,
   plan,
   tasks,
@@ -99,8 +99,8 @@ function BoundaryRow({
 }): React.ReactElement {
   const tensor = plan.graph.tensors[row.tensorId];
   const family = plan.families.get(row.tensorId);
-  const fan = row.fanOut ? [...row.fanOut.values()] : [];
-  const unread = family && row.fanOut ? family.count - row.fanOut.size : 0;
+  const fan = row.fanOut;
+  const unread = family && fan?.status === "measured" ? family.count - fan.tilesRead : 0;
   return (
     <li>
       <code>{tensor.name}</code>
@@ -110,12 +110,23 @@ function BoundaryRow({
       {!row.exact && (
         <span className="badge approx" title={row.reasons.join("; ")}>≈</span>
       )}
-      {fan.length > 0 && (
+      {fan?.status === "measured" && fan.tilesRead > 0 && (row.exact ? (
         <span className="plan-fan muted">
-          each tile read by {Math.min(...fan) === Math.max(...fan) ? fan[0] : `${Math.min(...fan)}–${Math.max(...fan)}`}{" "}
-          task{Math.max(...fan) === 1 ? "" : "s"}
+          each tile read by {fan.min === fan.max ? fan.min : `${fan.min}–${fan.max}`}{" "}
+          task{fan.max === 1 ? "" : "s"}
           {unread > 0 && `, ${unread} by none`}
         </span>
+      ) : (
+        // Possible reads are counted: a tile's count and the tiles read are
+        // upper bounds, so only the largest count and the unread tiles bound
+        // the truth, from above and from below.
+        <span className="plan-fan muted" title="Counts include tiles a task may read but is not known to.">
+          each tile read by at most {fan.max} task{fan.max === 1 ? "" : "s"}
+          {unread > 0 && `, at least ${unread} by none`}
+        </span>
+      ))}
+      {fan?.status === "unmeasured" && (
+        <span className="plan-fan muted" title={fan.reason}>tasks per tile not counted</span>
       )}
     </li>
   );

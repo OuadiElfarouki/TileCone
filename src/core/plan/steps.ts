@@ -48,6 +48,7 @@ import { limitsOf } from "../ops/limits";
 import type { OpCtx, OpSpec } from "../ops/types";
 import type { BoundedCone, Crossing } from "../propagate";
 import { type Box, canonicalize, count, isEmpty, iv, type Region, sameBox, sortRegion, unionOf } from "../region";
+import { planLimitsOf, type PlanLimits } from "./limits";
 import { familyOf, type StepSpec, type TaskRef, taskDemand, type TilePlan } from "./plan";
 import { PlanError, tileBox, tiles as tilesOf } from "./tile-family";
 
@@ -451,9 +452,6 @@ export type FamilyPayload =
   | Readonly<{ status: "measured"; staged: boolean; stepsPerTask: number; stepBytes: Figure; accumulatorBytes: Figure | null }>
   | Readonly<{ status: "unmeasured"; staged: boolean; stepsPerTask: number; reason: string }>;
 
-/** Task and step evaluations `familyPayload` spends before declining. */
-export const FAMILY_PAYLOAD_WORK = 512;
-
 const largest = (figures: readonly Figure[]): Figure => {
   if (figures.some((f) => f.value === null)) return figure(0, "unknown", figures.flatMap((f) => f.reasons));
   const value = Math.max(0, ...figures.map((f) => f.value!));
@@ -464,12 +462,13 @@ const largest = (figures: readonly Figure[]): Figure => {
 };
 
 /**
- * Measure a family's largest step over every task and step, within `work`
- * evaluations. Where position cannot matter (`stepsPositionFree`) one step is
- * measured; otherwise every one is, and a family needing more than `work` is
- * declined with the count, never sampled.
+ * Measure a family's largest step over every task and step, within
+ * `limits.payloadEvaluations` evaluations. Where position cannot matter
+ * (`stepsPositionFree`) one step is measured; otherwise every one is, and a
+ * family needing more is declined with the count, never sampled.
  */
-export function familyPayload(plan: TilePlan, tensorId: string, work = FAMILY_PAYLOAD_WORK): FamilyPayload {
+export function familyPayload(plan: TilePlan, tensorId: string, options: { limits?: PlanLimits } = {}): FamilyPayload {
+  const work = planLimitsOf(options).payloadEvaluations;
   const { staging } = internalOf(plan, tensorId);
   const family = plan.families.get(tensorId)!; // internalOf checks that the tensor is planned.
   if (family.count === 0) {

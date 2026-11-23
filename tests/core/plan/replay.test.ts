@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { taskDemand, tilePlan } from "../../../src/core/plan/plan";
-import { familyReplay, REPLAY_FRAMES, replayDepthLimit, replayRuns, taskLineage } from "../../../src/core/plan/replay";
+import { DEFAULT_PLAN_LIMITS } from "../../../src/core/plan/limits";
+import { familyReplay, replayDepthLimit, replayRuns, taskLineage } from "../../../src/core/plan/replay";
 import { tileBox, tileCoord } from "../../../src/core/plan/tile-family";
 import { box, count, fromBox, intersect, unionOf } from "../../../src/core/region";
 import { compileDSL } from "../../../src/parse/compiler";
@@ -55,8 +56,8 @@ describe("a family replay", () => {
     const fine = tilePlan(resolved, { C: [8, 8] });
     const replay = familyReplay(fine, { tensorId: "C", coord: [0, 0] });
     expect(replay.tasks).toBe(1024);
-    expect(replay.frames).toHaveLength(REPLAY_FRAMES);
-    expect(replay.frames.every((frame) => frame.tasks === 1024 / REPLAY_FRAMES)).toBe(true);
+    expect(replay.frames).toHaveLength(DEFAULT_PLAN_LIMITS.replayFrames);
+    expect(replay.frames.every((frame) => frame.tasks === 1024 / DEFAULT_PLAN_LIMITS.replayFrames)).toBe(true);
   });
 
   /* A family longer than the cap is cut into contiguous runs rather than
@@ -64,7 +65,7 @@ describe("a family replay", () => {
   describe("over a family longer than the frame cap", () => {
     const fine = tilePlan(resolved, { C: [8, 8] });
     const family = fine.families.get("C")!;
-    const long = familyReplay(fine, { tensorId: "C", coord: [0, 0] }, { sampleCap: 48 });
+    const long = familyReplay(fine, { tensorId: "C", coord: [0, 0] }, { limits: { ...DEFAULT_PLAN_LIMITS, replayFrames: 48 } });
 
     it("covers every task exactly once, in contiguous runs", () => {
       expect(long.tasks).toBe(1024);
@@ -219,7 +220,7 @@ describe("replaying through the plan's own producers", () => {
   });
 
   it("declines a depth whose steps need more queries than the budget", () => {
-    expect(() => familyReplay(plan, { tensorId: "Y", coord: [1, 0] }, { depth: 2, budget: 10 }))
+    expect(() => familyReplay(plan, { tensorId: "Y", coord: [1, 0] }, { depth: 2, limits: { ...DEFAULT_PLAN_LIMITS, stepQueries: 10 } }))
       .toThrow(/more than 10 task queries; choose a smaller depth/);
   });
 
@@ -232,10 +233,12 @@ describe("replaying through the plan's own producers", () => {
     }
     const plan = tilePlan(compileDSL(source).resolved, tiles);
     const task = { tensorId: "T4", coord: [0, 0] };
-    const options = { depth: 5, stepCap: 1, budget: 45 };
-    expect(() => familyReplay(plan, task, { ...options, pathBudget: 100 })).toThrow(/100 task paths/);
-    expect(() => familyReplay(plan, task, { ...options, workBudget: 100 })).toThrow(/100 traversal work steps/);
-    const replay = familyReplay(plan, task, { ...options, pathBudget: 729 });
+    const base = { ...DEFAULT_PLAN_LIMITS, stepFrames: 1, stepQueries: 45 };
+    expect(() => familyReplay(plan, task, { depth: 5, limits: { ...base, stepPaths: 100 } })).toThrow(/100 task paths/);
+    expect(() => familyReplay(plan, task, { depth: 5, limits: { ...base, stepPaths: 100 } }))
+      .toThrow(expect.objectContaining({ code: "PLAN_LIMIT" }));
+    expect(() => familyReplay(plan, task, { depth: 5, limits: { ...base, stepTraversals: 100 } })).toThrow(/100 traversal steps/);
+    const replay = familyReplay(plan, task, { depth: 5, limits: { ...base, stepPaths: 729 } });
     expect(replay.steps).toBe(729);
     expect(replay.frames).toHaveLength(1);
   });
@@ -243,7 +246,7 @@ describe("replaying through the plan's own producers", () => {
   it("can decline a huge producer frontier without enumerating all its coordinates", () => {
     const graph = compileDSL("X = Tensor(1, 1000000)\nF = relu(X)\nA = Tensor(1000000, 1)\nZ = matmul(F, A)\n").resolved;
     const plan = tilePlan(graph, { F: [1, 1], Z: [1, 1] });
-    expect(() => familyReplay(plan, { tensorId: "Z", coord: [0, 0] }, { depth: 2, pathBudget: 3 }))
+    expect(() => familyReplay(plan, { tensorId: "Z", coord: [0, 0] }, { depth: 2, limits: { ...DEFAULT_PLAN_LIMITS, stepPaths: 3 } }))
       .toThrow(/3 task paths/);
   });
 
@@ -341,8 +344,8 @@ describe("the cost of a deeper step", () => {
       : "";
     const source = `A = Tensor(128, 128)\nB = Tensor(128, 128)\nP = relu(A)\nQ = relu(B)\nZ = matmul(P, Q)\n${chain}\n`;
     const plan = tilePlan(compileDSL(source).resolved, { Z: [16, 16], P: [16, 16], Q: [16, 16] });
-    return (workBudget?: number) =>
-      familyReplay(plan, { tensorId: "Z", coord: [0, 0] }, { depth: 2, ...(workBudget ? { workBudget } : {}) });
+    return (stepTraversals?: number) =>
+      familyReplay(plan, { tensorId: "Z", coord: [0, 0] }, { depth: 2, ...(stepTraversals ? { limits: { ...DEFAULT_PLAN_LIMITS, stepTraversals } } : {}) });
   };
 
   it("does not grow with parts of the graph a step never passes through", () => {
