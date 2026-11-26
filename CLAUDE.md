@@ -2,8 +2,8 @@
 
 A tensor tile dependency explorer: pick a tile of a tensor in a small graph (one layer at
 most) and see what it needs, what it feeds, and what a tiling plan costs. React + Zustand +
-Vite, TypeScript throughout. `SYSTEM.md` is the canonical architecture; `README.md` is the
-user-facing account; `docs/README.md` says which other documents are current.
+Vite, TypeScript throughout. `SYSTEM.md` is the canonical architecture; `README.md` is a short
+introduction for first readers; `docs/README.md` says which other documents are current.
 
 ## Commands
 - Dev server: `npm run dev` (http://localhost:5173)
@@ -22,8 +22,10 @@ user-facing account; `docs/README.md` says which other documents are current.
   stays marked; a figure says what it counts (docs/UI_CONTRACTS.md section A).
 - DSL vocabulary: Array API names for array ops, `torch.nn.functional` names for NN ops, one
   spelling per thing, no aliases or compatibility shims.
-- Behaviour or architecture changes update `SYSTEM.md` / `README.md` in the same change; a change
-  to something listed in docs/UI_CONTRACTS.md updates that entry with the reason.
+- Behaviour or architecture changes update `SYSTEM.md` in the same change; a change to something
+  listed in docs/UI_CONTRACTS.md updates that entry with the reason. Update `README.md` only when
+  what a first reader needs changes (setup, the views, the DSL basics, a README example or
+  figure), and keep it an introduction rather than a reference.
 - Comments, docs and commit messages: plain technical prose, explaining why. No dramatic phrasing.
 - Never `git add`, `git commit` or push unless explicitly asked; leave edits in the working tree.
   Do not report on the index, `.gitignore` or which files are tracked.

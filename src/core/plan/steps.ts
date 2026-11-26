@@ -196,7 +196,9 @@ function buildStaging(plan: TilePlan, tensorId: string): Internal {
     const axis = domain.axes.findIndex((a) => a.label === label);
     const extent = domain.axes[axis].extent;
     const size = chunk[label] ?? extent;
-    return { axis, label, extent, chunk: size, count: Math.max(1, Math.ceil(extent / size)) };
+    // An empty reduced axis sums nothing, in one empty step: a chunk can only
+    // be declared from 1 to the extent, so the size is 0 only here.
+    return { axis, label, extent, chunk: size, count: size === 0 ? 1 : Math.ceil(extent / size) };
   });
   const outDType = graph.tensors[found.output].dtype;
   const accumulator = declared?.accumulator ?? defaultAccumulator(outDType);
@@ -518,4 +520,40 @@ export function familyPayload(plan: TilePlan, tensorId: string, options: { limit
     for (const step of stepsOf(plan, steps)) payloads.push(stepPayload(plan, step).bytes);
   }
   return { status: "measured", staged: true, stepsPerTask, stepBytes: largest(payloads), accumulatorBytes: largest(accumulators) };
+}
+
+/** The largest step of one task, or why it was not measured. `index` is the
+ * first step with the largest payload and `uniform` says every step reads the
+ * same, so there is no larger one to go to. Where `bytes` is an upper bound
+ * both are facts about the steps' bounds. */
+export type TaskLargestStep =
+  | Readonly<{ status: "measured"; index: number; bytes: Figure; uniform: boolean }>
+  | Readonly<{ status: "unmeasured"; reason: string }>;
+
+/**
+ * Measure one task's largest step, within `limits.taskStepEvaluations` steps.
+ * Where position cannot matter (`stepsPositionFree`) a step's payload grows
+ * with its interval lengths, so the first step - every chunk whole - is the
+ * largest and the last - every tail - the smallest, and those two are
+ * measured. Otherwise every step is, and a task with more is declined with
+ * the count, never sampled.
+ */
+export function taskLargestStep(plan: TilePlan, steps: TaskSteps, options: { limits?: PlanLimits } = {}): TaskLargestStep {
+  const work = planLimitsOf(options).taskStepEvaluations;
+  const count = steps.staging.steps;
+  const positionFree = stepsPositionFree(plan, steps.staging);
+  if (!positionFree && count > work) return { status: "unmeasured", reason: `${count} steps to measure` };
+  const indices = positionFree ? [...new Set([0, count - 1])] : Array.from({ length: count }, (_, i) => i);
+  const figures: Figure[] = [];
+  let best = { index: 0, value: -1 };
+  let smallest = Infinity;
+  for (const index of indices) {
+    const bytes = stepPayload(plan, stepOf(plan, steps, index)).bytes;
+    if (bytes.value === null)
+      return { status: "unmeasured", reason: `step ${index + 1} reads an unknown number of bytes${bytes.reasons.length ? `: ${bytes.reasons.join("; ")}` : ""}` };
+    if (bytes.value > best.value) best = { index, value: bytes.value };
+    smallest = Math.min(smallest, bytes.value);
+    figures.push(bytes);
+  }
+  return { status: "measured", index: best.index, bytes: largest(figures), uniform: smallest === best.value };
 }

@@ -8,10 +8,10 @@ import {
   stagingOf,
   stepOf,
   stepPayload,
+  taskLargestStep,
   taskSteps,
   type Staging,
 } from "../../core/plan/steps";
-import { DEFAULT_PLAN_LIMITS } from "../../core/plan/limits";
 import { MACHINE_PRESETS } from "../../core/plan/presets";
 import { planTimeBound } from "../../core/plan/time-bound";
 import { DTYPE_TO_DSL } from "../../parse/bind";
@@ -338,23 +338,7 @@ export function TaskStepsSection({ plan, task }: { plan: TilePlan; task: TaskRef
   const names = useMemo(() => (staged ? reducedAxisNames(plan, staged.staging) : []), [plan, staged]);
   const step = useMemo(() => (staged ? stepOf(plan, staged, index) : null), [plan, staged, index]);
   const payload = useMemo(() => (step ? stepPayload(plan, step) : null), [plan, step]);
-  /** The largest step of this task, over all of them, where there are few
-   * enough to measure here. */
-  const largest = useMemo(() => {
-    if (!staged || count > DEFAULT_PLAN_LIMITS.taskStepEvaluations) return null;
-    let best = { index: 0, bytes: -1 };
-    let smallest = Infinity;
-    let exact = true;
-    for (let i = 0; i < count; i++) {
-      const bytes = stepPayload(plan, stepOf(plan, staged, i)).bytes;
-      if (bytes.value === null) return null;
-      if (bytes.status !== "exact") exact = false;
-      if (bytes.value > best.bytes) best = { index: i, bytes: bytes.value };
-      smallest = Math.min(smallest, bytes.value);
-    }
-    // Where every step reads the same there is no largest one to go to.
-    return { ...best, exact, uniform: smallest === best.bytes };
-  }, [plan, staged, count]);
+  const largest = useMemo(() => (staged && count > 1 ? taskLargestStep(plan, staged) : null), [plan, staged, count]);
 
   const explain = useExplanation(
     "steps",
@@ -457,23 +441,23 @@ export function TaskStepsSection({ plan, task }: { plan: TilePlan; task: TaskRef
               , computed in the task
             </p>
           )}
-          {count > 1 && (
+          {count > 1 && largest && (
             <p className="hint">
-              {largest ? (
+              {largest.status === "measured" ? (
                 <>
                   {largest.uniform ? "Every step of this task reads" : "Largest step of this task:"}{" "}
-                  {largest.exact ? "" : "≤ "}{formatBytes(largest.bytes)}
+                  {bytesText(largest.bytes)}
                   {!largest.uniform && largest.index !== index && (
                     <>
                       {" "}
-                      <button className="mini" onClick={() => setIndex(largest.index)} title="show that step">
+                      <button className="mini" onClick={() => setIndex(largest.index)} title={largest.bytes.status === "exact" ? "show that step" : "show the step with the largest bound; its true size may be smaller"}>
                         step {largest.index + 1}
                       </button>
                     </>
                   )}
                 </>
               ) : (
-                <>More than {DEFAULT_PLAN_LIMITS.taskStepEvaluations} steps: only the step shown is measured here.</>
+                <>Largest step of this task not measured ({largest.reason}): only the step shown is measured here.</>
               )}
             </p>
           )}

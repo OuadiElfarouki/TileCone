@@ -25,8 +25,9 @@ export type PlanLimits = Readonly<{
   /** Task and step evaluations `familyPayload` spends finding a family's
    * largest step before it leaves the step unmeasured. */
   payloadEvaluations: number;
-  /** Steps of one task the Plan panel measures to find its largest; past it,
-   * only the step shown is measured. */
+  /** Steps `taskLargestStep` measures to find one task's largest; past it,
+   * the largest is unmeasured and the panel measures only the step shown.
+   * Not spent where position cannot matter, which measures two steps. */
   taskStepEvaluations: number;
   /** Bounded queries a stepped replay may run before declining the depth. */
   stepQueries: number;

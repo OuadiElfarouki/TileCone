@@ -30,6 +30,7 @@ import {
   stepOf,
   stepPayload,
   stepsOf,
+  taskLargestStep,
   taskSteps,
   type Staged,
   type TaskSteps,
@@ -582,5 +583,66 @@ describe("a family's largest step", () => {
     // Operands read directly cost one step whatever the family's size.
     const direct = tilePlan(graphOf(SMALL.ragged), { C: [1, 1] }, { C: { chunk: { k: 1 } } });
     expect(familyPayload(direct, "C", { limits: { ...DEFAULT_PLAN_LIMITS, payloadEvaluations: 1 } }).status).toBe("measured");
+  });
+});
+
+describe("a task's largest step", () => {
+  /** The first step with the largest payload and whether every step reads
+   * the same, over every step with no shortcut. */
+  const brute = (plan: TilePlan, steps: TaskSteps) => {
+    let best = { index: 0, value: -1 };
+    let smallest = Infinity;
+    for (const step of stepsOf(plan, steps)) {
+      const value = stepPayload(plan, step).bytes.value!;
+      if (value > best.value) best = { index: step.index, value };
+      smallest = Math.min(smallest, value);
+    }
+    return { status: "measured", index: best.index, bytes: { value: best.value, status: "exact" }, uniform: smallest === best.value };
+  };
+
+  const cases: [string, string, Record<string, number[]>, Record<string, StepSpec>, string][] = [
+    ["operands read directly, a tail", SMALL.ragged, { C: [3, 2] }, { C: { chunk: { k: 4 } } }, "C"],
+    ["operands read directly, no tail", SMALL.gemm, { C: [3, 2] }, { C: { chunk: { k: 2 } } }, "C"],
+    ["two reduced axes with tails", SMALL.twoAxes, { C: [2, 3] }, { C: { chunk: { j: 2, k: 2 } } }, "C"],
+    ["a fused contraction", SMALL.mlp, { Y: [3, 3] }, { Y: { chunk: { k: 3 } } }, "Y"],
+    ["one tensor in both slots", SMALL.shared, { C: [4, 2] }, { C: { chunk: { k: 4 } } }, "C"],
+    ["a diagonal operand", SMALL.diagonal, { C: [2, 2] }, { C: { chunk: { k: 3 } } }, "C"],
+    ["a prologue", SMALL.prologue, { C: [4, 3] }, { C: { chunk: { k: 3 } } }, "C"],
+  ];
+  for (const [name, src, tiles, specs, tensorId] of cases)
+    it(`${name}: matches every step measured, in every task`, () => {
+      const plan = tilePlan(graphOf(src), tiles, specs);
+      for (const coord of points(fromBox(plan.families.get(tensorId)!.grid.map((n) => ({ lo: 0, hi: n }))))) {
+        const steps = staged(plan, { tensorId, coord });
+        expect(taskLargestStep(plan, steps)).toMatchObject(brute(plan, steps));
+      }
+    });
+
+  it("tells a tail apart from steps that all read the same", () => {
+    const ragged = tilePlan(graphOf(SMALL.ragged), { C: [7, 5] }, { C: { chunk: { k: 4 } } });
+    expect(taskLargestStep(ragged, staged(ragged, { tensorId: "C", coord: [0, 0] }))).toMatchObject({ index: 0, uniform: false });
+    const even = tilePlan(graphOf(SMALL.gemm), { C: [6, 4] }, { C: { chunk: { k: 2 } } });
+    expect(taskLargestStep(even, staged(even, { tensorId: "C", coord: [0, 0] }))).toMatchObject({ index: 0, uniform: true });
+  });
+
+  it("takes an empty reduced axis in one empty step", () => {
+    const graph = graphOf("X = Tensor(4, 6)\nY = Tensor(6, 4)\nS = X[:, 2:2]\nT = Y[2:2, :]\nC = matmul(S, T)\n");
+    const plan = tilePlan(graph, { C: [2, 2], S: [2, 1], T: [1, 2] });
+    const steps = staged(plan, { tensorId: "C", coord: [0, 0] });
+    expect(steps.staging.steps).toBe(1);
+    expect(stepOf(plan, steps, 0).box.every((i) => Number.isInteger(i.lo) && Number.isInteger(i.hi))).toBe(true);
+    expect(taskLargestStep(plan, steps)).toMatchObject({ status: "measured", index: 0, bytes: { value: 0, status: "exact" }, uniform: true });
+    expect(familyPayload(plan, "C")).toMatchObject({ status: "measured", stepsPerTask: 1, stepBytes: { value: 0, status: "exact" } });
+  });
+
+  it("declines with the count where position matters and there are too many steps, and never samples", () => {
+    const plan = tilePlan(graphOf(SMALL.mlp), { Y: [1, 1] }, { Y: { chunk: { k: 1 } } });
+    const steps = staged(plan, { tensorId: "Y", coord: [0, 0] });
+    expect(taskLargestStep(plan, steps, { limits: { ...DEFAULT_PLAN_LIMITS, taskStepEvaluations: 7 } })).toEqual({ status: "unmeasured", reason: "8 steps to measure" });
+    expect(taskLargestStep(plan, steps, { limits: { ...DEFAULT_PLAN_LIMITS, taskStepEvaluations: 8 } }).status).toBe("measured");
+    // Operands read directly cost two steps whatever the task's count.
+    const direct = tilePlan(graphOf(SMALL.ragged), { C: [1, 1] }, { C: { chunk: { k: 1 } } });
+    const directSteps = staged(direct, { tensorId: "C", coord: [0, 0] });
+    expect(taskLargestStep(direct, directSteps, { limits: { ...DEFAULT_PLAN_LIMITS, taskStepEvaluations: 1 } })).toMatchObject({ status: "measured", uniform: true });
   });
 });
