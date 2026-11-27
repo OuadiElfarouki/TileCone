@@ -7,7 +7,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { TensorLaws } from "../../../src/components/inspector/PlanLaws";
-import { PlanRates, TensorSteps } from "../../../src/components/inspector/PlanSteps";
+import { PlanRates } from "../../../src/components/inspector/PlanBudgetRates";
+import { TensorSteps } from "../../../src/components/inspector/PlanSteps";
 import { planReport } from "../../../src/core/plan/interfaces";
 import { useStore } from "../../../src/state/store";
 

@@ -1,5 +1,5 @@
 import { int, oneOf } from "./kinds";
-import { Box, fromBox, iv } from "../region";
+import { Box, empty, fromBox, iv } from "../region";
 import { OpCtx, OpSpec } from "./types";
 import { DType, dtypeFamily, promoteDTypes } from "../dtypes";
 import { broadcastAxisNames } from "./axis-names";
@@ -86,7 +86,7 @@ export function broadcastForwardBox(inBox: Box, inShape: number[], outShape: num
   return outShape.map((e, ax) => {
     if (ax < off) return iv(0, e);
     const inAx = ax - off;
-    return inShape[inAx] === 1 && e > 1 ? iv(0, e) : { ...inBox[inAx] };
+    return inShape[inAx] === 1 ? iv(0, e) : { ...inBox[inAx] };
   });
 }
 
@@ -119,7 +119,7 @@ export const elementwiseOp: OpSpec = {
   inferAxisNames: (inNames, ctx) => [
     broadcastAxisNames(inNames, ctx.inShapes, ctx.outShapes[0]),
   ],
-  inferSymShapes: (inSyms, ctx) => [broadcastSymShape(inSyms, ctx)],
+  inferSymShapes: (inSyms, ctx, comparison) => [broadcastSymShape(inSyms, ctx, comparison)],
   symEqualities: broadcastSymEqualities,
   validateArity: (inputCount, _outputCount, attrs) => {
     const nary = attrs.nary as number;
@@ -169,7 +169,9 @@ export const elementwiseOp: OpSpec = {
      being the identity: an operand of extent 1 there meets the whole extent. */
   coaccess: (slot, box, otherSlot, ctx) => {
     const out = broadcastForwardBox(box, ctx.inShapes[slot], ctx.outShapes[0]);
-    return fromBox(broadcastBackwardBox(out, ctx.inShapes[otherSlot]));
+    const other = ctx.inShapes[otherSlot];
+    if (out.some(({ lo, hi }) => hi <= lo)) return empty(other.length);
+    return fromBox(broadcastBackwardBox(out, other));
   },
   coaccessSeparable: true,
   oracleTerms: (_slot, outIndex, ctx) => [

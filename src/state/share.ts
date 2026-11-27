@@ -5,9 +5,9 @@ import { nodeKey, readNodeKey } from "../view/graph/graph-scene";
 import { Direction, InspectorTab, MAX_NODE_OFFSET } from "../view/workspace";
 import type { DType } from "../core/dtypes";
 import type { StepSpec, TaskRef } from "../core/plan/plan";
-import { DEFAULT_BUDGET, sameBudget } from "../core/plan/presets";
+import { DEFAULT_BUDGET } from "../core/plan/presets";
 import type { Budget } from "../core/plan/sweep";
-import { MAX_KEPT_PLANS, type StatedRates } from "./plan";
+import { MAX_KEPT_PLANS, sameBudget, type StatedRates } from "./plan";
 import type { State, WorkspaceRestore } from "./types";
 
 /**

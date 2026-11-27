@@ -37,7 +37,8 @@ export type PlanErrorCode =
   | "PLAN_BUDGET"
   | "PLAN_STEPS"
   | "PLAN_LIMIT"
-  | "PLAN_RATES";
+  | "PLAN_RATES"
+  | "PLAN_BINDING";
 
 export class PlanError extends Error {
   constructor(

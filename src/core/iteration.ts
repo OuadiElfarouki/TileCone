@@ -80,7 +80,9 @@ export function iterationBoxOfInput(d: IterationDomain, slot: number, inBox: Box
       : cur;
     seen.add(axis);
   }
-  for (const axis of seen) if (box[axis].hi <= box[axis].lo) return null;
+  // An axis absent from this operand still belongs to the term space. If it
+  // is empty, no term reads the operand, including a scalar operand.
+  if (box.some((interval) => interval.hi <= interval.lo)) return null;
   return box;
 }
 
@@ -103,6 +105,7 @@ export function projectInput(
   diagEnum: number
 ): Region {
   const access = d.inputs[slot];
+  if (iterBox.some((interval) => interval.hi <= interval.lo)) return empty(access.length);
   const base: Box = access.map((axis) => iterBox[axis]);
   const counts = new Map<number, number>();
   access.forEach((axis) => counts.set(axis, (counts.get(axis) ?? 0) + 1));

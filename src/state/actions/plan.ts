@@ -1,4 +1,4 @@
-import { tilePlan } from "../../core/plan/plan";
+import { checkTile } from "../../core/plan/plan";
 import { tileBox } from "../../core/plan/tile-family";
 import { hasUnitStride, stepCoordinate } from "../../core/coordinates";
 import { defaultPlanTile } from "../../view/tensor/seeds";
@@ -9,17 +9,18 @@ import {
   AUTO_PLAN_TASKS,
   derivePlan,
   inspectTask,
+  isBudget,
   isRates,
   MAX_KEPT_PLANS,
   planTaskCount,
   presentRates,
   replayDepthOf,
+  sameBudget,
   sameRates,
   tileContaining,
 } from "../plan";
 import { revealHidden } from "../selection-edit";
 import { GetState, SetState, State } from "../types";
-import { isBudget, sameBudget } from "../../core/plan/presets";
 import { planReport } from "../../core/plan/interfaces";
 import { familyReplay, type FamilyReplay } from "../../core/plan/replay";
 import { sweepArtifact } from "../../worker/analysis-jobs";
@@ -73,11 +74,8 @@ export const planActions = (set: SetState, get: GetState): Pick<
     if (!resolved) return;
     const tiles = idRecord(planTiles);
     if (tile) {
-      try {
-        tilePlan(resolved, { [tensorId]: tile });
-      } catch {
-        return; // the panel validates before calling; an invalid tile changes nothing
-      }
+      // The panel validates before calling; an invalid tile changes nothing.
+      if (checkTile(resolved, tensorId, tile)) return;
       if (planTiles[tensorId] && sameNumbers(planTiles[tensorId], tile)) return;
       tiles[tensorId] = [...tile];
     } else if (tensorId in tiles) delete tiles[tensorId];

@@ -1223,17 +1223,6 @@ textarea.source.error-state { border-color: var(--err); }
 .plan-op { margin: 2px 0; font-size: var(--t-body); }
 .plan-fan { flex: 1 0 100%; font-size: var(--t-micro); }
 
-/* The budget: two typed byte counts on one line, above the tensors they bound. */
-.plan-budget {
-  display: grid; grid-template-columns: max-content max-content 76px; gap: 2px 6px; align-items: baseline;
-  margin: 2px 0 6px; font-size: var(--t-body);
-}
-/* The key sits beside the first row and spans both, so the two limits read as
-   one budget with two parts. */
-.plan-budget-key { grid-row: 1 / span 2; font: 600 var(--t-small)/1.5 var(--mono); color: var(--muted); }
-.plan-budget label { display: contents; }
-.plan-budget .plan-budget-field { width: 100%; text-align: right; }
-
 /* A tiled tensor's steps, on their own line under its row. */
 .plan-steps {
   flex: 1 0 100%; display: flex; align-items: baseline; gap: 4px 6px; flex-wrap: wrap;

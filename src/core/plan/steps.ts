@@ -200,6 +200,8 @@ function buildStaging(plan: TilePlan, tensorId: string): Internal {
     // be declared from 1 to the extent, so the size is 0 only here.
     return { axis, label, extent, chunk: size, count: size === 0 ? 1 : Math.ceil(extent / size) };
   });
+  const steps = reduced.reduce((n, axis) => n * axis.count, 1);
+  if (!Number.isSafeInteger(steps)) fail(`the step count of "${tensorId}" exceeds the safe integer range`);
   const outDType = graph.tensors[found.output].dtype;
   const accumulator = declared?.accumulator ?? defaultAccumulator(outDType);
   if (!Object.prototype.hasOwnProperty.call(DTYPE_BYTES, accumulator)) fail(`"${accumulator}" is not a dtype an accumulator can have`);
@@ -220,7 +222,7 @@ function buildStaging(plan: TilePlan, tensorId: string): Internal {
       epilogue: found.epilogue,
       domain,
       reduced,
-      steps: reduced.reduce((n, a) => n * a.count, 1),
+      steps,
       accumulator,
     },
   };
@@ -239,7 +241,8 @@ function internalOf(plan: TilePlan, tensorId: string): Internal {
  * steps. Throws `PLAN_STEPS` when the plan declares steps the graph does not
  * support: an unknown or output axis, a chunk outside its axis, an order that
  * is not the reduced axes, an accumulator of another kind of number than the
- * result, or any declaration on a tensor with no contraction.
+ * result, a step count outside the safe integer range, or any declaration on
+ * a tensor with no contraction.
  */
 export function stagingOf(plan: TilePlan, tensorId: string): Staging {
   return internalOf(plan, tensorId).staging;
@@ -248,6 +251,20 @@ export function stagingOf(plan: TilePlan, tensorId: string): Staging {
 /** Check every step declaration of a plan against its graph. */
 export function checkSteps(plan: TilePlan): void {
   for (const tensorId of plan.steps.keys()) stagingOf(plan, tensorId);
+}
+
+/** Check a proposed edit against the current tilings before applying it. */
+export function checkStepDeclaration(plan: TilePlan, tensorId: string, declaration: StepSpec | null): PlanError | null {
+  const steps = new Map(plan.steps);
+  if (declaration) steps.set(tensorId, declaration);
+  else steps.delete(tensorId);
+  try {
+    stagingOf({ ...plan, steps }, tensorId);
+    return null;
+  } catch (error) {
+    if (error instanceof PlanError) return error;
+    throw error;
+  }
 }
 
 /** What a step reads at the frontier through one operand slot. */
@@ -289,6 +306,7 @@ export function taskSteps(plan: TilePlan, task: TaskRef, cone?: BoundedCone): Ta
     );
   const outBox = region.boxes[0];
   const elements = count(region);
+  const bytes = elements * DTYPE_BYTES[staging.accumulator];
   const epilogueNodes = new Set(staging.epilogue);
   return {
     task,
@@ -297,7 +315,9 @@ export function taskSteps(plan: TilePlan, task: TaskRef, cone?: BoundedCone): Ta
     accumulator: {
       dtype: staging.accumulator,
       elements,
-      bytes: figure(elements * DTYPE_BYTES[staging.accumulator], "exact"),
+      bytes: Number.isSafeInteger(bytes)
+        ? figure(bytes, "exact")
+        : figure(0, "unknown", ["accumulator byte count exceeds safe integer range"]),
     },
     epilogue: demand.crossings.filter((c) => epilogueNodes.has(c.node)),
   };
@@ -383,6 +403,7 @@ export function stepOf(plan: TilePlan, steps: TaskSteps, index: number): Step {
   for (const { regions, ...row } of behind.values())
     reads.push(regions.length === 1 ? row : { ...row, region: sortRegion(canonicalize(unionOf(regions))) });
 
+  const flops = spec!.flopsForIteration!(box, ctx!);
   return {
     index,
     coord,
@@ -391,7 +412,9 @@ export function stepOf(plan: TilePlan, steps: TaskSteps, index: number): Step {
     needs: [...needs.entries()]
       .sort(([a], [b]) => a.localeCompare(b))
       .map(([tensorId, regions]) => ({ tensorId, region: canonicalize(unionOf(regions)) })),
-    flops: figure(spec!.flopsForIteration!(box, ctx!), "exact"),
+    flops: Number.isSafeInteger(flops)
+      ? figure(flops, "exact")
+      : figure(0, "unknown", ["FLOP count exceeds safe integer range"]),
   };
 }
 

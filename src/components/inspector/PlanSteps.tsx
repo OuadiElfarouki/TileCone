@@ -1,9 +1,9 @@
 import React, { useEffect, useMemo } from "react";
 import type { DType } from "../../core/dtypes";
 import { regionSliceExprs, type Figure } from "../../core/metrics";
-import type { Work } from "../../core/plan/interfaces";
 import type { TaskRef, TilePlan } from "../../core/plan/plan";
 import {
+  checkStepDeclaration,
   familyPayload,
   stagingOf,
   stepOf,
@@ -12,16 +12,11 @@ import {
   taskSteps,
   type Staging,
 } from "../../core/plan/steps";
-import { MACHINE_PRESETS } from "../../core/plan/presets";
-import { planTimeBound } from "../../core/plan/time-bound";
 import { DTYPE_TO_DSL } from "../../parse/bind";
 import { formatBytes, formatFigure, fmt } from "../../view/format";
 import {
   accumulatorChoices,
   budgetVerdict,
-  formatBudgetBytes,
-  parseBudgetBytes,
-  parseBytes,
   parseChunk,
   parseOrder,
   reducedAxisNames,
@@ -30,7 +25,6 @@ import {
   withOrder,
   type Verdict,
 } from "../../view/plan-steps";
-import { formatRate, parseRate, timeBoundRates, timeBoundText } from "../../view/plan-time";
 import { useStore } from "../../state/store";
 import { DraftField } from "../chrome/DraftField";
 import { useExplanation } from "../chrome/Explain";
@@ -71,141 +65,6 @@ function Slices({ exprs }: { exprs: string[] }): React.ReactElement {
   );
 }
 
-/** The budget the engineer states: two numbers, typed as byte counts. */
-export function PlanBudget(): React.ReactElement {
-  const budget = useStore((s) => s.planBudget);
-  const setPlanBudget = useStore((s) => s.setPlanBudget);
-  return (
-    <div className="plan-budget" role="group" aria-label="budget">
-      <span className="plan-budget-key">budget</span>
-      <label>
-        <span className="muted">step</span>
-        <DraftField
-          value={formatBudgetBytes(budget.stepBytes)}
-          parse={(text) => parseBudgetBytes(text, budget.stepBytes)}
-          apply={(stepBytes) => setPlanBudget({ ...budget, stepBytes })}
-          label="bytes a task may hold of its operands per step"
-          title="bytes a task may hold of its operands at a time: what one step of its contraction reads. Typed as 99 KB, 1.5 MB or a byte count"
-          invalidTitle="expected a byte count such as 99 KB, 1.5 MB or 4096"
-          className="box-range plan-budget-field"
-        />
-      </label>
-      <label>
-        <span className="muted">accumulator</span>
-        <DraftField
-          value={budget.accumulatorBytes === undefined ? "no limit" : formatBudgetBytes(budget.accumulatorBytes)}
-          parse={(text) => (/^\s*(|none|no limit)\s*$/i.test(text) ? ("none" as const) :
-            budget.accumulatorBytes === undefined ? parseBytes(text) : parseBudgetBytes(text, budget.accumulatorBytes))}
-          apply={(parsed) =>
-            setPlanBudget(parsed === "none" ? { stepBytes: budget.stepBytes } : { ...budget, accumulatorBytes: parsed })
-          }
-          label="bytes an accumulator may take"
-          title="bytes one task's running sum may take; empty for no limit. Without a limit the sweep is led by one task computing a whole output"
-          invalidTitle="expected a byte count such as 16 KB, or nothing for no limit"
-          className="box-range plan-budget-field"
-        />
-      </label>
-    </div>
-  );
-}
-
-/**
- * The two rates the time bound divides by, typed like the budget, and the
- * bound they give for the current plan's whole-plan work. Both are upper
- * limits the engineer states, so the bound is a lower one and says so.
- */
-export function PlanRates({ total }: { total: Work }): React.ReactElement {
-  const rates = useStore((s) => s.planRates);
-  const setPlanRates = useStore((s) => s.setPlanRates);
-  // One task runs on one SM, so its rate is at most one SM's share of the
-  // stated peak. The SM count is the engineer's when stated, else the preset's,
-  // and the hint below says which.
-  const preset = MACHINE_PRESETS[0];
-  const sms = rates.sms ?? preset.sms;
-  const bound = useMemo(() => planTimeBound(total, timeBoundRates(rates, preset.sms)), [total, rates, preset.sms]);
-  const smsUnset = preset.sms === undefined ? "unset" : `${preset.sms} (preset)`;
-  const text = bound ? timeBoundText(bound) : null;
-  const without = (key: "flopsPerSecond" | "bytesPerSecond" | "sms") => {
-    const next = { ...rates };
-    delete next[key];
-    return next;
-  };
-  return (
-    <>
-      <div className="plan-budget plan-rates" role="group" aria-label="rates">
-        <span className="plan-budget-key">rates</span>
-        <label>
-          <span className="muted">compute</span>
-          <DraftField
-            value={rates.flopsPerSecond === undefined ? "unset" : formatRate(rates.flopsPerSecond, "FLOP/s")}
-            parse={parseRate}
-            apply={(rate) =>
-              setPlanRates(rate === "none" ? without("flopsPerSecond") : { ...rates, flopsPerSecond: rate })
-            }
-            label="peak FLOPs per second"
-            title="the peak arithmetic rate, an upper limit: typed as 36e12, 36 T or 36 TFLOP/s; empty for none"
-            invalidTitle="expected a rate such as 36e12, 36 T or 36 TFLOP/s, or nothing for none"
-            className="box-range plan-budget-field"
-          />
-        </label>
-        <label>
-          <span className="muted">SMs</span>
-          <DraftField
-            value={rates.sms === undefined ? smsUnset : String(rates.sms)}
-            parse={(text) => {
-              const trimmed = text.trim();
-              if (/^(|none|unset)$/i.test(trimmed) || trimmed === smsUnset) return "none" as const;
-              const count = /^\d+$/.test(trimmed) ? Number(trimmed) : NaN;
-              return Number.isSafeInteger(count) && count > 0 ? count : null;
-            }}
-            apply={(count) => setPlanRates(count === "none" ? without("sms") : { ...rates, sms: count })}
-            label="streaming multiprocessors"
-            title={`how many SMs the compute rate is spread over: a task runs on one, so no task runs faster than the rate divided by this; empty for the preset's ${preset.sms ?? "count"}`}
-            invalidTitle={`expected a whole number of SMs, or nothing for the preset's ${preset.sms ?? "count"}`}
-            className="box-range plan-budget-field"
-            inputMode="numeric"
-          />
-        </label>
-        <label>
-          <span className="muted">memory</span>
-          <DraftField
-            value={rates.bytesPerSecond === undefined ? "unset" : formatRate(rates.bytesPerSecond, "B/s")}
-            parse={parseRate}
-            apply={(rate) =>
-              setPlanRates(rate === "none" ? without("bytesPerSecond") : { ...rates, bytesPerSecond: rate })
-            }
-            label="memory bandwidth in bytes per second"
-            title="the bandwidth the bytes read and written cross, an upper limit: typed as 1.8 TB/s or 900e9; empty for none"
-            invalidTitle="expected a rate such as 1.8 TB/s or 900e9, or nothing for none"
-            className="box-range plan-budget-field"
-          />
-        </label>
-      </div>
-      {text && (
-        <>
-          <p className="plan-time">
-            time {text.bound ?? "no bound"}
-            {/* One span per term, so a line breaks between terms and not inside a figure. */}
-            {text.terms.map((term) => (
-              <span className="muted plan-time-term" key={term}> · {term}</span>
-            ))}
-          </p>
-          {text.notes.map((note) => (
-            <p className="hint" key={note}>{note}</p>
-          ))}
-          <p className="hint">
-            A lower bound under the stated rates, not a run time: it assumes the counted arithmetic is
-            executed and the distinct bytes read and written cross that bandwidth. Cache residency or
-            another algorithm can break those assumptions.
-            {bound?.terms.largestTask &&
-              ` The largest-task term assumes a task runs on one SM, at most the compute rate ÷ ${sms} SMs (${rates.sms === undefined ? preset.name : "stated"}); a plan cannot finish before its largest task.`}
-          </p>
-        </>
-      )}
-    </>
-  );
-}
-
 /**
  * One tiled tensor's steps, under its row: a chunk per reduced axis, the steps
  * per task that gives, and the family's largest step and accumulator against
@@ -237,11 +96,16 @@ export function TensorSteps({ plan, tensorId }: { plan: TilePlan; tensorId: stri
               {!(staging.reduced.length === 1 && names[i] === axis.label) && <code>{names[i]}</code>}
               <DraftField
                 value={axis.chunk === axis.extent ? "all" : String(axis.chunk)}
-                parse={(text) => parseChunk(text, axis.extent)}
-                apply={(chunk) => setPlanSteps(tensorId, withChunk(declared, axis.label, chunk))}
+                parse={(text) => {
+                  const chunk = parseChunk(text, axis.extent);
+                  if (chunk === null) return null;
+                  const declaration = withChunk(declared, axis.label, chunk);
+                  return checkStepDeclaration(plan, tensorId, declaration) ? null : { declaration };
+                }}
+                apply={({ declaration }) => setPlanSteps(tensorId, declaration)}
                 label={`${name} chunk along ${names[i]}`}
                 title={`elements of ${names[i]} one step of a ${name} task reduces, of ${axis.extent}; "all" takes the axis in one step`}
-                invalidTitle={`expected a whole number from 1 to ${axis.extent}, or "all"`}
+                invalidTitle={`expected a whole number from 1 to ${axis.extent}, or "all", with a total step count within the safe integer range`}
                 className="box-range plan-chunk-field"
                 inputMode="numeric"
               />
@@ -295,7 +159,7 @@ export function TensorSteps({ plan, tensorId }: { plan: TilePlan; tensorId: stri
             <VerdictMark verdict={stepVerdict} limit={budget.stepBytes} what={`the largest step of ${name}`} />
           </span>
           {measured.accumulatorBytes && staging.staged && (
-            <span title={`the running sum of the largest tile, held as ${staging.accumulator}`}>
+            <span title={measured.accumulatorBytes.reasons.join("; ") || `the running sum of the largest tile, held as ${staging.accumulator}`}>
               <span className="muted">accumulator</span> {bytesText(measured.accumulatorBytes)}
               <VerdictMark verdict={accVerdict} limit={budget.accumulatorBytes} what={`the accumulator of ${name}`} />
             </span>
@@ -378,7 +242,7 @@ export function TaskStepsSection({ plan, task }: { plan: TilePlan; task: TaskRef
               </span>
             </dd>
             <dt>accumulator</dt>
-            <dd>
+            <dd title={staged.accumulator.bytes.reasons.join("; ") || undefined}>
               {bytesText(staged.accumulator.bytes)}{" "}
               <VerdictMark
                 verdict={budgetVerdict(staged.accumulator.bytes, budget.accumulatorBytes)}
@@ -417,7 +281,7 @@ export function TaskStepsSection({ plan, task }: { plan: TilePlan; task: TaskRef
           <p className="plan-op">
             <span className="muted">this step reads</span> {bytesText(payload.bytes)}{" "}
             <VerdictMark verdict={budgetVerdict(payload.bytes, budget.stepBytes)} limit={budget.stepBytes} what="this step" />
-            <span className="muted"> · {formatFigure(step.flops, fmt)} FLOP</span>
+            <span className="muted" title={step.flops.reasons.join("; ") || undefined}> · {formatFigure(step.flops, fmt)} FLOP</span>
           </p>
           {payload.tensors.map((t) => (
             <div className="plan-demand" key={t.tensorId}>

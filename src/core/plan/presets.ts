@@ -39,12 +39,3 @@ export const MACHINE_PRESETS: readonly MachinePreset[] = [
 /** The budget a new workspace starts with: the first preset's, and no bound on
  * the accumulator. */
 export const DEFAULT_BUDGET: Budget = Object.freeze({ stepBytes: MACHINE_PRESETS[0].stepBytes });
-
-export const sameBudget = (a: Budget, b: Budget): boolean =>
-  a.stepBytes === b.stepBytes && a.accumulatorBytes === b.accumulatorBytes;
-
-/** A budget is positive, finite numbers; an absent accumulator bound is none. */
-export function isBudget(value: Budget): boolean {
-  const ok = (n: unknown) => typeof n === "number" && Number.isFinite(n) && n >= 1;
-  return ok(value.stepBytes) && (value.accumulatorBytes === undefined || ok(value.accumulatorBytes));
-}

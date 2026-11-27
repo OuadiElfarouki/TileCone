@@ -7,6 +7,7 @@
  */
 
 import { Sym } from "../shapes";
+import { compareDims, type DimContext } from "../dim-algebra";
 import { OpCtx, SymEquality } from "./types";
 
 /** The output has the input's extents unchanged. */
@@ -22,10 +23,23 @@ export function sameSymShape(inSyms: Sym[][]): Sym[][] {
 export function broadcastSymShape(
   inSyms: Sym[][],
   ctx: OpCtx,
-  outSlot = 0
-): Sym[] {
-  const outShape = ctx.outShapes[outSlot];
+  comparison?: DimContext
+): (Sym | null)[] {
+  const outShape = ctx.outShapes[0];
   return outShape.map((extent, axis) => {
+    if (comparison) {
+      // A current singleton may grow and an equal operand may shrink to one.
+      // Ignore only axes proven to be one, then require the rest to agree.
+      const same = (a: Sym, b: Sym) => a === b || compareDims(a, b, comparison) === "same";
+      const aligned = inSyms.flatMap((shape) => {
+        const at = axis - (outShape.length - shape.length);
+        return at < 0 ? [] : [shape[at]];
+      });
+      const varying = aligned.filter((sym) => !same(sym, 1));
+      const candidate = varying.find((sym) => typeof sym === "string") ?? varying[0];
+      if (candidate === undefined) return aligned.find((sym) => typeof sym === "string") ?? 1;
+      return varying.every((sym) => same(sym, candidate)) ? candidate : null;
+    }
     for (let slot = 0; slot < inSyms.length; slot++) {
       const aligned = axis - (outShape.length - ctx.inShapes[slot].length);
       if (aligned < 0 || ctx.inShapes[slot][aligned] !== extent) continue;

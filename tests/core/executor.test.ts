@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ExecutionError, executeQuery } from "../../src/core/executor";
-import { box, count, fromBox } from "../../src/core/region";
+import { box, count, fromBox, full } from "../../src/core/region";
 import { compileDSL } from "../../src/parse/compiler";
 
 const gemm = () =>
@@ -168,6 +168,58 @@ Z = astype(Y, float16)
 
     region.boxes[0][0].lo = 99;
     expect(result.selection.region.boxes).toEqual([box([0, 3], [0, 1])]);
+  });
+});
+
+describe("dependencies through empty intermediate tensors", () => {
+  it("keeps singleton broadcasts into an empty output empty in both directions", () => {
+    const { resolved, executor } = compileDSL(`X = Tensor(3, 2)
+E = X[0:0, :]
+B = Tensor(1, 2)
+S = Tensor()
+Y = add(E, B, S)
+Z = sum(Y, axis=0)
+`);
+    expect(resolved.tensors.Y.resolved).toEqual([0, 2]);
+    const downstream = executor.downstream("B", full([1, 2]));
+    expect([...downstream.tensors.keys()]).toEqual(["B"]);
+    expect([...executor.upstream("Z", full([2])).tensors.keys()]).toEqual(["Z"]);
+    expect(executor.entangled("B", full([1, 2]))).toEqual([]);
+  });
+
+  it.each([
+    { shape: "Tensor(4)", equation: "ij,k->i", inputShape: [4], outputShape: [2] },
+    { shape: "Tensor(4)", equation: "ij,k->", inputShape: [4], outputShape: [] },
+    { shape: "Tensor()", equation: "ij,->i", inputShape: [], outputShape: [2] },
+    { shape: "Tensor()", equation: "ij,->", inputShape: [], outputShape: [] },
+  ])("reads no operands for zero terms in $equation", ({ shape, equation, inputShape, outputShape }) => {
+    const { executor } = compileDSL(`X = Tensor(2, 3)
+E = X[:, 0:0]
+B = ${shape}
+Y = einsum("${equation}", E, B)
+`);
+    expect([...executor.upstream("Y", full(outputShape)).tensors.keys()]).toEqual(["Y"]);
+    expect([...executor.downstream("B", full(inputShape)).tensors.keys()]).toEqual(["B"]);
+    expect(executor.entangled("B", full(inputShape))).toEqual([]);
+    expect(executor.metrics("Y", full(outputShape)).inputBytes.value).toBe(0);
+  });
+
+  it("rejects edge padding that would need an element of an empty axis", () => {
+    expect(() => compileDSL(`X = Tensor(3)
+E = X[0:0]
+Y = pad(E, [[1, 1]], mode=edge)
+`)).toThrow("pad edge: cannot extend empty axis 0");
+  });
+
+  it("allows constant padding of an empty axis and an unextended empty edge axis", () => {
+    const { resolved, executor } = compileDSL(`X = Tensor(3)
+E = X[0:0]
+Y = pad(E, [[1, 1]], mode=constant)
+Z = pad(E, [[0, 0]], mode=edge)
+`);
+    expect(resolved.tensors.Y.resolved).toEqual([2]);
+    expect(resolved.tensors.Z.resolved).toEqual([0]);
+    expect([...executor.upstream("Y", full([2])).tensors.keys()]).toEqual(["Y"]);
   });
 });
 

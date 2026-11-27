@@ -93,11 +93,14 @@ out. Every figure derived from regions carries its own status:
 | `≤` | an upper bound, from an over-approximated region |
 | `≥` | a lower bound under stated assumptions |
 | `~` | approximate in an unknown direction |
-| `unknown` | no number, e.g. FLOPs across an operation nobody has described |
+| `unknown` | no number, e.g. work without a cost model or a count outside the safe integer range |
 
 Regions are unions of boxes that may overlap. In `C = matmul(A, A)` a tile of `C` reads a row band
 and a column band of `A` that share a square; storing them disjointly would report fragments no
 operand reads. Counts are taken on the set, so a shared element is counted once.
+
+An empty slice holds no elements. Broadcasting to an empty axis gives an empty result, a
+contraction with zero terms reads no operands, and edge padding cannot extend an empty axis.
 
 ## Writing a graph
 

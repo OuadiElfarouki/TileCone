@@ -1,13 +1,3 @@
-/* The stated rates and SM count, laid out as the budget is, under the
-   whole-plan figures they divide. A rate with its unit is wider than a byte count. */
-.plan-budget.plan-rates { grid-template-columns: max-content max-content 100px; margin: 6px 0 2px; }
-/* The rates have three rows (compute, SMs, memory); the key spans all of them,
-   or the third row's label would be placed in the key's column. */
-.plan-rates .plan-budget-key { grid-row: 1 / span 3; }
-.plan-time { margin: 2px 0; font-size: var(--t-body); }
-/* The bound's notes belong to the time line above them; paragraph margins
-   would space them like the start of the sweep section below. */
-.plan-time + .hint, .plan-time + .hint + .hint, .plan-time + .hint + .hint + .hint { margin: 2px 0 4px; }
 /* The steps line's two selectors read as the chunk fields do. */
 .plan-steps-choice { display: inline-flex; align-items: baseline; gap: 4px; }
 /* The select takes the typed fields' face, so the accumulator reads as one
@@ -18,11 +8,3 @@
 /* styles.css loads after this file and its `.plan-list .box-range` would let
    the order field grow to the line's width. */
 .plan-list .plan-steps-choice .plan-order-field { width: 12ch; flex: 0 0 auto; }
-
-/* A term of the time bound stays on one line; the line breaks between terms.
-   With inline spans the separator space sits inside each nowrap term, so the
-   only break opportunity left was inside "time ≥ 207 µs" and the last term ran
-   past the panel. As flex items each term and the bound wrap as wholes; the
-   items' leading space collapses, so the column gap stands in for it. */
-.plan-time { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 0.3em; }
-.plan-time-term { white-space: nowrap; }

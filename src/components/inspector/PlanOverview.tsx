@@ -14,7 +14,8 @@ import { AUTO_PLAN_TASKS, MAX_KEPT_PLANS } from "../../state/plan";
 import { useStore } from "../../state/store";
 import { useExplanation } from "../chrome/Explain";
 import { TensorLaws } from "./PlanLaws";
-import { PlanBudget, PlanRates, TensorSteps } from "./PlanSteps";
+import { PlanBudget, PlanRates } from "./PlanBudgetRates";
+import { TensorSteps } from "./PlanSteps";
 import { AddPlanTensor, PlanTileAxes } from "./PlanTileControls";
 import type { PlanRun } from "./usePlanRun";
 

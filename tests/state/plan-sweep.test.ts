@@ -11,7 +11,7 @@ import { DEFAULT_BUDGET } from "../../src/core/plan/presets";
 import { planReport } from "../../src/core/plan/interfaces";
 import { parseWorkspaceDocument, sameSavedWorkspace, serializeWorkspace } from "../../src/state/workspace-document";
 import { EXAMPLES } from "../../src/examples/index";
-import { isRates, presentRates, sameRates } from "../../src/state/plan";
+import { isBudget, isRates, presentRates, sameRates } from "../../src/state/plan";
 
 const S = () => useStore.getState();
 
@@ -166,6 +166,16 @@ describe("the rates", () => {
     const link = workspaceToLink(S());
     for (const rates of [{}, { f: 0 }, { f: "1e12" }, { b: -1 }, { f: 1, x: 1 }, [], null])
       expect(decodeWorkspace(`#s=${encodeWorkspace({ ...link, rates } as never)}`)).toBeNull();
+  });
+
+  it("takes a budget of finite byte counts of at least one, and nothing else", () => {
+    expect(isBudget({ stepBytes: 1024 })).toBe(true);
+    expect(isBudget({ stepBytes: 1024, accumulatorBytes: 512 })).toBe(true);
+    expect(isBudget({ stepBytes: 1024, accumulatorBytes: undefined })).toBe(true);
+    for (const stepBytes of [0, 0.5, -1, Infinity, NaN, "1024", undefined]) expect(isBudget({ stepBytes })).toBe(false);
+    expect(isBudget({ stepBytes: 1024, accumulatorBytes: 0 })).toBe(false);
+    expect(isBudget({ stepBytes: 1024, l2Bytes: 1 })).toBe(false);
+    for (const value of [null, [], 1024]) expect(isBudget(value)).toBe(false);
   });
 
   it("takes an SM count that is a positive whole number, and nothing else", () => {

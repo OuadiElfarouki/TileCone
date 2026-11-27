@@ -35,6 +35,24 @@ test("an empty planned family renders its zero payload", async ({ page }) => {
   await expect(page.getByText("largest step 0 B", { exact: false })).toBeVisible();
 });
 
+test("step overflow is visible and an unsafe chunk edit is marked invalid", async ({ page }) => {
+  await runSource(page, 'A = Tensor(100000001)\nB = Tensor(100000003)\nY = einsum("i,j->", A, B)');
+  await act(page, "setPlanTile", "Y", []);
+  await act(page, "selectPlanTask", { tensorId: "Y", coord: [] });
+  await act(page, "setInspectorTab", "plan");
+  await expect(page.getByText("· unknown FLOP", { exact: true })).toHaveAttribute("title", "FLOP count exceeds safe integer range");
+
+  const i = page.getByLabel("Y chunk along i", { exact: true });
+  const j = page.getByLabel("Y chunk along j", { exact: true });
+  await i.fill("1");
+  await i.press("Enter");
+  await expect(page.getByText("100000001 steps per task", { exact: true })).toBeVisible();
+  await j.fill("1");
+  await j.press("Enter");
+  await expect(j).toHaveAttribute("aria-invalid", "true");
+  await expect(page.getByText("100000001 steps per task", { exact: true })).toBeVisible();
+});
+
 test("a sweep row stops being current when its accumulator changes", async ({ page }) => {
   await runSource(page, gemm);
   await act(page, "setPlanTile", "Y", [4, 4]);

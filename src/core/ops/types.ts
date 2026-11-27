@@ -3,6 +3,7 @@ import type { Box, Region } from "../region";
 import type { Tally } from "../tally";
 import type { IterationDomain } from "../iteration";
 import type { Sym } from "../shapes";
+import type { DimContext } from "../dim-algebra";
 import { DType, dtypeFamily, promoteDTypes } from "../dtypes";
 import { DEFAULT_LIMITS, type Limits } from "./limits";
 
@@ -186,8 +187,10 @@ export interface OpSpec {
    * literal, but the symbolic checks treat it as unknown, which is what keeps
    * `conv` over `H` followed by `reshape(shape=[H/2])` from being refuted by an
    * `8` that only looked like a literal.
+   * The formal pass supplies a comparison context for operations, such as
+   * broadcasting, whose extent can come from different operands after rebinding.
    */
-  inferSymShapes?(inSyms: Sym[][], ctx: OpCtx): (Sym | null)[][];
+  inferSymShapes?(inSyms: Sym[][], ctx: OpCtx, comparison?: DimContext): (Sym | null)[][];
 
   /**
    * The extents this operation requires to be equal, as expressions over the

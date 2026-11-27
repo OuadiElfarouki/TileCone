@@ -87,6 +87,22 @@ export function tilePlan(
   return { graph, families, frontier, steps: declared };
 }
 
+/**
+ * Why `tile` cannot tile `tensorId` on its own, or null when it can: the
+ * tensor must exist and be computed, the tile must match its rank with
+ * positive integer extents, and the task count must be a safe integer. Only a
+ * `PlanError` is a reason; anything else thrown is a fault and propagates.
+ */
+export function checkTile(graph: ResolvedGraph, tensorId: string, tile: readonly number[]): PlanError | null {
+  try {
+    tilePlan(graph, { [tensorId]: tile });
+    return null;
+  } catch (e) {
+    if (e instanceof PlanError) return e;
+    throw e;
+  }
+}
+
 /** The family a task belongs to, after checking that the task names one of its tiles. */
 export function familyOf(plan: TilePlan, task: TaskRef): TileFamily {
   const family = plan.families.get(task.tensorId);

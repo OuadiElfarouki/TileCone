@@ -3,7 +3,7 @@
 import { getOp } from "./ops/index";
 import { canonicalAttrs, checkAttrs } from "./ops/kinds";
 import { dimSymbols, GraphError, GraphErrorSubject, GraphWarning, resolveShape, Shape, Sym } from "./shapes";
-import { compareDims, dimCache } from "./dim-algebra";
+import { compareDims, dimCache, type DimContext } from "./dim-algebra";
 import { DTYPES, DTYPE_BYTES, DType, type DTypeWidening } from "./dtypes";
 import type { AxisNames, Cardinality, OpCtx, SymEquality } from "./ops/types";
 
@@ -293,6 +293,10 @@ class FormalShapes {
     return this.shapes.get(id)!;
   }
 
+  get comparison(): DimContext {
+    return { opaque: this.unknowns, definitions: this.definitions, cache: this.cache };
+  }
+
   /** Per axis of a tensor, whether its extent has an expression free of
    * unknowns: one that holds for every binding, not only this one. */
   proven(id: string): boolean[] {
@@ -338,7 +342,7 @@ class FormalShapes {
  */
 function symEqualityWarnings(node: Node, equalities: SymEquality[], formal: FormalShapes): GraphWarning[] {
   const warnings: GraphWarning[] = [];
-  const context = { opaque: formal.unknowns, definitions: formal.definitions, cache: formal.cache };
+  const context = formal.comparison;
   const isOne = (sym: Sym) => compareDims(sym, 1, context) === "same";
   for (const eq of equalities) {
     if (eq.orOne && (isOne(eq.left) || (eq.orOne === "either" && isOne(eq.right)))) continue;
@@ -840,7 +844,7 @@ export function resolveGraph(source: Graph): ResolvedGraph {
     try {
       if (spec.symEqualities)
         warnings.push(...symEqualityWarnings(n, spec.symEqualities(formalIn, formalCtx), formal));
-      if (spec.inferSymShapes) formalOut = spec.inferSymShapes(formalIn, formalCtx);
+      if (spec.inferSymShapes) formalOut = spec.inferSymShapes(formalIn, formalCtx, formal.comparison);
     } catch (e) {
       if (e instanceof GraphError) throw e;
       throw new GraphError(
@@ -920,7 +924,16 @@ export function resolveGraph(source: Graph): ResolvedGraph {
   for (const [id, tensor] of Object.entries(g.tensors)) {
     const { resolved, symShape } = tensor;
     if (!resolved || !symShape) throw new Error(`Unresolved tensor after inference: ${id}`);
-    tensors[id] = { ...tensor, resolved, symShape, symProven: formal.proven(id) };
+    // A proof belongs to the expression it established. Display inference may
+    // have picked another operand at the current binding.
+    const symProven = formal.proven(id);
+    const provenShape = formal.get(id);
+    tensors[id] = {
+      ...tensor,
+      resolved,
+      symShape: symShape.map((sym, axis) => symProven[axis] ? provenShape[axis] : sym),
+      symProven,
+    };
   }
 
   return {

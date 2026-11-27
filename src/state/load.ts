@@ -5,7 +5,7 @@ import { validateSelection } from "../core/executor";
 import { Graph, ResolvedGraph } from "../core/graph";
 import { familyOf, tilePlan } from "../core/plan/plan";
 import { checkSteps } from "../core/plan/steps";
-import { DEFAULT_BUDGET, isBudget } from "../core/plan/presets";
+import { DEFAULT_BUDGET } from "../core/plan/presets";
 import { fromBox } from "../core/region";
 import { EXAMPLES } from "../examples/index";
 import { BaseGraphLayout, readNodeKey } from "../view/graph/graph-scene";
@@ -17,7 +17,7 @@ import { idRecord, MAX_NODE_OFFSET, operationForTensor, withHues } from "../view
 import { planRestoreArtifact } from "../worker/analysis-jobs";
 import type { PlanRestoreArtifact } from "../worker/analysis-protocol";
 import { recompute } from "./analysis";
-import { isRates, presentRates, restoredKeptPlans, NO_PLAN } from "./plan";
+import { isBudget, isRates, presentRates, restoredKeptPlans, NO_PLAN } from "./plan";
 import { State, WorkspaceRestore } from "./types";
 
 export function loadResolvedGraph(

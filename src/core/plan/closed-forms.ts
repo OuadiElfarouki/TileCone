@@ -1,12 +1,13 @@
 /** Exact laws for direct staged contractions. Variables are separate from graph symbols. */
-import { compareDims, symProduct } from "../dim-algebra";
+import { compareDims } from "../dim-algebra";
 import { DTYPE_BYTES } from "../dtypes";
 import { nodeById } from "../graph";
 import { ELEMENTWISE_FNS } from "../ops/elementwise";
 import { getOp } from "../ops";
-import { resolveInteger, type Sym } from "../shapes";
+import { GraphError, resolveInteger, type Sym } from "../shapes";
 import { stagingOf } from "./steps";
 import type { TilePlan } from "./plan";
+import { PlanError } from "./tile-family";
 
 type Domain = "tile" | "chunk" | "taskCoord" | "stepCoord";
 export type ClosedExpr =
@@ -20,6 +21,9 @@ const product = (...args: ClosedExpr[]): ClosedExpr => {
   const flat = args.flatMap((a) => a.kind === "product" ? a.args : [a]);
   const constants = flat.filter((a) => a.kind === "dim" && typeof a.value === "number");
   const value = constants.reduce((n, a) => n * (a as { value: number }).value, 1);
+  // Folding past the safe integer range would leave a constant no evaluation
+  // can check; kept apart, evaluation reports the overflow.
+  if (!Number.isSafeInteger(value)) return { kind: "product", args: flat };
   if (value === 0) return dim(0);
   const rest = flat.filter((a) => !(a.kind === "dim" && typeof a.value === "number"));
   if (value !== 1 || !rest.length) rest.unshift(dim(value));
@@ -196,7 +200,10 @@ export function closedFormsOf(plan: TilePlan, tensorId: string): ClosedForms {
   const taskWidth = (axis: ClosedAxis): ClosedExpr => axis.role === "output" ? width(axis) : dim(axis.extent);
   const outAxes = axes.filter((axis) => axis.role === "output");
   const reduced = axes.filter((axis) => axis.role === "reduced");
-  const reducedVolume = dim(symProduct(reduced.map((axis) => axis.extent)));
+  // A product of separate extents, not one symbolic product: the reduced axes
+  // can sit in different operands, so no tensor's size bounds their volume,
+  // and evaluation checks each multiplication.
+  const reducedVolume = product(...reduced.map((axis) => dim(axis.extent)));
   const factor = sum(dim(node.inputs.length - 1), min(dim(1), sub(reducedVolume, dim(1))));
   const outputVolume = product(...outAxes.map(width));
   const taskReads = node.inputs.map((id, slot) => product(
@@ -303,43 +310,56 @@ export function closedFormsOf(plan: TilePlan, tensorId: string): ClosedForms {
 }
 
 /** Evaluate with explicit bindings. Coordinates and chunk sizes are checked against
- * the rebound dimensions before evaluating even an expression that omits them. */
+ * the rebound dimensions before evaluating even an expression that omits them.
+ * A binding outside its domain, a dimension the bindings cannot resolve, or an
+ * expression naming a variable these forms do not bind throws `PLAN_BINDING`;
+ * arithmetic on dimensions past the safe integer range throws `PLAN_SIZE`. */
 export function evaluateClosedForm(forms: AvailableClosedForms, expr: ClosedExpr, bindings: ClosedBindings): number {
   const params: Record<string, number> = { ...bindings.params };
-  for (const [name, value] of Object.entries(params)) if (!Number.isSafeInteger(value) || value <= 0) throw new Error(`invalid parameter ${name}`);
+  // A dimension the bindings leave unbound, divide by zero or push past the
+  // safe integer range is a binding the forms do not admit.
+  const resolve = (s: Sym, what: string): number => {
+    try {
+      return resolveInteger(s, params);
+    } catch (e) {
+      if (e instanceof GraphError) throw new PlanError("PLAN_BINDING", `the bindings give no ${what}: ${e.message}`);
+      throw e;
+    }
+  };
+  for (const [name, value] of Object.entries(params)) if (!Number.isSafeInteger(value) || value <= 0) throw new PlanError("PLAN_BINDING", `invalid parameter ${name}: must be a positive safe integer`);
   for (const [name, definition] of Object.entries(forms.definitions)) {
-    const value = resolveInteger(definition, params);
-    if (value <= 0) throw new Error(`invalid derived dimension ${name}`);
+    const value = resolve(definition, `derived dimension ${name}`);
+    if (value <= 0) throw new PlanError("PLAN_BINDING", `invalid derived dimension ${name}: must be positive`);
     params[name] = value;
   }
-  const checked = (n: number): number => { if (!Number.isSafeInteger(n)) throw new Error("unsafe closed-form arithmetic"); return n; };
+  const checked = (n: number): number => { if (!Number.isSafeInteger(n)) throw new PlanError("PLAN_SIZE", "a closed-form value is past the safe integer range"); return n; };
   const values: Record<Domain, Record<string, number>> = { tile: {}, chunk: {}, taskCoord: {}, stepCoord: {} };
   for (const domain of ["tile", "chunk", "taskCoord", "stepCoord"] as const) {
     for (const key of Object.keys(bindings[domain] ?? {})) {
       const axis = forms.axes.find((a) => a.label === key);
       const allowed = axis && (domain === "tile" || domain === "taskCoord" ? axis.role === "output" : axis.role === "reduced");
-      if (!allowed) throw new Error(`unknown ${domain} variable ${key}`);
+      if (!allowed) throw new PlanError("PLAN_BINDING", `unknown ${domain} variable ${key}`);
     }
   }
   for (const axis of forms.axes) {
-    const extent = resolveInteger(axis.extent, params);
-    if (!Number.isSafeInteger(extent) || extent <= 0) throw new Error(`invalid extent for ${axis.label}`);
+    const extent = resolve(axis.extent, `extent for ${axis.label}`);
+    if (!Number.isSafeInteger(extent) || extent <= 0) throw new PlanError("PLAN_BINDING", `invalid extent for ${axis.label}`);
     const sizeDomain = axis.role === "output" ? "tile" : "chunk";
     const coordDomain = axis.role === "output" ? "taskCoord" : "stepCoord";
     const size = bindings[sizeDomain]?.[axis.label] ?? axis.defaultSize ?? (axis.role === "reduced" ? extent : undefined);
     if (size === undefined || !Number.isSafeInteger(size) || size <= 0 || (axis.role === "reduced" && size > extent))
-      throw new Error(`invalid ${sizeDomain} for ${axis.label}`);
+      throw new PlanError("PLAN_BINDING", `invalid ${sizeDomain} for ${axis.label}`);
     const coord = bindings[coordDomain]?.[axis.label] ?? 0;
-    if (!Number.isSafeInteger(coord) || coord < 0 || coord >= Math.ceil(extent / size)) throw new Error(`invalid ${coordDomain} for ${axis.label}`);
+    if (!Number.isSafeInteger(coord) || coord < 0 || coord >= Math.ceil(extent / size)) throw new PlanError("PLAN_BINDING", `invalid ${coordDomain} for ${axis.label}`);
     values[sizeDomain][axis.label] = size;
     values[coordDomain][axis.label] = coord;
   }
   const visit = (e: ClosedExpr): number => {
     switch (e.kind) {
-      case "dim": return checked(resolveInteger(e.value, params));
+      case "dim": return checked(resolve(e.value, `dimension ${String(e.value)}`));
       case "variable": {
         const n = values[e.domain][e.axis];
-        if (n === undefined) throw new Error(`unknown variable ${e.domain}.${e.axis}`);
+        if (n === undefined) throw new PlanError("PLAN_BINDING", `unknown variable ${e.domain}.${e.axis}`);
         return n;
       }
       case "sum": return e.args.reduce((n, a) => checked(n + visit(a)), 0);

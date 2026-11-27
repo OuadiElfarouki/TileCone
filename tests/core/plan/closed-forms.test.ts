@@ -4,6 +4,7 @@ import { compileDSL } from "../../../src/parse/compiler";
 import { tilePlan } from "../../../src/core/plan/plan";
 import { interfaceOf, taskSupplyOf } from "../../../src/core/plan/interfaces";
 import { payloadOf, stepOf, stepPayload, taskSteps } from "../../../src/core/plan/steps";
+import { PlanError } from "../../../src/core/plan/tile-family";
 import { closedFormsOf, evaluateClosedForm, formatClosedForm, type AvailableClosedForms } from "../../../src/core/plan/closed-forms";
 
 const graph = (m: number, n: number, k: number) => compileDSL(`M = ${m}\nN = ${n}\nK = ${k}\nA = Tensor(M, K, dtype=float16)\nB = Tensor(K, N, dtype=float16)\nC = matmul(A, B)\n`).resolved;
@@ -41,9 +42,26 @@ describe("closed forms", () => {
   });
   it("rejects invalid coordinates, sizes and arithmetic", () => {
     const f = available(closedFormsOf(tilePlan(graph(5, 7, 5), { C: [3, 4] }, { C: { chunk: { k: 2 } } }), "C"));
-    expect(() => evaluateClosedForm(f, f.task.flops, { ...f.defaults, taskCoord: { m: 2, n: 0 } })).toThrow();
-    expect(() => evaluateClosedForm(f, f.step.flops, { ...f.defaults, chunk: { k: 0 } })).toThrow();
-    expect(() => evaluateClosedForm(f, f.taskCount, { ...f.defaults, params: { M: Number.MAX_SAFE_INTEGER, N: 7, K: 5 }, tile: { m: 1, n: 1 } })).toThrow();
+    const code = (fn: () => unknown) => {
+      try { fn(); } catch (e) { return e instanceof PlanError ? e.code : "not a PlanError"; }
+      return null;
+    };
+    expect(code(() => evaluateClosedForm(f, f.task.flops, { ...f.defaults, taskCoord: { m: 2, n: 0 } }))).toBe("PLAN_BINDING");
+    expect(code(() => evaluateClosedForm(f, f.step.flops, { ...f.defaults, chunk: { k: 0 } }))).toBe("PLAN_BINDING");
+    expect(code(() => evaluateClosedForm(f, f.step.flops, { ...f.defaults, tile: { k: 2 } }))).toBe("PLAN_BINDING");
+    expect(code(() => evaluateClosedForm(f, f.task.flops, { ...f.defaults, params: { ...f.defaults.params, M: 0 } }))).toBe("PLAN_BINDING");
+    expect(code(() => evaluateClosedForm(f, f.taskCount, { ...f.defaults, params: { M: Number.MAX_SAFE_INTEGER, N: 7, K: 5 }, tile: { m: 1, n: 1 } }))).toBe("PLAN_SIZE");
+    // Reduced axes in different operands: each tensor is small, their volume
+    // is 2^54, whether the extents are symbols or numbers.
+    for (const inputs of [
+      "K = 134217728\nL = 134217728\nA = Tensor(4, K, dtype=float16)\nB = Tensor(L, 4, dtype=float16)\n",
+      "A = Tensor(4, 134217728, dtype=float16)\nB = Tensor(134217728, 4, dtype=float16)\n",
+    ]) {
+      const wide = available(closedFormsOf(tilePlan(compileDSL(inputs + 'C = einsum("ik,lj->ij", A, B)\n').resolved, { C: [4, 4] }), "C"));
+      expect(code(() => evaluateClosedForm(wide, wide.step.flops, wide.defaults))).toBe("PLAN_SIZE");
+    }
+    const { M: _, ...withoutM } = f.defaults.params;
+    expect(code(() => evaluateClosedForm(f, f.task.flops, { ...f.defaults, params: withoutM }))).toBe("PLAN_BINDING");
   });
 
   it("rebinds tile and chunk sizes with simultaneous output and reduction tails", () => {
@@ -136,6 +154,24 @@ describe("closed forms", () => {
   it("refuses aliases equal only at the current binding", () => {
     const g = compileDSL(`M = 4\nN = 4\nA = Tensor(3, M)\nB = Tensor(N, 5)\nC = matmul(A, B)`).resolved;
     expect(closedFormsOf(tilePlan(g, { C: [2, 2] }), "C").status).toBe("unavailable");
+  });
+
+  it("refuses binding-dependent broadcast extents across a tiled operand", () => {
+    const build = (n: number, m: number, firstExtent = "N", secondExtent = "M") => {
+      const source = `N = ${n}\nM = ${m}\nA = Tensor(${firstExtent}, 4)\nB = Tensor(${secondExtent}, 4)\nU = add(A, B)\nW = Tensor(4, 3)\nY = matmul(U, W)`;
+      return tilePlan(compileDSL(source).resolved, { U: [1, 4], Y: [1, 3] });
+    };
+    const coincident = build(2, 2);
+    const rebound = build(1, 3);
+    expect(coincident.families.get("Y")!.count).toBe(2);
+    expect(rebound.families.get("Y")!.count).toBe(3);
+    expect(coincident.graph.tensors.U.symProven).toEqual([false, true]);
+    expect(closedFormsOf(coincident, "Y").status).toBe("unavailable");
+
+    const fixedSingleton = build(1, 1, "M/M", "N");
+    expect(fixedSingleton.graph.tensors.U.symShape).toEqual(["N", 4]);
+    const forms = available(closedFormsOf(fixedSingleton, "Y"));
+    expect(evaluateClosedForm(forms, forms.taskCount, { ...forms.defaults, params: { N: 3, M: 2 } })).toBe(3);
   });
   it("proves derived dimensions and supports a tiled operand", () => {
     const source = (h: number, d: number) => `H = ${h}\nD = ${d}\nE = H*D\nA = Tensor(3, E)\nB = Tensor(H*D, 5)\nP = relu(A)\nC = matmul(P, B)`;

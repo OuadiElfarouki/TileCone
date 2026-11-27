@@ -17,6 +17,7 @@ import {
   type ClosedExpr,
 } from "../core/plan/closed-forms";
 import type { TilePlan } from "../core/plan/plan";
+import { PlanError } from "../core/plan/tile-family";
 
 export type LawRow = Readonly<{
   label: string;
@@ -42,8 +43,11 @@ export type PlanLaws =
 const valueOf = (forms: AvailableClosedForms, expr: ClosedExpr): number | null => {
   try {
     return evaluateClosedForm(forms, expr, forms.defaults);
-  } catch {
-    return null; // past safe integers, or a binding the form does not admit
+  } catch (e) {
+    // Past safe integers, or a binding the form does not admit; anything else
+    // is a fault in the form.
+    if (e instanceof PlanError) return null;
+    throw e;
   }
 };
 

@@ -125,6 +125,19 @@ describe("the operations that declare a domain", () => {
 });
 
 describe("iteration boxes against the terms", () => {
+  it("projects a box with an empty uncarried axis to no operand elements", () => {
+    const c = eq("ij,k,->i", [2, 3], [4], []);
+    const d = c.spec.iteration!(c.ctx);
+    const iterBox = fullIterationBox(d).map((interval, axis) =>
+      d.axes[axis].label === "j" ? iv(1, 1) : interval
+    );
+    const truth = termsOf(c).filter((term) => inIterBox(d, term, iterBox));
+    expect(truth).toEqual([]);
+    d.inputs.forEach((_, slot) => {
+      expect(projectInput(d, slot, iterBox, DEFAULT_LIMITS.diagEnum)).toEqual(empty(c.ctx.inShapes[slot].length));
+    });
+  });
+
   for (const c of CASES)
     it(c.name, () => {
       const d = c.spec.iteration!(c.ctx);

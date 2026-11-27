@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import type { ResolvedGraph, ResolvedTensor } from "../../core/graph";
-import { tilePlan } from "../../core/plan/plan";
+import { checkTile } from "../../core/plan/plan";
 import { useStore } from "../../state/store";
 import { axisName } from "../../view/tensor/shape-label";
 import { defaultPlanTile } from "../../view/tensor/seeds";
@@ -30,12 +30,7 @@ export function parseTileExtent(text: string): number | null {
 
 /** Validation includes the task count, which must also fit a safe integer. */
 function validTile(graph: ResolvedGraph, id: string, tile: number[]): boolean {
-  try {
-    tilePlan(graph, { [id]: tile });
-    return true;
-  } catch {
-    return false;
-  }
+  return checkTile(graph, id, tile) === null;
 }
 
 /** One field per axis of an existing family's tile, applied as a plan edit. */

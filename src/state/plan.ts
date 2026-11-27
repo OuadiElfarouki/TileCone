@@ -2,10 +2,11 @@
 
 import { producerNode, ResolvedGraph } from "../core/graph";
 import { PlanReport, taskSupplyOf } from "../core/plan/interfaces";
-import { StepSpec, TaskRef, TilePlan, tilePlan } from "../core/plan/plan";
+import { checkTile, StepSpec, TaskRef, TilePlan, tilePlan } from "../core/plan/plan";
+import type { Budget } from "../core/plan/sweep";
 import { replayDepthLimit } from "../core/plan/replay";
 import { stagingOf } from "../core/plan/steps";
-import { isTile } from "../core/plan/tile-family";
+import { isTile, PlanError } from "../core/plan/tile-family";
 import { defaultPlanTile } from "../view/tensor/seeds";
 import { idRecord, operationForTensor } from "../view/workspace";
 import { recordWorkspace, sameNumbers, sameSteps, sameTask, sameTiles } from "./history";
@@ -33,6 +34,29 @@ export function replayDepthOf(state: Pick<State, "plan" | "planTask" | "replayDe
 /** Tasks across every family of a plan. */
 export const planTaskCount = (plan: TilePlan): number =>
   [...plan.families.values()].reduce((n, family) => n + family.count, 0);
+
+/* What the engineer states for the Plan view - the budget and the rates - is
+   checked here, where a field edit or a restored link hands it to the store.
+   The core functions that read them check their own inputs as well and throw
+   a coded PlanError; these say whether a statement is one to keep. */
+
+/** A stated budget: a step bound of at least one byte and, when present, an
+ * accumulator bound of at least one byte, both finite; nothing else present.
+ * An absent accumulator bound is none. */
+export function isBudget(value: unknown): value is Budget {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const bytes = (n: unknown) => typeof n === "number" && Number.isFinite(n) && n >= 1;
+  const budget = value as Record<string, unknown>;
+  return (
+    bytes(budget.stepBytes) &&
+    Object.entries(budget).every(([key, field]) =>
+      key === "stepBytes" ? true : key === "accumulatorBytes" ? field === undefined || bytes(field) : false
+    )
+  );
+}
+
+export const sameBudget = (a: Budget, b: Budget): boolean =>
+  a.stepBytes === b.stepBytes && a.accumulatorBytes === b.accumulatorBytes;
 
 /**
  * The rates the engineer states for the time bound, plus how many SMs the
@@ -139,14 +163,8 @@ export function derivePlan(
     };
   }
   const valid = Object.create(null) as Record<string, number[]>;
-  for (const [tensorId, tile] of Object.entries(tiles)) {
-    try {
-      tilePlan(resolved, { [tensorId]: tile });
-      valid[tensorId] = tile;
-    } catch {
-      // not plannable on this graph
-    }
-  }
+  // A tile not plannable on this graph is dropped.
+  for (const [tensorId, tile] of Object.entries(tiles)) if (!checkTile(resolved, tensorId, tile)) valid[tensorId] = tile;
   if (!Object.keys(valid).length) return NO_PLAN;
   /* A step declaration names the loop axes of the contraction its tensor's
      tasks perform, and which contraction that is depends on the tiling: fusing
@@ -159,7 +177,8 @@ export function derivePlan(
     try {
       stagingOf(tilePlan(resolved, valid, { [tensorId]: spec }), tensorId);
       fitting[tensorId] = spec;
-    } catch {
+    } catch (e) {
+      if (!(e instanceof PlanError)) throw e;
       // outdated by the tiling; dropped
     }
   }
@@ -250,11 +269,8 @@ export function inspectTask(
   element: number[]
 ): void {
   const resolved = state.resolved!;
-  try {
-    tilePlan(resolved, { [tensorId]: tile });
-  } catch {
-    return; // callers offer extents from a gesture or a field; an invalid one changes nothing
-  }
+  // Callers offer extents from a gesture or a field; an invalid one changes nothing.
+  if (checkTile(resolved, tensorId, tile)) return;
   const task = { tensorId, coord: tileContaining(tile, element) };
   const settled =
     sameNumbers(state.planTiles[tensorId] ?? [], tile) && sameTask(state.planTask, task);

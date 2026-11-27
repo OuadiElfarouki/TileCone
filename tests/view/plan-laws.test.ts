@@ -56,3 +56,21 @@ describe("a tiled tensor's closed forms as listed", () => {
     expect(planLaws(tilePlan(g, { Y: [2, 2] }), "Y")).toMatchObject({ status: "unavailable" });
   });
 });
+
+describe("closed forms whose reduced volume passes the safe integer range", () => {
+  // The reduced axes sit in different operands, so each tensor is small while
+  // their product is 2^54.
+  const cases: [string, string][] = [
+    ["symbolic extents", "K = 134217728\nL = 134217728\nA = Tensor(4, K, dtype=float16)\nB = Tensor(L, 4, dtype=float16)\n"],
+    ["numeric extents", "A = Tensor(4, 134217728, dtype=float16)\nB = Tensor(134217728, 4, dtype=float16)\n"],
+  ];
+  for (const [name, inputs] of cases)
+    it(`${name}: lists the laws and leaves the values it cannot reach unevaluated`, () => {
+      const plan = tilePlan(compileDSL(inputs + 'C = einsum("ik,lj->ij", A, B)\n').resolved, { C: [4, 4] });
+      const laws = planLaws(plan, "C");
+      expect(laws.status).toBe("available");
+      if (laws.status !== "available") return;
+      const rows = [...laws.full, ...laws.family];
+      expect(rows.some((row) => row.value === null)).toBe(true);
+    });
+});

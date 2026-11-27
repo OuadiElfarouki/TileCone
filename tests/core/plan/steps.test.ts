@@ -25,6 +25,7 @@ import { PlanError } from "../../../src/core/plan/tile-family";
 import {
   familyPayload,
   payloadOf,
+  checkStepDeclaration,
   checkSteps,
   stagingOf,
   stepOf,
@@ -95,6 +96,39 @@ describe("the GEMM fixture", () => {
     const s = staged(ragged, task);
     expect(s.staging.steps).toBe(3);
     expect(stepOf(ragged, s, 2).box[1]).toEqual({ lo: 400, hi: 512 });
+  });
+});
+
+describe("step arithmetic outside the safe integer range", () => {
+  const graph = graphOf('A = Tensor(100000001)\nB = Tensor(100000003)\nY = einsum("i,j->", A, B)');
+  const task = { tensorId: "Y", coord: [] };
+
+  it("rejects a step count above the safe integer range", () => {
+    const plan = tilePlan(graph, { Y: [] }, { Y: { chunk: { i: 1, j: 1 } } });
+    expect(code(() => checkSteps(plan))).toBe("PLAN_STEPS");
+    expect(() => taskSteps(plan, task)).toThrow(/step count.*safe integer range/);
+
+    const largerChunks = tilePlan(graph, { Y: [] }, { Y: { chunk: { i: 2, j: 1 } } });
+    const steps = staged(largerChunks, task);
+    expect(steps.staging.steps).toBe(5000000250000003);
+    expect(stepOf(largerChunks, steps, steps.staging.steps - 1).coord).toEqual([50000000, 100000002]);
+    expect(checkStepDeclaration(largerChunks, "Y", plan.steps.get("Y")!)).toMatchObject({ code: "PLAN_STEPS" });
+    expect(checkStepDeclaration(largerChunks, "Y", null)).toBeNull();
+  });
+
+  it("reports the same unknown FLOPs for a whole reduction and its single step", () => {
+    const plan = tilePlan(graph, { Y: [] });
+    const total = flopsOver(graph, taskDemand(plan, task).tensors).flops;
+    expect(total).toMatchObject({ status: "unknown", value: null });
+    expect(stepOf(plan, staged(plan, task), 0).flops).toEqual(total);
+  });
+
+  it("reports an accumulator larger than the safe byte range as unknown", () => {
+    const wide = graphOf('A = Tensor(2251799813685249, 1, dtype=float16)\nB = Tensor(1, 1, dtype=float16)\nY = matmul(A, B)');
+    const plan = tilePlan(wide, { Y: [2251799813685249, 1] });
+    const steps = staged(plan, { tensorId: "Y", coord: [0, 0] });
+    expect(steps.accumulator.bytes).toMatchObject({ status: "unknown", value: null });
+    expect(familyPayload(plan, "Y")).toMatchObject({ accumulatorBytes: steps.accumulator.bytes });
   });
 });
 

@@ -207,6 +207,11 @@ export const padOp: OpSpec = {
     const { pads, mode } = attrs as PadAttrs;
     const sh = inShapes[0];
     if (pads.length !== sh.length) throw new Error("pad: pads rank mismatch");
+    if (mode === "edge")
+      sh.forEach((extent, axis) => {
+        if (extent === 0 && pads[axis].some((width) => width > 0))
+          throw new Error(`pad edge: cannot extend empty axis ${axis}`);
+      });
     if (mode === "reflect")
       sh.forEach((e, ax) => {
         if (pads[ax][0] > e - 1 || pads[ax][1] > e - 1)
