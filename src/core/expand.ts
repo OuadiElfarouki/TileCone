@@ -40,7 +40,15 @@ export function expandNode(g: Graph, nodeId: string): Graph {
   const idx = out.nodes.findIndex((n) => n.id === nodeId);
   if (idx < 0) throw new Error(`no node "${nodeId}"`);
   const node = out.nodes[idx];
-  const tensorIds = new Set(Object.keys(out.tensors));
+  // One namespace in the DSL: a generated tensor must avoid every tensor's id
+  // and name, and every size parameter and shape definition, or the expanded
+  // graph prints as source that assigns a name twice.
+  const tensorIds = new Set([
+    ...Object.keys(out.tensors),
+    ...Object.values(out.tensors).map((t) => t.name),
+    ...Object.keys(out.params),
+    ...Object.keys(out.derived ?? {}),
+  ]);
   const nodeIds = new Set(out.nodes.filter((_, i) => i !== idx).map((candidate) => candidate.id));
   const mk = (suffix: string, shape: (string | number)[], like: Tensor): Tensor => {
     const id = freshId(`${nodeId}$${suffix}`, tensorIds);

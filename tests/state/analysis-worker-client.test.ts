@@ -52,7 +52,7 @@ describe("analysis worker client", () => {
     await expect(query).resolves.toHaveProperty("frames");
   });
 
-  it("retires a stale layout when compilation replaces the graph", async () => {
+  it("retires a stale layout when a compiled graph is adopted", async () => {
     const client = await import("../../src/state/analysis-worker-client");
     const compiled = compileArtifact(CHAIN);
     if (!compiled.ok) throw new Error(compiled.diagnostics[0].message);
@@ -62,6 +62,9 @@ describe("analysis worker client", () => {
     const compileWorker = FakeWorker.instances[1];
     compileWorker.respond({ id: compileWorker.messages[0].id, kind: "compile", result: { ok: true, graphId: 42, artifact: compiled.artifact } });
     await compilation;
+    // A build changes nothing until the store adopts it.
+    expect(layoutWorker.terminated).toBe(false);
+    client.adoptCompiledGraph(42, compiled.artifact.resolved);
     expect(layoutWorker.terminated).toBe(true);
     expect(client.isAnalysisCancelled(await layout)).toBe(true);
   });
@@ -80,7 +83,7 @@ describe("analysis worker client", () => {
     await expect(current).resolves.toEqual({ ok: false, diagnostics: [] });
   });
 
-  it("keeps compilation off the query queue and replaces stale analysis after compile", async () => {
+  it("keeps compilation off the query queue and replaces stale analysis when a build is adopted", async () => {
     const client = await import("../../src/state/analysis-worker-client");
     const compiled = compileArtifact(CHAIN);
     if (!compiled.ok) throw new Error(compiled.diagnostics[0].message);
@@ -108,6 +111,8 @@ describe("analysis worker client", () => {
     });
 
     await expect(compile).resolves.toMatchObject({ ok: true, graphId: 42 });
+    expect(oldQuery.terminated).toBe(false);
+    client.adoptCompiledGraph(42, compiled.artifact.resolved);
     expect(client.isAnalysisCancelled(await family)).toBe(true);
     expect(oldQuery.terminated).toBe(true);
     expect(FakeWorker.instances[2].messages[0]).toMatchObject({

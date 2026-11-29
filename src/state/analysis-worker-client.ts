@@ -126,7 +126,14 @@ function cancelPending(lane: WorkerLane, task: string): void {
   discardLane(lane, new AnalysisCancelledError(`superseded ${task}`));
 }
 
-function registerQueryGraph(graphId: number, graph: ResolvedGraphData): void {
+/**
+ * Install a graph the compile lane built: end every job on the previous graph
+ * and give the query lane the new one. The store calls this when it adopts a
+ * build, not when the build arrives. A build it discards - the draft was
+ * edited, or a restore no longer matches the workspace - must leave the
+ * graph the user is inspecting, and its plan, layout and sweep jobs, alone.
+ */
+export function adoptCompiledGraph(graphId: number, graph: ResolvedGraphData): void {
   discardLane(layoutLane, new AnalysisCancelledError("the compiled graph changed"));
   discardLane(queryLane, new AnalysisCancelledError("the compiled graph changed"));
   discardLane(sweepLane, new AnalysisCancelledError("the compiled graph changed"));
@@ -201,23 +208,22 @@ function takeQueryLane(
   return graphForLane(queryLane, graphId, graph);
 }
 
+/** A compile-lane build; the store passes a build it installs to
+ * `adoptCompiledGraph`. A later compile supersedes this one. */
 export async function compileInWorker(source: string): Promise<CompileJobResult> {
   cancelPending(compileLane, "compilation");
   const response = await send(compileLane, { kind: "compile", source });
   if (response.kind !== "compile") throw new Error("analysis worker returned the wrong response");
-  if (response.result.ok) {
-    registerQueryGraph(response.result.graphId, response.result.artifact.resolved);
-  }
   return response.result;
 }
 
-/** A restore is one latest-wins compile-lane transaction. Inspector retries
- * remain on the query lane and cannot interrupt its kept-plan measurements. */
+/** A restore is one latest-wins compile-lane transaction, adopted like a
+ * compile. Inspector retries remain on the query lane and cannot interrupt its
+ * kept-plan measurements. */
 export async function restoreInWorker(source: string, plan: PlanRestoreRequest): Promise<RestoreJobResult> {
   cancelPending(compileLane, "workspace restore");
   const response = await send(compileLane, { kind: "restore", source, plan });
   if (response.kind !== "restore") throw new Error("analysis worker returned the wrong response");
-  if (response.result.ok) registerQueryGraph(response.result.graphId, response.result.artifact.resolved);
   return response.result;
 }
 

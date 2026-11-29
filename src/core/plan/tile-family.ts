@@ -51,6 +51,14 @@ export class PlanError extends Error {
 }
 
 /**
+ * The tile of one box covering the whole tensor. A tile extent is positive, so
+ * an empty axis takes extent 1; any extent there gives the same, no tiles.
+ */
+export function wholeTile(shape: readonly number[]): number[] {
+  return shape.map((extent) => Math.max(1, extent));
+}
+
+/**
  * Tile `shape` with boxes of extent `tile`. A tile extent larger than its axis
  * gives one tile covering the whole axis.
  */

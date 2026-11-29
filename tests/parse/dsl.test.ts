@@ -144,6 +144,20 @@ Z = reshape(Y, [B, E*1])
     }
   });
 
+  it("writes a node after the producers it reads, whatever the node list's order", () => {
+    const byId = (g: Graph) => {
+      const s = strip(g);
+      return { ...s, nodes: [...s.nodes].sort((a: { id: string }, b: { id: string }) => a.id.localeCompare(b.id)) };
+    };
+    for (const ex of EXAMPLES) {
+      const g1 = parseDSL(ex.dsl);
+      const reversed: Graph = { ...g1, nodes: [...g1.nodes].reverse() };
+      resolveGraph(reversed); // a valid graph in this order
+      const g2 = parseDSL(toDSL(reversed));
+      expect(byId(g2), ex.name).toEqual(byId(g1));
+    }
+  });
+
   it("JSON loader validates schema", () => {
     expect(() => parseGraphJSON("{ not json")).toThrow(/invalid JSON/);
     expect(() => parseGraphJSON(`{"nodes": [{"id": 5}], "tensors": {}}`)).toThrow(/schema errors/);

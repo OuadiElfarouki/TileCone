@@ -140,6 +140,34 @@ function canonicalAttrsByNode(g: Graph): Map<string, Attrs> {
   return new Map((resolved?.topo ?? []).map((node) => [node.id, node.attrs]));
 }
 
+/**
+ * The nodes in an order the DSL can read: each after the producers of its
+ * inputs. A graph's node list need not be in that order - a JSON graph is
+ * resolved in any order - so the list is kept wherever it already is one, and
+ * otherwise a node is written as soon as everything it reads has been. A cycle
+ * has no such order.
+ */
+function printOrder(g: Graph): Node[] {
+  const producerOf = new Map<string, number>();
+  g.nodes.forEach((n, i) => n.outputs.forEach((t) => producerOf.set(t, i)));
+  const written = new Array<boolean>(g.nodes.length).fill(false);
+  const order: Node[] = [];
+  while (order.length < g.nodes.length) {
+    const next = g.nodes.findIndex(
+      (n, i) =>
+        !written[i] &&
+        n.inputs.every((t) => {
+          const p = producerOf.get(t);
+          return p === undefined || written[p];
+        })
+    );
+    if (next < 0) throw new Error("the graph has a cycle, so no DSL writes it");
+    written[next] = true;
+    order.push(g.nodes[next]);
+  }
+  return order;
+}
+
 export function toDSL(g: Graph): string {
   const lines: string[] = [];
   for (const [name, value] of Object.entries(g.params)) lines.push(`${name} = ${value}`);
@@ -158,7 +186,7 @@ export function toDSL(g: Graph): string {
     );
   }
   const canonical = canonicalAttrsByNode(g);
-  for (const n of g.nodes) {
+  for (const n of printOrder(g)) {
     const outNames = n.outputs.map((o) => g.tensors[o].name);
     const inNames = n.inputs.map((i) => g.tensors[i].name);
     if (n.op === SUBSCRIPT_OP) {

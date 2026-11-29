@@ -145,6 +145,17 @@ function findContraction(
   }
 }
 
+/**
+ * The steps one reduced axis of `extent` takes in chunks of `chunk`. An empty
+ * reduced axis sums nothing, in one empty step: a chunk can only be declared
+ * from 1 to the extent, so the chunk is 0 only on an empty axis taken whole.
+ * The sweep counts its chunkings by this rule too, so its step counts are the
+ * ones the plan's steps have.
+ */
+export function axisSteps(extent: number, chunk: number): number {
+  return chunk === 0 ? 1 : Math.ceil(extent / chunk);
+}
+
 function buildStaging(plan: TilePlan, tensorId: string): Internal {
   const { graph } = plan;
   const name = (id: string) => graph.tensors[id].name ?? id;
@@ -196,9 +207,7 @@ function buildStaging(plan: TilePlan, tensorId: string): Internal {
     const axis = domain.axes.findIndex((a) => a.label === label);
     const extent = domain.axes[axis].extent;
     const size = chunk[label] ?? extent;
-    // An empty reduced axis sums nothing, in one empty step: a chunk can only
-    // be declared from 1 to the extent, so the size is 0 only here.
-    return { axis, label, extent, chunk: size, count: size === 0 ? 1 : Math.ceil(extent / size) };
+    return { axis, label, extent, chunk: size, count: axisSteps(extent, size) };
   });
   const steps = reduced.reduce((n, axis) => n * axis.count, 1);
   if (!Number.isSafeInteger(steps)) fail(`the step count of "${tensorId}" exceeds the safe integer range`);

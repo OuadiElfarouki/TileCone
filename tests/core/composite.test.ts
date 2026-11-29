@@ -6,6 +6,8 @@ import { propagateBackward, propagateForward } from "../../src/core/propagate";
 import { box, fromBox, points, Region } from "../../src/core/region";
 import { flatIndex } from "../corpus/oracle";
 import { G } from "../corpus/harness";
+import { compileDSL } from "../../src/parse/compiler";
+import { parseDSL, toDSL } from "../../src/parse/dsl";
 
 function flat(r: Region | undefined, shape: number[]): Set<number> {
   const out = new Set<number>();
@@ -68,6 +70,20 @@ describe("composite expansion equivalence", () => {
     expect(expanded.tensors["sm$max"].producer).toBeUndefined();
     expect(expanded.topo.find((node) => node.id === "post")?.inputs).toEqual(["sm$max"]);
     expect(Object.keys(expanded.tensors)).toContain("sm$max$1");
+  });
+
+  it("allocates generated tensor names apart from size parameters and shape definitions", () => {
+    // The workspace prints an expanded graph and compiles it again, so a
+    // generated name equal to a parameter would assign that name twice. The
+    // node of `sm = softmax(...)` is `softmax_sm`, so its first generated
+    // names would be `softmax_sm$max` and `softmax_sm$sub`.
+    const graph = parseDSL(
+      "softmax_sm$max = 2\nsoftmax_sm$sub = softmax_sm$max + 1\nA = Tensor(softmax_sm$max, softmax_sm$sub)\nsm = softmax(A, axis=1)\n"
+    );
+    const expanded = expandNode(graph, "softmax_sm");
+    expect(Object.keys(expanded.tensors)).not.toContain("softmax_sm$max");
+    expect(Object.keys(expanded.tensors)).not.toContain("softmax_sm$sub");
+    expect(compileDSL(toDSL(expanded)).resolved.tensors.sm.resolved).toEqual([2, 3]);
   });
 
   it("softmax", () => {

@@ -1,7 +1,7 @@
 /** Graph IR: types, validation, topological sort, symbolic shape resolution. */
 
 import { getOp } from "./ops/index";
-import { canonicalAttrs, checkAttrs } from "./ops/kinds";
+import { canonicalAttrs, checkAttrs, type KindType } from "./ops/kinds";
 import { dimSymbols, GraphError, GraphErrorSubject, GraphWarning, resolveShape, Shape, Sym } from "./shapes";
 import { compareDims, dimCache, type DimContext } from "./dim-algebra";
 import { DTYPES, DTYPE_BYTES, DType, type DTypeWidening } from "./dtypes";
@@ -394,6 +394,26 @@ function validateTensorCardinality(shape: number[], dtype: DType, subject: Graph
     );
 }
 
+/** The attribute kinds whose values hold dimension expressions. */
+const EXTENT_KINDS: ReadonlySet<KindType> = new Set<KindType>(["shape", "shapes", "splitSizes", "sliceBounds"]);
+
+/**
+ * The symbols a node's attributes read: the dimension expressions in the
+ * attributes whose kind holds extents. A word anywhere else - an implied
+ * `fn: "exp"`, an enum member, an axis name - is not a symbol, even when a
+ * parameter has the same name.
+ */
+function attrSymbols(n: Node): Set<string> {
+  const into = new Set<string>();
+  const walk = (value: unknown): void => {
+    if (typeof value === "string") dimSymbols(value).forEach((name) => into.add(name));
+    else if (Array.isArray(value)) value.forEach(walk);
+  };
+  const kinds = getOp(n.op)?.attrs ?? {};
+  for (const [attr, kind] of Object.entries(kinds)) if (EXTENT_KINDS.has(kind.type)) walk(n.attrs?.[attr]);
+  return into;
+}
+
 /**
  * Remove one failed subject and everything that depended on it.
  *
@@ -408,6 +428,26 @@ function pruneSubject(g: Graph, subject: GraphErrorSubject): Graph {
   if (subject.kind === "node") {
     deadNodes.add(subject.id);
     for (const n of g.nodes) if (n.id === subject.id) n.outputs.forEach((t) => deadTensors.add(t));
+  }
+  // A failed size parameter or shape definition takes with it the definitions
+  // written over it, the declared shapes and the operations that read any of
+  // them: each would otherwise fail again on the unbound name, a second error
+  // for the one mistake. What reads none of them is still resolved and checked.
+  let params = g.params;
+  let derived = g.derived;
+  if (subject.kind === "parameter") {
+    const dead = new Set([subject.id]);
+    for (const [name, definition] of Object.entries(g.derived ?? {}))
+      if (dimSymbols(definition).some((sym) => dead.has(sym))) dead.add(name);
+    const reads = (syms: Iterable<string>) => [...syms].some((sym) => dead.has(sym));
+    params = Object.fromEntries(Object.entries(g.params).filter(([name]) => !dead.has(name)));
+    if (g.derived) derived = Object.fromEntries(Object.entries(g.derived).filter(([name]) => !dead.has(name)));
+    for (const [id, t] of Object.entries(g.tensors)) if (reads(t.shape.flatMap(dimSymbols))) deadTensors.add(id);
+    for (const n of g.nodes) {
+      if (!reads(attrSymbols(n))) continue;
+      deadNodes.add(n.id);
+      n.outputs.forEach((t) => deadTensors.add(t));
+    }
   }
 
   for (let changed = true; changed; ) {
@@ -431,8 +471,8 @@ function pruneSubject(g: Graph, subject: GraphErrorSubject): Graph {
   return {
     nodes: g.nodes.filter((n) => !deadNodes.has(n.id)),
     tensors,
-    params: g.params,
-    ...(g.derived ? { derived: g.derived } : {}),
+    params,
+    ...(derived ? { derived } : {}),
   };
 }
 
@@ -454,26 +494,35 @@ export type CollectedResolution = {
  * loop runs once per *distinct* error, which is a handful.
  *
  * An error with no locatable subject - a cycle, a malformed graph - ends the
- * loop, because there is nothing to prune and retrying would not terminate.
+ * loop, because there is nothing to prune and retrying would not terminate. A
+ * failed size parameter or shape definition is pruned with everything that
+ * reads it, so branches written without it are still checked.
  */
 export function resolveGraphCollecting(source: Graph): CollectedResolution {
   const errors: GraphError[] = [];
   let working = source;
-  // Bounded by construction (each pass prunes at least one node or tensor), but
-  // capped anyway so a future pruning bug cannot spin.
-  const limit = source.nodes.length + Object.keys(source.tensors).length + 1;
+  // Bounded by construction (each pass prunes at least one node, tensor,
+  // parameter or definition), but capped anyway so a future pruning bug cannot
+  // spin.
+  const limit =
+    source.nodes.length +
+    Object.keys(source.tensors).length +
+    Object.keys(source.params).length +
+    Object.keys(source.derived ?? {}).length +
+    1;
   for (let pass = 0; pass <= limit; pass++) {
     try {
       return { resolved: resolveGraph(working), errors };
     } catch (e) {
       if (!(e instanceof GraphError)) throw e;
       errors.push(e);
-      if (!e.subject || e.subject.kind === "parameter")
-        return { resolved: null, errors };
+      if (!e.subject) return { resolved: null, errors };
       const pruned = pruneSubject(cloneGraph(working), e.subject);
       if (
         pruned.nodes.length === working.nodes.length &&
-        Object.keys(pruned.tensors).length === Object.keys(working.tensors).length
+        Object.keys(pruned.tensors).length === Object.keys(working.tensors).length &&
+        Object.keys(pruned.params).length === Object.keys(working.params).length &&
+        Object.keys(pruned.derived ?? {}).length === Object.keys(working.derived ?? {}).length
       )
         return { resolved: null, errors };
       working = pruned;

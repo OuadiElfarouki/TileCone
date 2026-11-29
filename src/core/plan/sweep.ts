@@ -75,8 +75,8 @@ import type { BoundedCone } from "../propagate";
 import { planReport, taskSupplyFrom, type Work } from "./interfaces";
 import { planLimitsOf, type PlanLimits } from "./limits";
 import { type StepSpec, type TaskRef, taskDemand, tilePlan } from "./plan";
-import { payloadOf, type Staged, stagingOf, stepOf, stepPayload, stepsPositionFree, taskSteps } from "./steps";
-import { PlanError, tiles as tilesOf } from "./tile-family";
+import { axisSteps, payloadOf, type Staged, stagingOf, stepOf, stepPayload, stepsPositionFree, taskSteps } from "./steps";
+import { PlanError, tiles as tilesOf, wholeTile } from "./tile-family";
 
 export type Budget = Readonly<{
   /** Bytes a task may hold of its operands at a time: the limit on what one
@@ -281,7 +281,7 @@ function chunkingsOf(reduced: Staged["reduced"], cap: number): { list: { chunks:
   const list = product(perAxis)
     .map((chunks) => ({
       chunks,
-      steps: chunks.reduce((n, c, i) => n * Math.ceil(reduced[i].extent / c), 1),
+      steps: chunks.reduce((n, c, i) => n * axisSteps(reduced[i].extent, c), 1),
     }))
     .sort((a, b) => a.steps - b.steps);
   return { list, capped };
@@ -393,8 +393,10 @@ function measure(
     // every axis - a tail is shorter - so it is the largest, and it alone is
     // measured. Anything else between a read and the contraction, a tensor in
     // two slots or a diagonal makes position matter, and every step is measured.
+    // A family of no tasks (an empty output axis) probes none: every chunking
+    // reads nothing, and the fewest steps wins, as `familyPayload` reports it.
     const positionFree = stepsPositionFree(plan, staging);
-    const probed = positionFree ? [0] : tasks.map((_, i) => i);
+    const probed = positionFree ? (tasks.length ? [0] : []) : tasks.map((_, i) => i);
 
     const specOf = (chunks: number[]): StepSpec | null =>
       chunks.every((c, i) => c === reduced[i].extent)
@@ -445,8 +447,9 @@ function measure(
       // Nothing tried fits. The smallest payload of all is one element per
       // reduced axis, which the cap may have left out: if that fits, the
       // extent is within the budget by a chunking this search did not reach.
-      const ones = reduced.map(() => 1);
-      const steps = reduced.reduce((n, axis) => n * axis.extent, 1);
+      // An empty axis has no element to take one of; it stays whole.
+      const ones = reduced.map((axis) => Math.min(1, axis.extent));
+      const steps = reduced.reduce((n, axis, i) => n * axisSteps(axis.extent, ones[i]), 1);
       if (!positionFree && tasks.length * steps > limits.stepEvaluations) counts.overSteps++;
       else if (payloadWithin(specOf(ones), steps) !== null) counts.cappedUnresolved++;
       else counts.overBudget++;
@@ -507,7 +510,7 @@ export function sweepPlans(graph: ResolvedGraph, options: SweepOptions): Sweep {
       const set = [...new Set(given)].sort();
       for (const id of set)
         if (!graph.tensors[id]) throw new PlanError("PLAN_UNKNOWN_TENSOR", `unknown tensor "${id}"`);
-      tilePlan(graph, Object.fromEntries(set.map((id) => [id, [...graph.tensors[id].resolved]])));
+      tilePlan(graph, Object.fromEntries(set.map((id) => [id, wholeTile(graph.tensors[id].resolved)])));
       const key = set.join("\u0000");
       if (set.length && !seen.has(key)) {
         seen.add(key);
@@ -539,7 +542,7 @@ export function sweepPlans(graph: ResolvedGraph, options: SweepOptions): Sweep {
 
   for (let s = 0; s < searched.sets.length; s++) {
     const set = searched.sets[s];
-    const full = Object.fromEntries(set.map((id) => [id, [...graph.tensors[id].resolved]]));
+    const full = Object.fromEntries(set.map((id) => [id, wholeTile(graph.tensors[id].resolved)]));
     // Counted for this set only once it has been searched: a set dropped as
     // inexact or unfinished leaves no extents in the totals.
     const local = noCounts();
@@ -562,7 +565,7 @@ export function sweepPlans(graph: ResolvedGraph, options: SweepOptions): Sweep {
         // Which contraction a tensor's tasks perform depends on the set, not
         // on the tile extents, so the declaration is checked once per set.
         const declared = declaredFor(graph, full, tensorId, options.declared);
-        for (const tile of tileChoices(graph.tensors[tensorId].resolved.map(extentOptions))) {
+        for (const tile of tileChoices(wholeTile(graph.tensors[tensorId].resolved).map(extentOptions))) {
           const option = measure(graph, full, tensorId, tile, declared, budget, measureLimits, local);
           if (option) measured.push(option);
         }

@@ -25,7 +25,7 @@ import { graphOutputs } from "../../../src/core/graph";
 import { planReport, taskSupplyOf, type Work } from "../../../src/core/plan/interfaces";
 import { tilePlan, type StepSpec } from "../../../src/core/plan/plan";
 import { tiles as tilesOf, PlanError } from "../../../src/core/plan/tile-family";
-import { payloadOf, stagingOf, stepPayload, stepsOf, taskSteps } from "../../../src/core/plan/steps";
+import { familyPayload, payloadOf, stagingOf, stepPayload, stepsOf, taskSteps } from "../../../src/core/plan/steps";
 import { DEFAULT_PLAN_LIMITS, type PlanLimits } from "../../../src/core/plan/limits";
 import { extentOptions, sweepPlans, type Budget } from "../../../src/core/plan/sweep";
 import { planTimeBound } from "../../../src/core/plan/time-bound";
@@ -321,6 +321,28 @@ C = matmul(A, B)
     const sweep = sweepPlans(graphOf("X = Tensor()\nY = relu(X)\n"), { budget: { stepBytes: 64 } });
     expect(sweep.rows).toHaveLength(1);
     expect(sweep.rows[0].tiles).toEqual({ Y: [] });
+  });
+
+  // Empty tensors come from slices. Each row's steps must be the ones the
+  // plan's own steps report, so the sweep and the Plan Steps view agree.
+  it.each([
+    ["an empty output", "X = Tensor(4, 4)\nW = Tensor(4, 4)\nE = X[2:2, :]\nY = matmul(E, W)\n", 1],
+    ["an empty reduced axis", "X = Tensor(4, 6)\nW = Tensor(6, 4)\nS = X[:, 2:2]\nT = W[2:2, :]\nY = matmul(S, T)\n", 1],
+    ["an empty output and reduced axis", "X = Tensor(4, 6)\nW = Tensor(6, 4)\nS = X[2:2, 2:2]\nT = W[2:2, :]\nY = matmul(S, T)\n", 1],
+  ])("lists %s, with the steps its plan has", (_, src, steps) => {
+    const graph = graphOf(src);
+    const sweep = sweepPlans(graph, { budget: { stepBytes: 1 << 20 }, tiled: [["Y"]] });
+    expect(sweep.rows.length).toBeGreaterThan(0);
+    for (const row of sweep.rows) {
+      for (const tile of Object.values(row.tiles)) for (const extent of tile) expect(extent).toBeGreaterThanOrEqual(1);
+      const own = familyPayload(tilePlan(graph, row.tiles, row.steps), "Y");
+      expect(own.status).toBe("measured");
+      if (own.status !== "measured") continue;
+      expect(row.perTensor.Y.stepsPerTask).toBe(steps);
+      expect(row.perTensor.Y.stepsPerTask).toBe(own.stepsPerTask);
+      expect(row.perTensor.Y.stepBytes).toBe(own.stepBytes.value);
+      expect(row.perTensor.Y.accumulatorBytes).toBe(own.accumulatorBytes?.value ?? null);
+    }
   });
 
   it("without an accumulator bound, lists the one task that computes everything first, and many-task plans beside it", () => {

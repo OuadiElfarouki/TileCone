@@ -295,8 +295,9 @@ export function lowerProgram(program: Program): LowerResult {
       return;
     }
     // A value reading a symbol that a failed statement would have bound is
-    // skipped in silence, like a poisoned tensor.
-    const silent = stmt.args.some((arg) => arg.kind === "named" && readsPoisoned(arg.value));
+    // skipped in silence, like a poisoned tensor - written by name or by
+    // position, as `reshape(X, [D, 4])` reads `D` either way.
+    const silent = stmt.args.some((arg) => readsPoisoned(arg.value));
     const { bound, errors: bindErrors } = bindCall(sig, stmt.args, stmt.span);
     errors.push(...bindErrors);
     emit(

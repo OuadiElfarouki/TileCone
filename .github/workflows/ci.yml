@@ -19,3 +19,24 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
+
+  # The browser journeys: the Worker lanes, workspace restore, keyboard
+  # ownership and plan editing in a real page, which the unit suite cannot
+  # reach. The whole suite runs; it takes seconds.
+  journeys:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npx playwright test
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-results
+          path: node_modules/.cache/playwright/results
+          retention-days: 7

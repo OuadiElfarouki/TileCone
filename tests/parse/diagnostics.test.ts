@@ -71,6 +71,41 @@ Z = relu(Y)
     expect(diagnostics[0].span.start.line).toBe(1);
   });
 
+  it("checks what a failed size parameter does not reach, and nothing it does", () => {
+    const lines = (source: string) => diagnosticsOf(source).map((d) => d.span.start.line);
+    // A parameter refused at resolution, read by a definition, a declaration
+    // and an attribute; the broadcast on line 8 reads none of them.
+    expect(
+      lines(`M = 0
+D = M * 2
+A = Tensor(D)
+X = Tensor(4)
+R = reshape(X, [M, 4])
+B = Tensor(3)
+C = Tensor(2)
+Y = add(B, C)
+`)
+    ).toEqual([1, 8]);
+    // A definition refused at resolution.
+    expect(lines("M = 4\nD = M - 8\nA = Tensor(D)\nB = Tensor(3)\nC = Tensor(2)\nY = add(B, C)\n")).toEqual([2, 6]);
+  });
+
+  it("prunes only what reads a failed parameter as an extent, not a word spelled like it", () => {
+    const lines = (source: string) => diagnosticsOf(source).map((d) => d.span.start.line);
+    const tail = "W = Tensor(3, 5)\nZ = matmul(Y, W)\n";
+    // `exp(X)` implies `fn: "exp"`, and `axis=D` names an axis: neither reads
+    // the parameter, so the matmul below them is still checked.
+    expect(lines(`exp = 0\nX = Tensor(4, 4)\nY = exp(X)\n${tail}`)).toEqual([1, 5]);
+    expect(lines(`D = 0\nX = Tensor(T=4, D=8)\nY = softmax(X, axis=D)\n${tail}`)).toEqual([1, 5]);
+  });
+
+  it("does not cascade from a failed definition read by position", () => {
+    for (const read of ["Y = reshape(X, [D, 4])", "Y = reshape(X, shape=[D, 4])", "Y, Z = split(X, [D, 4], axis=1)"]) {
+      const diagnostics = diagnosticsOf(`D = Q + 1\nX = Tensor(4, 8)\n${read}\n`);
+      expect(diagnostics.map((d) => d.code), read).toEqual(["DSL_UNKNOWN_PARAM"]);
+    }
+  });
+
   it("reports independent errors on both sides of a good statement", () => {
     const diagnostics = diagnosticsOf(`A = Tensor(4, 4, dtype=quux)
 B = Tensor(4, 4)

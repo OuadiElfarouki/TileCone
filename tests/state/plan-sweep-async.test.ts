@@ -13,7 +13,9 @@ beforeEach(() => {
 afterEach(() => { vi.unstubAllGlobals(); });
 
 describe("asynchronous sweep cancellation", () => {
-  it("returns to idle when an abandoned successful build cancels the current sweep", async () => {
+  // The draft is edited while a build is in flight, so the store discards the
+  // build. It must not end work on the graph still shown.
+  it("keeps the current sweep running when a build it discards arrives", async () => {
     const { useStore } = await import("../../src/state/store");
     const state = () => useStore.getState();
     state().applyDSL(DSL);
@@ -32,9 +34,35 @@ describe("asynchronous sweep cancellation", () => {
       ok: true, graphId: 7, artifact: compiled.artifact,
     } });
     await expect(building).resolves.toBe(false);
+    expect(sweepWorker.terminated).toBe(false);
+    expect(state().resolved).toBe(graph);
+    expect(state().sweep).toEqual({ status: "running", scope: "all" });
+
+    const sweepRequest = sweepWorker.messages.find((message) => message.kind === "sweep")!;
+    const result = sweepArtifact(graph!, { budget: state().planBudget });
+    sweepWorker.respond({ id: sweepRequest.id, kind: "sweep", result });
+    await sweeping;
+    expect(state().sweep).toMatchObject({ status: "done", scope: "all", result });
+  });
+
+  it("ends the current sweep when a build is installed", async () => {
+    const { useStore } = await import("../../src/state/store");
+    const state = () => useStore.getState();
+    state().applyDSL(DSL);
+    const sweeping = state().runSweep("all");
+    const sweepWorker = FakeWorker.instances.find((worker) => worker.name === "tilecone-sweep")!;
+    const building = state().applyDSLAsync(REPLACEMENT);
+    const compileWorker = FakeWorker.instances.find((worker) => worker.name === "tilecone-compile")!;
+    const request = compileWorker.messages.find((message) => message.kind === "compile")!;
+    const compiled = compileArtifact(REPLACEMENT);
+    if (!compiled.ok) throw new Error(compiled.diagnostics[0].message);
+    compileWorker.respond({ id: request.id, kind: "compile", result: {
+      ok: true, graphId: 7, artifact: compiled.artifact,
+    } });
+    await expect(building).resolves.toBe(true);
     await sweeping;
     expect(sweepWorker.terminated).toBe(true);
-    expect(state().resolved).toBe(graph);
+    expect(state().dslText).toBe(REPLACEMENT);
     expect(state().sweep).toEqual({ status: "idle" });
   });
 

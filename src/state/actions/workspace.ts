@@ -7,7 +7,7 @@ import { EXAMPLES } from "../../examples/index";
 import { BaseGraphLayout } from "../../view/graph/graph-scene";
 import { InspectorTab } from "../../view/workspace";
 import { recompute } from "../analysis";
-import { analysisWorkerAvailable, compileInWorker, restoreInWorker } from "../analysis-worker-client";
+import { adoptCompiledGraph, analysisWorkerAvailable, compileInWorker, restoreInWorker } from "../analysis-worker-client";
 import { compile } from "../compile-epoch";
 import { cardScalesOf, planEditOf, samePlanEdit, withCardScales, WorkspaceSnapshot } from "../history";
 import {
@@ -113,11 +113,13 @@ export const workspaceActions = (set: SetState, get: GetState): Pick<
         return false;
       }
       const resolved = hydrateResolvedGraph(result.artifact.resolved);
-      set(installedDSLState(text, result.artifact.graph, resolved, {
+      const installed = installedDSLState(text, result.artifact.graph, resolved, {
         graphId: result.graphId,
         layout: result.artifact.layout,
         graphPx: result.artifact.graphPx,
-      }, get(), result.artifact.warnings));
+      }, get(), result.artifact.warnings);
+      adoptCompiledGraph(result.graphId, result.artifact.resolved);
+      set(installed);
       return true;
     } catch (error) {
       if (epoch !== compile.epoch) return false;
@@ -174,15 +176,13 @@ export const workspaceActions = (set: SetState, get: GetState): Pick<
         return false;
       }
       const resolved = hydrateResolvedGraph(result.artifact.resolved);
-      set({
-        ...restoredWorkspaceState(workspace, result.artifact.graph, resolved, {
-          graphId: result.graphId,
-          layout: result.artifact.layout,
-          graphPx: result.artifact.graphPx,
-        }, result.restoredPlan),
-        diagnostics: result.artifact.warnings,
-        diagnosticsSource: workspace.dsl,
-      });
+      const restored = restoredWorkspaceState(workspace, result.artifact.graph, resolved, {
+        graphId: result.graphId,
+        layout: result.artifact.layout,
+        graphPx: result.artifact.graphPx,
+      }, result.restoredPlan);
+      adoptCompiledGraph(result.graphId, result.artifact.resolved);
+      set({ ...restored, diagnostics: result.artifact.warnings, diagnosticsSource: workspace.dsl });
       return true;
     } catch {
       if (epoch === compile.epoch) set({ compiling: false });
@@ -290,8 +290,10 @@ export const workspaceActions = (set: SetState, get: GetState): Pick<
         nextGraph: Graph,
         nextResolved: ResolvedGraph,
         worker?: { graphId: number; layout: BaseGraphLayout; graphPx: number },
-        warnings: CompilerDiagnostic[] = []
-      ) => set({
+        warnings: CompilerDiagnostic[] = [],
+        adopt?: () => void
+      ) => {
+        const next = {
           ...loadResolvedGraph(nextGraph, nextResolved, worker),
           diagnostics: warnings,
           diagnosticsSource: source,
@@ -301,7 +303,11 @@ export const workspaceActions = (set: SetState, get: GetState): Pick<
           focusNode: null,
           compiling: false,
           workspaceHistory: [restore],
-        });
+        };
+        // As at the other installs: adopt the build only once its state is made.
+        adopt?.();
+        set(next);
+      };
 
       if (!analysisWorkerAvailable()) {
         compile.epoch++;
@@ -327,7 +333,7 @@ export const workspaceActions = (set: SetState, get: GetState): Pick<
           graphId: result.graphId,
           layout: result.artifact.layout,
           graphPx: result.artifact.graphPx,
-        }, result.artifact.warnings);
+        }, result.artifact.warnings, () => adoptCompiledGraph(result.graphId, result.artifact.resolved));
       }).catch((error) => {
         if (epoch === compile.epoch) set({
           compiling: false,
