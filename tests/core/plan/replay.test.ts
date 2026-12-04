@@ -219,9 +219,28 @@ describe("replaying through the plan's own producers", () => {
     }
   });
 
-  it("declines a depth whose steps need more queries than the budget", () => {
-    expect(() => familyReplay(plan, { tensorId: "Y", coord: [1, 0] }, { depth: 2, limits: { ...DEFAULT_PLAN_LIMITS, stepQueries: 10 } }))
-      .toThrow(/more than 10 task queries; choose a smaller depth/);
+  it("steps the inspected task alone when the family's steps pass a limit, as the family replay steps it", () => {
+    const task = { tensorId: "Y", coord: [1, 0] };
+    // The family's 32 tasks and the 16 C tasks they read are 48 queries; the
+    // inspected task and its four C tasks are 5.
+    const narrowed = familyReplay(plan, task, { depth: 2, limits: { ...DEFAULT_PLAN_LIMITS, stepQueries: 10 } });
+    expect(narrowed.scope).toEqual({ of: "task", reason: "stepping all 32 Y tasks at depth 2 needs more than 10 task queries" });
+    expect(narrowed.steps).toBe(4);
+    expect(narrowed.tasks).toBe(32);
+    const whole = familyReplay(plan, task, { depth: 2 });
+    expect(whole.scope).toEqual({ of: "family" });
+    const own = whole.frames.filter((frame) => frame.firstPath[0].coord.join(",") === task.coord.join(","));
+    expect(narrowed.frames).toEqual(own);
+  });
+
+  it("declines a depth only when the inspected task's own steps pass a limit too", () => {
+    expect(() => familyReplay(plan, { tensorId: "Y", coord: [1, 0] }, { depth: 2, limits: { ...DEFAULT_PLAN_LIMITS, stepQueries: 3 } }))
+      .toThrow(/task Y \(1, 0\) at depth 2 needs more than 3 task queries; choose a smaller depth/);
+  });
+
+  it("does not narrow a depth-1 replay or a replay that fits", () => {
+    expect(familyReplay(plan, { tensorId: "Y", coord: [1, 0] }).scope).toEqual({ of: "family" });
+    expect(familyReplay(plan, { tensorId: "Y", coord: [1, 0] }, { depth: 2 }).steps).toBe(128);
   });
 
   it("bounds paths independently of cached queries and displayed frames", () => {
@@ -234,12 +253,17 @@ describe("replaying through the plan's own producers", () => {
     const plan = tilePlan(compileDSL(source).resolved, tiles);
     const task = { tensorId: "T4", coord: [0, 0] };
     const base = { ...DEFAULT_PLAN_LIMITS, stepFrames: 1, stepQueries: 45 };
-    expect(() => familyReplay(plan, task, { depth: 5, limits: { ...base, stepPaths: 100 } })).toThrow(/100 task paths/);
-    expect(() => familyReplay(plan, task, { depth: 5, limits: { ...base, stepPaths: 100 } }))
+    // The family's nine tasks take 729 paths, the inspected task's own 81.
+    const narrowed = familyReplay(plan, task, { depth: 5, limits: { ...base, stepPaths: 100 } });
+    expect(narrowed.scope).toEqual({ of: "task", reason: expect.stringMatching(/100 task paths/) });
+    expect(narrowed.steps).toBe(81);
+    expect(() => familyReplay(plan, task, { depth: 5, limits: { ...base, stepPaths: 80 } })).toThrow(/task T4 \(0, 0\) exceeds 80 task paths/);
+    expect(() => familyReplay(plan, task, { depth: 5, limits: { ...base, stepPaths: 80 } }))
       .toThrow(expect.objectContaining({ code: "PLAN_LIMIT" }));
     expect(() => familyReplay(plan, task, { depth: 5, limits: { ...base, stepTraversals: 100 } })).toThrow(/100 traversal steps/);
     const replay = familyReplay(plan, task, { depth: 5, limits: { ...base, stepPaths: 729 } });
     expect(replay.steps).toBe(729);
+    expect(replay.scope).toEqual({ of: "family" });
     expect(replay.frames).toHaveLength(1);
   });
 
@@ -354,12 +378,15 @@ describe("the cost of a deeper step", () => {
     const crowded = replayOf(100)();
     expect(crowded.steps).toBe(plain.steps);
     expect(crowded.frames.map((f) => [...f.reach.keys()].sort())).toEqual(plain.frames.map((f) => [...f.reach.keys()].sort()));
-    // The budget that suffices without the chain suffices with it.
+    // The budget that steps the whole family without the chain does so with it.
     let budget = 1;
     while (budget < 1 << 24) {
-      try { replayOf(0)(budget); break; } catch { budget *= 2; }
+      try {
+        if (replayOf(0)(budget).scope.of === "family") break;
+      } catch { /* not even the inspected task fits */ }
+      budget *= 2;
     }
-    expect(() => replayOf(100)(budget)).not.toThrow();
+    expect(replayOf(100)(budget).scope).toEqual({ of: "family" });
   });
 });
 

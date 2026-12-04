@@ -59,7 +59,7 @@ vi.mock("../../../src/state/analysis-worker-client", () => ({
 import { useStore } from "../../../src/state/store";
 import { replayInWorker } from "../../../src/state/analysis-worker-client";
 import { familyReplay } from "../../../src/core/plan/replay";
-import { usePlanReplay } from "../../../src/components/inspector/usePlanReplay";
+import { replayFrameMs, usePlanReplay } from "../../../src/components/inspector/usePlanReplay";
 import { TOGGLE_REPLAY_EVENT } from "../../../src/components/hooks/useKeyboard";
 
 /** Interval callbacks by id, so a test can step the playback and its fade. */
@@ -258,5 +258,20 @@ describe("stepping a replay by hand", () => {
     away.seek(3);
     away.play();
     expect(useStore.getState().replayPlayback).toMatchObject({ visited: 2, paused: true });
+  });
+});
+
+describe("replay pacing", () => {
+  it("sweeps a depth-1 family in about ten seconds, no frame under 32 ms", () => {
+    expect(replayFrameMs(16, 1)).toBe(220);
+    expect(replayFrameMs(100, 1)).toBe(100);
+    expect(replayFrameMs(512, 1)).toBe(32);
+  });
+
+  it("gives each step of a deeper replay at least 100 ms, so a long walk takes longer", () => {
+    expect(replayFrameMs(16, 2)).toBe(220);
+    expect(replayFrameMs(64, 2)).toBe(156);
+    expect(replayFrameMs(576, 3)).toBe(100);
+    expect(replayFrameMs(2048, 6)).toBe(100);
   });
 });

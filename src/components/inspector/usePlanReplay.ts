@@ -9,13 +9,23 @@ import type { ReplayJob } from "../../state/types";
 import { TOGGLE_REPLAY_EVENT } from "../hooks/useKeyboard";
 
 /** How long a replay takes, and the bounds on one frame's turn within it.
- *  Playback is a sweep: it shows where demand moves across the family, in
- *  about ten seconds up to some three hundred frames and longer past that.
- *  No frame is shorter than two refreshes at 60 Hz. One task is studied by
- *  pausing and stepping, not at playback pace. */
+ *  At depth 1 playback is a sweep: it shows where demand moves across the
+ *  family, in about ten seconds up to some three hundred frames and longer
+ *  past that, and no frame is shorter than two refreshes at 60 Hz. One task
+ *  is studied by pausing and stepping, not at playback pace. */
 const REPLAY_MS = 10_000;
 const MIN_STEP_MS = 32;
 const MAX_STEP_MS = 220;
+/** Deeper, each frame is a path whose producer tiles and operand blocks the
+ *  eye follows from one step to the next, which 32 ms is too short for. A
+ *  long walk takes longer instead: 576 steps play in about a minute. */
+const MIN_PATH_STEP_MS = 100;
+
+/** @internal How long one frame of a replay with `frames` frames at `depth` shows. */
+export function replayFrameMs(frames: number, depth: number): number {
+  const floor = depth > 1 ? MIN_PATH_STEP_MS : MIN_STEP_MS;
+  return Math.max(floor, Math.min(MAX_STEP_MS, Math.round(REPLAY_MS / Math.max(1, frames))));
+}
 /** How long a departure takes to fade the overlay. */
 const DEPART_FADE_MS = 240;
 
@@ -116,7 +126,7 @@ export function usePlanReplay({
     let visited = from;
     updatePlayback({ visited, paused: visited >= frames });
     if (visited >= frames) return;
-    const step = Math.max(MIN_STEP_MS, Math.min(MAX_STEP_MS, Math.round(REPLAY_MS / frames)));
+    const step = replayFrameMs(frames, now.replay.depth);
     playbackTimer.current = window.setInterval(() => {
       updatePlayback({ visited: ++visited });
       if (visited >= frames) {

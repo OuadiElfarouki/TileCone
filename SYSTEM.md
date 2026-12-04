@@ -734,6 +734,16 @@ to the consumer's - computed once per pair of tensors, so a replay's cost does n
 of the graph it never touches. The depth-first walk is iterative and producer coordinates are
 yielded lazily, so a large frontier is never materialized before its limits can be checked.
 
+A family's steps grow as its task count times the producers met at each level, so a whole family
+can pass one of these limits where the inspected task's own walk does not. The replay then steps
+that task alone and records it in `scope` (`{ of: "task", reason }`, the reason being the limit
+the family passed); the transport names the task and the family's explanation gives the reason.
+Its frames are the family replay's frames for that task, which a test checks. The second walk
+reuses the cones the first computed but counts its own queries. Only when the task's walk passes a
+limit too is the depth declined, with a message naming the task. A thousand steps of one family
+cannot be watched in any case, and one task's walk is the question a deeper replay answers: what
+that output tile is built from.
+
 **Levels.** The lineage and the overlap use a level walk. Each further level takes the tiled
 tensors the last level read and follows the tasks that produce them. Those tasks compute whole
 tiles, so the next level is the bounded cone of the tiles the demand meets (`tilesMet`), and a
@@ -1015,8 +1025,9 @@ fallback.
 
 Playback is a sweep of about ten seconds, each frame between 32 and 220 ms, so past some three
 hundred frames a family plays longer rather than coarser; one task is studied by pausing and
-stepping, not at playback pace. Stepped playback is paced as depth 1 is, so a long walk reaches the
-32 ms floor sooner. The tiles walked before the active frame are drawn as a trail, each once, less
+stepping, not at playback pace. Deeper than 1 a frame is a path whose producer tiles and operand
+blocks the eye follows from one step to the next, so its floor is 100 ms (`replayFrameMs`) and a
+long walk takes longer instead: 576 steps play in about a minute. The tiles walked before the active frame are drawn as a trail, each once, less
 the active frame's (`trailOf`): several steps share one family task, and stacking their fills made
 brightness count steps. The active step's tiles are drawn at full strength. Reach the inspected
 task does not share is outlined in the hue as well as filled, and an outline too thin to stroke

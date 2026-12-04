@@ -12,10 +12,15 @@ import type { PlanReplayControl } from "./usePlanReplay";
 export function replayExplanation(playback: ReplayPlayback | null, name: string, nameOf: (tensorId: string) => string): string {
   if (!playback)
     return "A replay walks this family's tasks on the cards in listing order, which is not an execution order; full strength marks what each shares with this task, and outlines are the producer tiles.";
-  const { frames, tasks, depth, steps, stepTensors } = playback.replay;
+  const { frames, tasks, depth, steps, stepTensors, scope, task } = playback.replay;
   const runs = frames.length < steps;
   const feeders = stepTensors.map(nameOf).join(" or ");
   const unit = runs ? "run" : depth > 1 ? "step" : "task";
+  const through = depth > 2 ? ` through ${depth - 2} level${depth > 3 ? "s" : ""} of producers` : "";
+  /* Every step of one task is inside that task's reach, so there is no
+     sharing to mark: the explanation says why it is one task instead. */
+  if (scope.of === "task")
+    return `Only task ${taskName(name, task.coord)} is replayed, ${runs ? `its ${steps} steps in ${frames.length} runs` : `its ${steps} steps`}: ${scope.reason}. Each step is a ${feeders} task feeding it${through}, in listing order, which is not an execution order. A step moves with the parts of the other operands it is combined with in the task it feeds, and what its task reads is drawn fainter; outlines are the producer tiles.`;
   return `${depth > 1
     ? `${runs ? `All ${steps} steps in ${frames.length} runs` : `All ${steps} steps`}, each a ${feeders} task feeding the ${name} tasks ${depth > 2 ? `through ${depth - 2} level${depth > 3 ? "s" : ""} of producers ` : ""}in listing order, which is not an execution order. A step moves with the parts of the other operands it is combined with in the task it feeds, and what its task reads is drawn fainter.`
     : `${runs ? `All ${tasks} tasks in ${frames.length} runs,` : `All ${tasks} tasks`} in listing order, which is not an execution order.`} Full strength marks what each ${unit} shares with this task; outlines are the producer tiles.`;
@@ -55,7 +60,9 @@ export function ReplayStatus({
   /* A step deeper than 1 is a path, read as what feeds what: the family's task,
      then the producer task feeding it, and so on upstream. */
   const pathName = (path: TaskRef[]) => path.map((t) => taskName(nameOf(t.tensorId), t.coord)).join(" ← ");
-  const subject = stepped ? `${stepTensors.map(nameOf).join(" or ")} tasks feeding ${name}` : `${name} tasks`;
+  const { scope, task } = playback.replay;
+  const fed = scope.of === "task" ? `task ${taskName(name, task.coord)} only` : name;
+  const subject = stepped ? `${stepTensors.map(nameOf).join(" or ")} tasks feeding ${fed}` : `${name} tasks`;
   const last = playback.visited >= frames.length;
   return (
     <OnCanvas>

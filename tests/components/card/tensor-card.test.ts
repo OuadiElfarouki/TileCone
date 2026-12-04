@@ -38,6 +38,7 @@ describe("plan replay paint", () => {
       tasks: 3,
       steps: 3,
       stepTensors: ["Y"],
+      scope: { of: "family" },
     },
     plan: {} as ReplayPlayback["plan"],
     visited,

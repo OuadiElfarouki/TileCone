@@ -86,6 +86,13 @@ export type FamilyReplay = {
   steps: number;
   /** The tensors whose tasks are the step at the deepest level reached. */
   stepTensors: string[];
+  /**
+   * The family tasks the steps start from. Deeper than 1, a replay of every
+   * task can pass a stepped replay limit while the inspected task's own walk
+   * fits; it then steps that task only, and `reason` is the limit the family
+   * passed. A depth-1 replay always covers the family.
+   */
+  scope: { of: "family" } | { of: "task"; reason: string };
 };
 
 /**
@@ -224,6 +231,12 @@ function reachOf(plan: TilePlan, tensorId: string, region: Region, depth: number
  * the Z task's row of Y and column of A at once. A path stops early at a task
  * with no producers. Steps run in listing order, family task first, then its
  * producers in operand order.
+ *
+ * The steps of a whole family grow as its task count times the producers met
+ * at each level, so deeper than 1 a family can pass a stepped replay limit
+ * that the inspected task's own walk does not. The replay then steps that
+ * task only, says so in `scope`, and names the limit the family passed. Only
+ * when the task's walk passes a limit too is the depth declined.
  */
 export function familyReplay(
   plan: TilePlan,
@@ -233,7 +246,20 @@ export function familyReplay(
   const checked = planLimitsOf({ limits });
   const family = familyOf(plan, task);
   const levels = Math.max(1, Math.min(Math.floor(depth), replayDepthLimit(plan, task.tensorId)));
-  if (levels > 1) return steppedReplay(plan, task, family, levels, checked);
+  if (levels > 1) {
+    // Tasks' cones are the same whichever tasks the steps start from, so the
+    // second attempt reuses what the first computed.
+    const cones = new Map<string, BoundedCone>();
+    try {
+      return steppedReplay(plan, task, family, levels, checked, cones, null);
+    } catch (e) {
+      if (!(e instanceof PlanError && e.code === "PLAN_LIMIT")) throw e;
+      // The family's limit is the reason for the narrower scope, not advice:
+      // no depth was declined.
+      const reason = e.message.endsWith(DECLINE) ? e.message.slice(0, -DECLINE.length) : e.message;
+      return steppedReplay(plan, task, family, levels, checked, cones, reason);
+    }
+  }
   const inspected = reachOf(plan, task.tensorId, fromBox(tileBox(family, task.coord)), levels);
   const frames = replayRuns(family.count, checked.replayFrames).map(([first, end]): ReplayFrame => {
     const region: Region = {
@@ -274,36 +300,53 @@ export function familyReplay(
     tasks: family.count,
     steps: family.count,
     stepTensors: [task.tensorId],
+    scope: { of: "family" },
   };
 }
+
+/** How a stepped replay's limit message ends when the depth is declined. */
+const DECLINE = "; choose a smaller depth";
 
 /** What one step reaches on one tensor, before runs are merged. */
 type StepReach = { region: Region; level: number; producers?: Region };
 
+/**
+ * The stepped walk, from every task of the family, or from the inspected task
+ * alone when `narrowed` gives the limit the family passed. Each walk is held
+ * to the limits on its own: `cones` may hold what an earlier walk computed,
+ * but only the queries this walk uses count against `stepQueries`.
+ */
 function steppedReplay(
   plan: TilePlan,
   task: TaskRef,
   family: TileFamily,
   levels: number,
-  limits: PlanLimits
+  limits: PlanLimits,
+  cones: Map<string, BoundedCone>,
+  narrowed: string | null
 ): FamilyReplay {
   const graph = plan.graph;
+  const name = graph.tensors[task.tensorId].name;
+  const subject = narrowed === null ? `all ${family.count} ${name} tasks` : `task ${name} (${task.coord.join(", ")})`;
   let work = 0;
   const spend = () => {
     if (++work > limits.stepTraversals)
-      throw new PlanError("PLAN_LIMIT", `stepping ${graph.tensors[task.tensorId].name} exceeds ${limits.stepTraversals} traversal steps; choose a smaller depth`);
+      throw new PlanError("PLAN_LIMIT", `stepping ${subject} exceeds ${limits.stepTraversals} traversal steps${DECLINE}`);
   };
-  const cones = new Map<string, BoundedCone>();
+  const used = new Set<string>();
   const tileOf = (t: TaskRef): Region => fromBox(tileBox(plan.families.get(t.tensorId)!, t.coord));
   const coneOf = (t: TaskRef): BoundedCone => {
     const key = `${t.tensorId}|${t.coord.join(",")}`;
-    let cone = cones.get(key);
-    if (!cone) {
-      if (cones.size >= limits.stepQueries)
+    if (!used.has(key)) {
+      if (used.size >= limits.stepQueries)
         throw new PlanError(
           "PLAN_LIMIT",
-          `stepping ${graph.tensors[task.tensorId].name} at depth ${levels} needs more than ${limits.stepQueries} task queries; choose a smaller depth`
+          `stepping ${subject} at depth ${levels} needs more than ${limits.stepQueries} task queries${DECLINE}`
         );
+      used.add(key);
+    }
+    let cone = cones.get(key);
+    if (!cone) {
       cone = regionDemand(plan, t.tensorId, tileOf(t));
       cones.set(key, cone);
     }
@@ -332,6 +375,10 @@ function steppedReplay(
   // retaining the same family/operand/listing order as the recursive walk.
   const paths: TaskRef[][] = [];
   const roots = function* (): Generator<TaskRef> {
+    if (narrowed !== null) {
+      yield { tensorId: task.tensorId, coord: [...task.coord] };
+      return;
+    }
     for (let i = 0; i < family.count; i++)
       yield { tensorId: task.tensorId, coord: tileCoord(family, i) };
   };
@@ -350,7 +397,7 @@ function steppedReplay(
     const first = producers.next();
     if (first.done) {
       if (paths.length >= limits.stepPaths)
-        throw new PlanError("PLAN_LIMIT", `stepping ${graph.tensors[task.tensorId].name} exceeds ${limits.stepPaths} task paths; choose a smaller depth`);
+        throw new PlanError("PLAN_LIMIT", `stepping ${subject} exceeds ${limits.stepPaths} task paths${DECLINE}`);
       // Count the references retained as well as the nodes visited.
       for (let i = 0; i < path.length; i++) spend();
       paths.push(path.slice());
@@ -534,6 +581,7 @@ function steppedReplay(
     tasks: family.count,
     steps: paths.length,
     stepTensors: [...new Set(paths.filter((path) => path.length === deepest).map((path) => path[path.length - 1].tensorId))],
+    scope: narrowed === null ? { of: "family" } : { of: "task", reason: narrowed },
   };
 }
 

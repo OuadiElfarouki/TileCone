@@ -136,6 +136,23 @@ describe("family replay in the Plan view", () => {
     S().setReplayPlayback(null);
   });
 
+  it("says when a deeper replay steps the inspected task alone, and why", () => {
+    // The family's 1024 steps pass the path limit; the inspected task's 64 do not.
+    S().setReplayDepth("Y", 2);
+    const replay = familyReplay(S().plan!, S().planTask!, { depth: 2, limits: { ...DEFAULT_PLAN_LIMITS, stepPaths: 100 } });
+    expect(replay.scope.of).toBe("task");
+    S().setReplayPlayback({ replay, plan: S().plan!, visited: 1, paused: true, exiting: false, opacity: 1 });
+    const { coord } = S().planTask!;
+    const own = `Y (${coord.join(", ")})`;
+    expect(render()).toContain(`replay · C tasks feeding task ${own} only`);
+    expect(render()).toContain("1 of 64");
+    expect(replayExplanation(S().replayPlayback, "Y", (id) => id)).toBe(
+      `Only task ${own} is replayed, its 64 steps: stepping all 16 Y tasks exceeds 100 task paths. Each step is a C task feeding it, in listing order, which is not an execution order. A step moves with the parts of the other operands it is combined with in the task it feeds, and what its task reads is drawn fainter; outlines are the producer tiles.`
+    );
+    S().setReplayDepth("Y", 1);
+    S().setReplayPlayback(null);
+  });
+
   it("offers no depth where nothing upstream is tiled", () => {
     S().setPlanTile("C", null);
     expect(render()).not.toContain('aria-label="replay depth"');
