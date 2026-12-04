@@ -674,42 +674,81 @@ The plan total measures `readDistinct` and `recomputed` over unions across famil
 
 Each task costs one bounded query, and fan-out one step per dependency. A family with more tasks than `familyTasks`, 4096 by default, is declined with status `over-budget` and no figures, and the plan then has no total. A sum over part of a family or a plan is a lower bound on its total, and the plan's figures are never reported from such a sum. In the browser, the plan evaluation runs in the query Worker, started by the store (`State.planEvaluation`, §9); only the finished report crosses back.
 
-`familyReplay(plan, task)` in `replay.ts` walks the inspected task's family for the canvas, in
-listing order - row-major over the grid, which is a listing and not an execution order - one task
-per frame. A family longer than `replayFrames` (512) is cut into that many contiguous runs of
-near-equal length (`replayRuns`), and the transport states how many tasks a run holds. A run paints
-the union of its tasks: a strip several tiles long whose demand bands are that many times wider than
-one task's, which is why grouping waits for a cap rather than holding playback to a fixed number of
-frames. The cap bounds the work done up front: every frame's reach is computed before playback and
-copied out of the Worker, and 512 frames of an attention layer at S = 1024 take about 100 ms and
-2 MB, where 2048 took about 370 ms and 8 MB. A stepped replay's steps are smaller and keep their
-own cap, `stepFrames` (2048). Each frame is a run: its tiles as a region on
-the family's tensor, laid out by the same row-major decomposition reshape uses, and what the bounded
-cone of those tiles reaches on every other tensor (`regionDemand`). A cone relates each element on
-its own, so a run's reach is the union of its tasks' reach. Beside it is the part the inspected
-task's cone reaches too, which is the element-level picture of what the family's demand rows count:
-the elements two tasks both read are their duplicate demand. Runs rather than a sample keep every
-task in the replay and the trail on the canvas without gaps. Playback is a sweep of about ten
-seconds, each frame between 32 and 220 ms, so past some three hundred frames a family plays longer
-rather than coarser; one task is studied by pausing and stepping, not at playback pace. Every frame is exact for the plan, or bounded with its cone's reasons.
-
-A replay can follow the plan upstream, and deeper than 1 its step changes. At depth 1 a step is a family task and its frame stops at the plan's frontier, as a task does. At depth `d > 1` a step is a path of tasks (`steppedReplay`): a family task, one producer task it requires, one producer of that, down to `d - 1` levels, enumerated depth first in listing and operand order (`readOrder`), and stopping early at a task with no producers. Its frame is each task on the path, the elements of the other operands each is combined with inside the task it feeds, and what the last task reads one level further. A task's tile is carried forward through the feeding task's own computation - from the operations reading it across the frontier, through every fused operation its values pass - so in `D = relu(C); Y = D @ W` a C step shows the part of D it becomes and the W block that part meets, two operations later. Pairings come from `coaccessWithin` (`core/entangle.ts`): entanglement restricted to that task's outputs, taken box by box and joined, exact where the operation is `coaccessSeparable` - contractions and elementwise ops - and marked as a bound elsewhere. The whole producer tile is drawn on its own tensor; only the part the consumer uses is carried forward. Task cones are memoized, and a depth needing more than `stepQueries` of them is declined with a message rather than computed. Independent `stepPaths` (16,384 paths) and `stepTraversals` (65,536 traversal, retained-path-reference and frame-construction steps) bound traversal even when many paths share the same cached queries. A step visits only the nodes its tile can pass through inside the task it feeds - reachable from its tensor through fused tensors, and on the way to the consumer's - computed once per pair of tensors, so a replay's cost does not grow with parts of the graph it never touches. The depth-first walk is iterative and producer coordinates are yielded lazily, so a large frontier is never materialized before its limits can be checked. Frame grouping does not bypass these limits. Each step is its own frame up to `stepFrames` (2048), far above the depth-1 cap of `replayFrames` (512), because a run of steps paints their union - a whole row of producer tiles - and loses the granularity the depth exists for; past it, steps are cut into runs. Stepped playback is paced as depth 1 is, so a long walk reaches the 32 ms floor sooner. A frame also records the tiles its steps walk below the family task (`walked`), and those are drawn as the family's are: a trail of the tiles walked before the active frame, each once, less the active frame's (`trailOf`), since several steps share one family task and stacking their fills made brightness count steps, and the active step's tiles at full strength. At depth 2 of `D2 = add(D, D)` the walk is along D's tiles, so the unit a step moves is what the card shows moving. Reach the inspected task does not share is outlined in the hue as well as filled, and an outline too thin to stroke fills its rectangle in the border's ink, so a level-2 read one row tall stays visible. The text below describes the level walk the lineage and the overlap use. Each further level takes the tiled tensors the last level read and follows the tasks that
-produce them: those tasks compute whole tiles, so the next level is the bounded cone of the tiles
-the demand meets (`tilesMet`), and a tensor reached by several levels keeps the nearest. A Y task
-reading eight rows of C whose tasks compute sixteen-row tiles therefore reaches sixteen rows of
-C's inputs - what the plan computes, not the element-level cone of what was read. Each tiled tensor
-a frame reads also carries its producer tiles. The overlap is measured against the inspected task
-followed to the same depth. `replayDepthLimit` gives how many levels a family has: one more than the
-deepest tiled tensor its tasks read through untiled tensors they compute. The depth is chosen per family
-(`State.replayDepth`) and clamped to that limit. All limits are computed in one iterative
-pass over the graph's topological order, with untiled tensors carrying ancestor levels and tiled
-outputs adding one. The index is cached by plan
-in a `WeakMap`: first use costs O(nodes + input edges), subsequent family and playback queries cost O(1), and retiling creates a new index.
-Depth discovery never recurses or re-walks shared untiled prefixes.
-
 Plan and task errors are `PlanError`s with stable codes: `PLAN_UNKNOWN_TENSOR`, `PLAN_GRAPH_INPUT`, `PLAN_TILE`, `PLAN_SIZE`, `PLAN_UNPLANNED`, `PLAN_TASK`, `PLAN_STEPS`, `PLAN_BUDGET` for an invalid step or accumulator budget, `PLAN_RATES` for invalid time-bound rates, `PLAN_BINDING` for a closed-form binding outside its domain, and `PLAN_LIMIT` for a plan limit that is invalid or that a stepped replay exceeds. `checkTile(graph, tensorId, tile)` returns the `PlanError` a tile would raise on its own, or null; the store and the tile fields check a tile through it, and anything other than a `PlanError` propagates as a fault.
 
 The plan subsystem's work bounds and output caps are one `PlanLimits` (`core/plan/limits.ts`), each field named for what it counts: tasks, dependencies, evaluations, queries, paths, traversal steps, frames, rows, or the sweep's operation-weighted work. Every plan function that has a limit takes `{ limits }` and checks it through `planLimitsOf`; production passes nothing and gets `DEFAULT_PLAN_LIMITS`, and tests lower a field until a small graph reaches the branch it guards, as with the region engine's `Limits`. Display sizes and UI policy (the matrix side, producers per page, `AUTO_PLAN_TASKS`) stay with the components and the store.
+
+### Replay
+
+`familyReplay(plan, task)` in `replay.ts` walks the inspected task's family for the canvas, one
+task per frame, in listing order: row-major over the grid, which is how the grid is listed and not
+an execution order.
+
+A frame is a run of tasks. Its tiles are a region on the family's tensor, laid out by the same
+row-major decomposition reshape uses, and its reach is what the bounded cone of those tiles reaches
+on every other tensor (`regionDemand`). A cone relates each element on its own, so a run's reach is
+the union of its tasks' reach. Beside the reach, a frame carries the part the inspected task's cone
+reaches too. That is the element-level picture of what the family's demand rows count: the
+elements two tasks both read are their duplicate demand. Every frame is exact for the plan, or
+bounded with its cone's reasons.
+
+A family longer than `replayFrames` (512) is cut into that many contiguous runs of near-equal
+length (`replayRuns`), and the transport states how many tasks a run holds. Runs rather than a
+sample keep every task in the replay, so the trail on the canvas has no gaps. A run paints the
+union of its tasks, a strip several tiles long whose demand bands are that many times wider than
+one task's, so grouping waits for a cap rather than holding playback to a fixed number of frames.
+The cap bounds the work done up front: every frame's reach is computed before playback and copied
+out of the Worker. 512 frames of an attention layer at S = 1024 take about 100 ms and 2 MB, where
+2048 took about 370 ms and 8 MB.
+
+**Stepped replay.** Deeper than 1, a replay follows the plan upstream and its step changes. At
+depth 1 a step is a family task, and its frame stops at the plan's frontier as a task does. At
+depth `d > 1` a step is a path of tasks (`steppedReplay`): a family task, one producer task it
+requires, one producer of that, down to `d - 1` levels, enumerated depth first in listing and
+operand order (`readOrder`) and stopping early at a task with no producers. Its frame is each task
+on the path, the elements of the other operands each is combined with inside the task it feeds,
+and what the last task reads one level further.
+
+A task's tile is carried forward through the feeding task's own computation: from the operations
+reading it across the frontier, through every fused operation its values pass. In
+`D = relu(C); Y = D @ W` a C step shows the part of D it becomes and the W block that part meets,
+two operations later. The pairings come from `coaccessWithin` (`core/entangle.ts`): entanglement
+restricted to that task's outputs, taken box by box and joined, exact where the operation is
+`coaccessSeparable` (contractions and elementwise operations) and marked as a bound elsewhere. The
+whole producer tile is drawn on its own tensor; only the part the consumer uses is carried forward.
+A frame also records the tiles its steps walk below the family task (`walked`), drawn as the
+family's are. At depth 2 of `D2 = add(D, D)` the walk is along D's tiles, so the unit a step moves
+is what the card shows moving.
+
+Each step is its own frame up to `stepFrames` (2048), far above the depth-1 cap, because a run of
+steps paints their union - a whole row of producer tiles - and loses the granularity the depth
+exists for. Past it, steps are cut into runs.
+
+Stepped replay is bounded by its work as well as its frames, and frame grouping does not bypass
+these limits. Task cones are memoized, and a depth needing more than `stepQueries` of them is
+declined with a message rather than computed. `stepPaths` (16,384 paths) and `stepTraversals`
+(65,536 traversal, retained-path-reference and frame-construction steps) bound the traversal even
+when many paths share the same cached queries. A step visits only the nodes its tile can pass
+through inside the task it feeds - reachable from its tensor through fused tensors, and on the way
+to the consumer's - computed once per pair of tensors, so a replay's cost does not grow with parts
+of the graph it never touches. The depth-first walk is iterative and producer coordinates are
+yielded lazily, so a large frontier is never materialized before its limits can be checked.
+
+**Levels.** The lineage and the overlap use a level walk. Each further level takes the tiled
+tensors the last level read and follows the tasks that produce them. Those tasks compute whole
+tiles, so the next level is the bounded cone of the tiles the demand meets (`tilesMet`), and a
+tensor reached by several levels keeps the nearest. A Y task reading eight rows of C whose tasks
+compute sixteen-row tiles therefore reaches sixteen rows of C's inputs: what the plan computes, not
+the element-level cone of what was read. Each tiled tensor a frame reads also carries its producer
+tiles. The overlap is measured against the inspected task followed to the same depth.
+
+`replayDepthLimit` gives how many levels a family has: one more than the deepest tiled tensor its
+tasks read through untiled tensors they compute. The depth is chosen per family
+(`State.replayDepth`) and clamped to that limit. All limits come from one iterative pass over the
+graph's topological order, with untiled tensors carrying ancestor levels and tiled outputs adding
+one, so depth discovery never recurses or re-walks shared untiled prefixes. The index is cached by
+plan in a `WeakMap`: first use costs O(nodes + input edges), later family and playback queries cost
+O(1), and retiling creates a new index.
 
 ### Steps
 
@@ -760,68 +799,75 @@ Without an accumulator bound the list is led by the one task that computes a who
 
 ### Closed forms
 
-`core/plan/closed-forms.ts` exposes `closedFormsOf(plan, tensorId)`. The initial supported class
-is a staged `einsum`, `matmul` or `linear` with distinct frontier operands, no diagonal access,
-no fused prologue and no widened dtype. A shape-preserving epilogue may contain unary
-elementwise operations, identity, contiguous and astype, and at most one binary add with a
+`closedFormsOf(plan, tensorId)` in `core/plan/closed-forms.ts` gives a staged contraction's costs as
+formulas over the graph's symbols and the tile and chunk sizes, so the costs of one tiling can be
+read at other shapes. Outside the supported class it returns `status: "unavailable"` with the
+reason.
+
+**Supported class.** A staged `einsum`, `matmul` or `linear` with distinct frontier operands, no
+diagonal access, no fused prologue and no widened dtype. A shape-preserving epilogue may follow it:
+unary elementwise operations, identity, contiguous and astype, and at most one binary add with a
 distinct frontier bias or residual operand. Every chain shape must be provably equal to the
-contraction output, every participating axis must have proven symbolic provenance, and shared
-chain intermediates are declined. Side dimensions must be provably one or equal to their aligned
-output dimensions; a dimension merely equal to one today is not classified as a broadcast.
-Views, shape expansion, n-ary/repeated adds and operands already read by the contraction remain
-unsupported. Unsupported mappings return `status: "unavailable"` with a reason. Operand and
+contraction output, and shared chain intermediates are declined. Views, shape expansion, n-ary or
+repeated adds and operands the contraction already reads are not supported.
+
+**Proof, not agreement.** A law must hold at every binding, so each check is symbolic. Operand and
 output axis aliases must be provably equal through `compareDims` with the graph's derived
-definitions; agreement at the current numeric binding is insufficient. Every operand and output
-axis must also be one the resolver proved (`symProven`): `symShape` writes an axis it has no
-expression for - a pooled or convolved one - as its current extent, which reads as a literal,
-and a law over it would hold at this binding alone. Two operands pooled from the same length
-agree on such an axis, so the alias check does not catch it; the form is unavailable and names
-the axis.
+definitions; agreement at the current binding is not enough. A side dimension must be provably one
+or equal to its aligned output dimension; one that merely equals one today is not classified as a
+broadcast. Every operand and output axis must be one the resolver proved (`symProven`). `symShape`
+writes an axis it has no expression for - a pooled or convolved one - as its current extent, which
+reads as a literal, and a law over it would hold at this binding alone. Two operands pooled from
+the same length agree on such an axis, so the alias check does not catch it; the form is
+unavailable and names the axis.
 
-Available forms describe task FLOPs/read bytes/output bytes/accumulator bytes, step FLOPs/per-
-operand bytes/payload, family task count and steps per task, and family totals: FLOPs, bytes
-read in all and per operand, bytes written and steps, each the sum over every task. The totals
-need no coordinates, because along an output axis the tile widths add up to the axis: an
-operand's bytes are its own extents times the number of tiles along each output axis it does not
-carry, since each of those tiles reads it again. For `C = A @ B` the bytes read are
-`2·M·K·ceil(N/tile[n]) + 2·K·N·ceil(M/tile[m])`, and the FLOPs do not depend on the tiling. The
-tests compare each total with `interfaceOf` at several bindings, tiles with and without tails,
-and a tile wider than its axis. They use the dimension algebra for symbolic extents, with
-structured minimum, subtraction and ceiling-division nodes for tails and counts. Tile, chunk and
-coordinate variables have separate namespaces from graph symbols. An output width is `min(tile,
-extent - taskCoord*tile)` and a reduced width is `min(chunk, extent - stepCoord*chunk)`. Every
-reduced axis has a chunk variable. An undeclared chunk defaults to the full rebound extent; an
-explicit binding can override it without rebuilding the law. Declared chunks retain their
-numeric defaults. Unknown binding keys are rejected. The arithmetic coefficient follows the
-operation: one multiply per term for a binary contraction, plus accumulation only when the full
-reduction has more than one term, even when an individual chunk has width one. These are the
-declared operation's accounting formulas.
+**What the forms give.** Per task: FLOPs, bytes read, output bytes and accumulator bytes. Per step:
+FLOPs, bytes per operand and the payload. Per family: the task count, steps per task, and totals
+over every task of FLOPs, bytes read in all and per operand, bytes written and steps. The totals
+need no coordinates, because along an output axis the tile widths add up to the axis: an operand's
+bytes are its own extents times the number of tiles along each output axis it does not carry,
+since each of those tiles reads it again. For `C = A @ B` the bytes read are
+`2·M·K·ceil(N/tile[n]) + 2·K·N·ceil(M/tile[m])`, and the FLOPs do not depend on the tiling.
 
-`evaluateClosedForm(forms, expression, bindings)` checks rebound extents, tile and chunk sizes,
-coordinate ranges and safe integer arithmetic: a binding outside its domain, or a dimension the
-bindings leave unbound or past the safe integer range, throws `PLAN_BINDING`, and arithmetic past
-that range `PLAN_SIZE`. The reduced volume is a product of the separate extents, since the reduced
-axes can sit in different operands and no tensor's size bounds it. The same forms can be evaluated under other
-parameter bindings; changing the graph structure or dtypes requires deriving new forms.
-`formatClosedForm` prints the expression without changing the DSL's exact integer-division
-grammar. Passing the forms as formatting context uses author-facing axis names while binding
-keys remain stable internal labels. `interior.task` and `interior.step` replace clipped widths
-with tile/chunk variables and list their full-tile/full-chunk applicability conditions. Their
-FLOP coefficient retains the full-reduction degeneracy guard under rebinding; constant products
-and sums are simplified without assuming today's reduction size. `interior.accumulating`
-additionally assumes the full reduction has more than one term and provides compact task/step
-FLOP forms: the binary contraction step reads `2 · tile[M] · tile[N] · chunk[K]`. The guarded
-forms remain valid when rebinding reduces the full axis to one; accumulating forms must not be
-used there. Tests compare the same forms across bindings with concrete task, step and payload
-APIs.
+**Tails.** The forms use the dimension algebra for symbolic extents, with structured minimum,
+subtraction and ceiling-division nodes for tails and counts. Tile, chunk and coordinate variables
+have namespaces separate from graph symbols. An output width is `min(tile, extent - taskCoord*tile)`
+and a reduced width `min(chunk, extent - stepCoord*chunk)`. Every reduced axis has a chunk
+variable: an undeclared chunk defaults to the full rebound extent, which an explicit binding can
+override without rebuilding the law, and a declared chunk keeps its numeric default. The
+arithmetic coefficient follows the operation: one multiply per term for a binary contraction, plus
+accumulation only when the full reduction has more than one term, even when one chunk has width
+one. These are the declared operation's accounting formulas.
 
-An epilogue adds its registry per-element FLOP cost to task and family work, using the output
-tile/full volume. Side reads are charged once per task: carried output-axis widths multiply its
-storage width; family totals multiply carried extents and the tile counts of omitted/broadcast
-axes. Step forms and the contraction accumulator remain unchanged. Final output bytes use the
-final dtype, including a cast. The tests compare task, step and family formulas with concrete
-reports across tails and bindings, including a symbolic side dimension rebound from one to a
-larger value.
+**Interior forms.** `interior.task` and `interior.step` replace clipped widths with tile and chunk
+variables and list the conditions under which they apply: a full tile, a full chunk. Their FLOP
+coefficient keeps the guard for a full reduction of one term under rebinding, and constant
+products and sums are simplified without assuming today's reduction size. `interior.accumulating`
+also assumes the full reduction has more than one term and gives compact task and step FLOP forms:
+a binary contraction's step is `2 · tile[M] · tile[N] · chunk[K]`. The guarded forms stay valid
+when rebinding reduces the full axis to one; the accumulating forms must not be used there.
+
+**Epilogue.** An epilogue adds its registry per-element FLOP cost to task and family work, over the
+output tile or full volume. A side read is charged once per task: carried output-axis widths
+multiply its storage width, and family totals multiply carried extents and the tile counts of
+omitted or broadcast axes. Step forms and the contraction accumulator do not change. Final output
+bytes use the final dtype, including a cast.
+
+**Evaluation.** `evaluateClosedForm(forms, expression, bindings)` checks rebound extents, tile and
+chunk sizes, coordinate ranges and safe integer arithmetic. An unknown binding key, a binding
+outside its domain, or a dimension the bindings leave unbound or past the safe integer range
+throws `PLAN_BINDING`, and arithmetic past that range `PLAN_SIZE`. The reduced volume is a product
+of the separate extents, since the reduced axes can sit in different operands and no tensor's size
+bounds it. The same forms evaluate under other parameter bindings; a change to the graph's
+structure or dtypes needs new forms. `formatClosedForm` prints an expression in the DSL's exact
+integer-division grammar. Given the forms as context it uses the author's axis names, while
+binding keys stay stable internal labels.
+
+The tests compare each family total with `interfaceOf` at several bindings, with tiles with and
+without tails and a tile wider than its axis; the same forms across bindings with the concrete
+task, step and payload APIs; and the task, step and family forms of an epilogue with concrete
+reports across tails and bindings, including a symbolic side dimension rebound from one to a larger
+value.
 
 ### Conditional time bound
 
@@ -966,6 +1012,16 @@ subtraction is cached by geometry and limited to 2,048 box pairs and 256
 fragments; exceeding either budget keeps the full reach visible with an
 approximation mark. The plan's figures are unaffected by this rendering
 fallback.
+
+Playback is a sweep of about ten seconds, each frame between 32 and 220 ms, so past some three
+hundred frames a family plays longer rather than coarser; one task is studied by pausing and
+stepping, not at playback pace. Stepped playback is paced as depth 1 is, so a long walk reaches the
+32 ms floor sooner. The tiles walked before the active frame are drawn as a trail, each once, less
+the active frame's (`trailOf`): several steps share one family task, and stacking their fills made
+brightness count steps. The active step's tiles are drawn at full strength. Reach the inspected
+task does not share is outlined in the hue as well as filled, and an outline too thin to stroke
+fills its rectangle in the border's ink, so a level-2 read one row tall stays visible. What the
+transport says and how the trail fades are in `UI_CONTRACTS.md` (L11).
 
 - `App.tsx` composes the identity header, source panel, graph, and tile inspector. URL state crosses one asynchronous transactional store boundary: the DSL is compiled in the compile Worker and every selected part is validated before any source, graph, settings, or selection state is committed. Failure falls back to a built-in example without exposing a half-restored graph.
 - `WorkspaceHeader.tsx` contains product identity, description, the shortcut-sheet entry point, and the global theme control.
