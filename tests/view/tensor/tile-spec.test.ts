@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { box, fromBox } from "../../../src/core/region";
 import { boxColor } from "../../../src/view/palette";
 import { buildLayers } from "../../../src/view/tensor/layers";
-import { gridGeometry, nudgeUnit } from "../../../src/view/tensor/grid";
+import { gridGeometry } from "../../../src/view/tensor/grid";
 import { decodeWorkspace, encodeWorkspace, type WorkspaceLink } from "../../../src/state/share";
 import { useStore } from "../../../src/state/store";
 import {
@@ -70,13 +70,6 @@ describe("the tile a gesture takes", () => {
     const geom = gridGeometry(SHAPE, cfg, 0, 1);
     const picked = selectionBoxFromDrag(SHAPE, cfg, geom, { r0: 199, c0: 0, r1: 199, c1: 0 }, true);
     expect(picked).toEqual(box([1, 2], [6, 8], [192, 200], [0, 128]));
-  });
-
-  it("steps the keyboard by the tile on the axis it moves", () => {
-    const cfg = { projection: true, sliders: [0, 0, 0, 0], tile: TILE };
-    expect(nudgeUnit(SHAPE, cfg, 0, true, 2)).toBe(64);
-    expect(nudgeUnit(SHAPE, cfg, 0, true, 3)).toBe(128);
-    expect(nudgeUnit(SHAPE, cfg, 0, false, 2)).toBe(1);
   });
 
   it("divides a plan at the drawn visible extents and the tensor's tile on the rest", () => {

@@ -311,24 +311,6 @@ export function regionFillRects(
   return out;
 }
 
-/**
- * How far one arrow-key nudge moves the selection along `axis`.
- *
- * It is whatever unit the pointer works in: the tensor's tile on that axis
- * while snapping, a single element when not. Stepping by a tile with snapping
- * off would let the keyboard place a box at offsets a drag cannot reach.
- */
-export function nudgeUnit(
-  shape: number[],
-  cfg: ViewCfg | undefined,
-  tileScale: number,
-  snapToGrid: boolean,
-  axis: number
-): number {
-  if (!snapToGrid) return 1;
-  return gestureTile(shape, cfg, displayTile(shape, tileScale))[axis] ?? 1;
-}
-
 /** Delta for one arrow press. An off-lattice selection first lands an edge on
  * the current lattice in the requested direction; once aligned, arrows advance
  * by whole tiles. This preserves the box's exact extent while making a region

@@ -6,7 +6,7 @@ import { useStore } from "../../src/state/store";
 import { planToLink } from "../../src/state/share";
 import { planReport } from "../../src/core/plan/interfaces";
 import { cardPx, graphScale, MAX_ELEM_PX, planeExtents, TILE_SCALE_NONE } from "../../src/view/tensor/tiling";
-import { nudgeDelta, nudgeUnit, snapSpan } from "../../src/view/tensor/grid";
+import { nudgeDelta, snapSpan } from "../../src/view/tensor/grid";
 import { displayTile } from "../../src/view/tensor/tiling";
 import { viewAxes } from "../../src/view/tensor/tensor-view";
 import { operationForTensor, enabledPropResult, involvedTensorIds, Direction, MAX_PER_BOX_PROPS, PANEL_COLLAPSE_AT, PANEL_MAX, PANEL_MIN } from "../../src/view/workspace";
@@ -585,14 +585,20 @@ describe("snapping is a gesture setting, not an analysis one", () => {
     const shape = S().resolved!.tensors.C.resolved!;
     const tile = displayTile(shape, S().tileScale)[0];
     expect(tile).toBeGreaterThan(1); // otherwise the two cases are the same
-    expect(nudgeUnit(shape, undefined, S().tileScale, false, 0)).toBe(1);
-    expect(nudgeUnit(shape, undefined, S().tileScale, true, 0)).toBe(tile);
+    S().setSnapToGrid(false);
+    S().setSelection("C", fromBox(box([0, 64], [0, 64])), "replace");
+    S().nudgeSelection(0, 1);
+    expect(selBoxes()[0][0]).toEqual({ lo: 1, hi: 65 });
+    S().setSnapToGrid(true);
+    S().setSelection("C", fromBox(box([0, 64], [0, 64])), "replace");
+    S().nudgeSelection(0, 1);
+    expect(selBoxes()[0][0]).toEqual({ lo: tile, hi: tile + 64 });
   });
 
   it("applies that step verbatim, so an odd offset survives", () => {
     S().setSnapToGrid(false);
     S().setSelection("C", fromBox(box([64, 128], [0, 64])), "replace");
-    S().moveSelection(0, nudgeUnit(S().resolved!.tensors.C.resolved!, undefined, S().tileScale, false, 0));
+    S().moveSelection(0, 1);
     expect(selBoxes()[0][0]).toEqual({ lo: 65, hi: 129 });
   });
 
@@ -638,7 +644,7 @@ describe("snapping is a gesture setting, not an analysis one", () => {
     S().setTileScale(2);
     S().setSnapToGrid(true);
     const shape = S().resolved!.tensors.C.resolved!;
-    const step = nudgeUnit(shape, undefined, S().tileScale, S().snapToGrid, 0);
+    const step = displayTile(shape, S().tileScale)[0];
     expect(step).toBeGreaterThan(1);
 
     const delta = nudgeDelta(typed[0], 1, step, true);
@@ -660,11 +666,11 @@ describe("snapping is a gesture setting, not an analysis one", () => {
     const shape = S().resolved!.tensors.C.resolved!;
 
     S().setTileScale(TILE_SCALE_NONE);
-    expect(nudgeUnit(shape, undefined, S().tileScale, true, 0)).toBe(1);
+    expect(displayTile(shape, S().tileScale)[0]).toBe(1);
     expect(selBoxes()).toEqual([typed]);
 
     S().setTileScale(1);
-    const coarse = nudgeUnit(shape, undefined, S().tileScale, true, 0);
+    const coarse = displayTile(shape, S().tileScale)[0];
     expect(coarse).toBeGreaterThan(1);
     expect(selBoxes()).toEqual([typed]);
     const delta = nudgeDelta(typed[0], 1, coarse, true);
@@ -678,17 +684,18 @@ describe("snapping is a gesture setting, not an analysis one", () => {
     S().setTileScale(3);
     S().setSnapToGrid(true);
     const shape = S().resolved!.tensors.C.resolved!;
-    const coarse = nudgeUnit(shape, undefined, S().tileScale, true, 0);
+    const coarse = displayTile(shape, S().tileScale)[0];
     S().moveSelection(0, coarse);
     expect(selBoxes()[0][0]).toEqual({ lo: 192, hi: 256 });
   });
 
   it("snap off always nudges by one even after changing grid detail", () => {
-    const shape = S().resolved!.tensors.C.resolved!;
     S().setSnapToGrid(false);
-    for (const scale of [3, TILE_SCALE_NONE, 0]) {
+    S().setSelection("C", fromBox(box([0, 64], [0, 64])), "replace");
+    for (const [i, scale] of [3, TILE_SCALE_NONE, 0].entries()) {
       S().setTileScale(scale);
-      expect(nudgeUnit(shape, undefined, S().tileScale, S().snapToGrid, 0)).toBe(1);
+      S().nudgeSelection(0, 1);
+      expect(selBoxes()[0][0].lo).toBe(i + 1);
     }
   });
 
@@ -698,7 +705,6 @@ describe("snapping is a gesture setting, not an analysis one", () => {
     S().setSnapToGrid(true);
     const tile = displayTile(shape, S().tileScale)[0];
     expect(tile).toBe(1);
-    expect(nudgeUnit(shape, undefined, S().tileScale, true, 0)).toBe(1);
     expect(snapSpan(7, 7, tile, shape[0])).toEqual([7, 8]);
   });
 

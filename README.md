@@ -44,9 +44,7 @@ any element of it. And the Co-access Surface is not the Forward Cone read backwa
 `C = A @ B`, the block `A[0:4, 0:4]` reaches `C[0:4, :]`, and that band reads all of `B`; but the
 block is only ever multiplied against `B[0:4, :]`.
 
-Growing a tile one grid step (`Alt+→`, `Alt+↓`) outlines what the larger tile needs that the
-smaller one did not: one more column block of a GEMM tile needs no more of `A` and a whole band of
-`B`. Clicking a "uses per element" figure shades an operand by how many outputs use each element,
+Clicking a "uses per element" figure shades an operand by how many outputs use each element,
 which shows where a convolution's windows overlap or a `take` reads more than once.
 
 **Plan** shows what a declared tiling does. Tiling a tensor writes it to memory. A tensor left

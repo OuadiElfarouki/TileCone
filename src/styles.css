@@ -1015,9 +1015,6 @@ textarea.source.error-state { border-color: var(--err); }
   border: 1px solid transparent; border-bottom: 1px solid var(--line); cursor: pointer;
 }
 .box-row:hover { background: var(--bg); }
-.grow-buttons { display: inline-flex; gap: 2px; flex: none; }
-.box-row .grow-buttons { margin-top: 1px; }
-.ins-title .grow-buttons { margin-left: auto; }
 .box-row.active { background: var(--bg); border-color: var(--muted); }
 .box-row.pinned { border-color: var(--accent); }
 /* The swatch and the analysis control are one element: it shows the tile's hue

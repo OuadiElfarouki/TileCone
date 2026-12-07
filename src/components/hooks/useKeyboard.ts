@@ -202,34 +202,17 @@ export function useKeyboard({
         e.preventDefault();
         return s.setInspectorTab(s.inspectorTab === "plan" ? "dependencies" : "plan");
       }
-      /* Alt+arrow is the browser's Back and Forward on some platforms. The
-         workspace claims it whenever it has the keys, so a press with no tile
-         to grow - or in the Plan view, or on an old build - cannot navigate
-         away from the page. */
-      if (matchesShortcut(e, SHORTCUTS.growTile)) {
+      /* Alt+← and Alt+→ are the browser's Back and Forward on some platforms.
+         The workspace claims them whenever it has the keys, so a press outside
+         the Plan view, or on an old build, cannot navigate away from the page. */
+      if (e.altKey && !e.ctrlKey && !e.metaKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
         e.preventDefault();
-        if (!graphIsInteractive(s)) return;
         // In the Plan view Alt+← steps back along the followed producers, as
         // the browser's Back would step back a page.
-        if (s.inspectorTab === "plan") {
+        if (matchesShortcut(e, SHORTCUTS.planBack) && graphIsInteractive(s) && s.inspectorTab === "plan") {
           const trail = activePlanTrail(s);
-          if (e.key === "ArrowLeft" && trail) s.backPlanTask(trail.from.length - 1);
-          return;
+          if (trail) s.backPlanTask(trail.from.length - 1);
         }
-        const index = keyboardTile(s);
-        const tensorId = index === null ? null : s.selection!.parts[index].tensorId;
-        const tileShape = tensorId ? s.resolved?.tensors[tensorId].resolved : null;
-        if (!tensorId || !tileShape) return;
-        const { rowAxis, colAxis } = viewAxes(tileShape, s.viewCfgs[tensorId]);
-        const steps: Record<string, [number, boolean]> = {
-          ArrowRight: [colAxis, true],
-          ArrowLeft: [colAxis, false],
-          ArrowDown: [rowAxis, true],
-          ArrowUp: [rowAxis, false],
-        };
-        const [axis, grow] = steps[e.key];
-        // Auto-repeat records no undo entry, as a held move does not.
-        if (axis >= 0) s.growSelection(axis, grow, !e.repeat);
         return;
       }
 

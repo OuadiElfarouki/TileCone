@@ -61,10 +61,10 @@ describe("colours across tile edits", () => {
     expect(hues()).toEqual([0, 2, 1]);
   });
 
-  it("keeps colours through a move, a grow and an undo", () => {
+  it("keeps colours through a move, an edit and an undo", () => {
     S().togglePinBox(2);
     S().moveSelection(1, 1);
-    S().growSelection(1, true, true, 2);
+    S().replaceBox(2, box([8, 10], [1, 4]));
     expect(hues()).toEqual([0, 1, 2]);
     S().deleteBox(0);
     S().undoWorkspace();
