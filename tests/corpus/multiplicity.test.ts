@@ -18,11 +18,10 @@ import { operandTally } from "../../src/core/multiplicity";
 import { getOp } from "../../src/core/ops/index";
 import { DEFAULT_LIMITS, type Limits } from "../../src/core/ops/limits";
 import { OpCtx, OpSpec } from "../../src/core/ops/types";
-import { Box, Region, fromBox, iv, points } from "../../src/core/region";
-import { tallyAt } from "../../src/core/tally";
+import { Box, Region, fromBox, iv } from "../../src/core/region";
+import { points, tallyAt, flatIndex, regionToFlatSet, unflatIndex } from "./oracle";
 import { OP_FIXTURES } from "./op-fixtures";
 import { G, randInt, rng } from "./harness";
-import { flatIndex, regionToFlatSet, unflatIndex } from "./oracle";
 
 /** How many outputs of `region` read each element of input `inSlot`, by enumeration. */
 function truthCounts(spec: OpSpec, outSlot: number, region: Region, inSlot: number, ctx: OpCtx): Map<number, number> {

@@ -5,7 +5,7 @@ import type { IterationDomain } from "../iteration";
 import type { Sym } from "../shapes";
 import type { DimContext } from "../dim-algebra";
 import { DType, dtypeFamily, promoteDTypes } from "../dtypes";
-import { DEFAULT_LIMITS, type Limits } from "./limits";
+import { type Limits } from "./limits";
 
 /**
  * One tensor's own short reason: why *its* footprint has the shape it has.
@@ -135,7 +135,7 @@ export type NoteCtx = OpCtx & {
   outRegions: (Region | undefined)[];
 };
 
-export interface OpSpec {
+interface OpSpecHooks {
   name: string;
   /**
    * Every attribute this operation takes, each as one of the kinds in
@@ -211,9 +211,8 @@ export interface OpSpec {
    * name is not what the author wrote.
    *
    * Several operations are one implementation behind many names: `relu` and
-   * `gelu` are both `elementwise`, `sum` and `amax` are both `reduce`, and an
-   * imported barrier is `opaque` standing in for something with a name of its
-   * own. The registry name is the right identity for dispatch and the wrong one
+   * `gelu` are both `elementwise`, `sum` and `amax` are both `reduce`, and a
+   * barrier is `opaque` standing in for something with a name of its own. The registry name is the right identity for dispatch and the wrong one
    * for a card, which was reading "elementwise" over a node whose source line
    * said `relu`. Derived from the attributes rather than stored beside them, so
    * an edit to the attributes cannot leave a stale label behind.
@@ -380,18 +379,11 @@ export interface OpSpec {
 
   /**
    * FLOPs of the terms in one box of the iteration domain. Required with
-   * `iteration`. Over a box that spans the reduced axes it equals `flopsFor`
-   * of the box's output projection, and disjoint boxes add.
+   * `iteration`. Over a box that spans the reduced axes it equals
+   * `flopsPerElement` times the volume of the box's output projection, and
+   * disjoint boxes add.
    */
   flopsForIteration?(iterBox: Box, ctx: OpCtx): number;
-
-  /** Approximate FLOPs to compute the given output box. Data movement ops return 0. */
-  flopsFor(outSlot: number, outBox: Box, ctx: OpCtx): number;
-
-  /** Uniform work per distinct output element. Metrics use this to measure an
-   * overlapping region with `count` directly, avoiding a disjoint partition.
-   * Omit it when location or box shape changes the per-element work. */
-  flopsPerElement?(outSlot: number, ctx: OpCtx): number;
 
   /**
    * A note plus the identity of the constraint it describes. Notes sharing a
@@ -412,14 +404,30 @@ export interface OpSpec {
    * the current cone does not exhibit.
    */
   dependencyNote?(ctx: NoteCtx): DependencyNoteDraft | null;
-
-  /**
-   * Region-aware override for operations whose outputs share nonlocal work
-   * (reductions behind softmax/normalization, scans, and similar kernels).
-   * When absent, metrics sum `flopsFor` over the region's disjoint boxes.
-   */
-  flopsForRegion?(outSlot: number, outRegion: Region, ctx: OpCtx): number;
 }
+
+/**
+ * How an operation states its arithmetic: exactly one of the two hooks.
+ *
+ * `flopsPerElement` is uniform work per distinct output element; metrics
+ * multiply it by the region's `count`, so an overlapping region needs no
+ * disjoint partition. Data-movement operations return 0.
+ *
+ * `flopsForRegion` is for operations whose outputs share nonlocal work
+ * (reductions behind softmax and normalization, scans), where the cost of a
+ * region is not a per-element constant times its size.
+ */
+type FlopsHook =
+  | {
+      flopsPerElement(outSlot: number, ctx: OpCtx): number;
+      flopsForRegion?: never;
+    }
+  | {
+      flopsForRegion(outSlot: number, outRegion: Region, ctx: OpCtx): number;
+      flopsPerElement?: never;
+    };
+
+export type OpSpec = OpSpecHooks & FlopsHook;
 
 /** The number of elements in a box. */
 export function boxElements(b: Box): number {
@@ -427,10 +435,6 @@ export function boxElements(b: Box): number {
   for (const I of b) n *= Math.max(0, I.hi - I.lo);
   return n;
 }
-
-/** @deprecated Read `limitsOf(ctx)` instead, so a caller can lower them. */
-export const STRIDED_ENUM_CAP = DEFAULT_LIMITS.stridedEnum;
-export const DIAG_ENUM_CAP = DEFAULT_LIMITS.diagEnum;
 
 /**
  * Require all inputs to share one dtype and apply it to every inferred output.

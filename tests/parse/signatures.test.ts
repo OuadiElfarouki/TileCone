@@ -8,7 +8,8 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { parseDSL, toDSL } from "../../src/parse/dsl";
+import { toDSL } from "../../src/parse/dsl";
+import { parseDSL } from "./helpers";
 import { compileDSL, tryCompileDSL } from "../../src/parse/compiler";
 import { SIGNATURES, signatureFor, signatureLine } from "../../src/parse/signatures";
 import { ELEMENTWISE_FNS } from "../../src/core/ops/elementwise";

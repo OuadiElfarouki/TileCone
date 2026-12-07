@@ -229,6 +229,9 @@ export type BoundedCone = {
  * single boundary serve both directions: a stage's inputs and outputs together
  * bound a backward walk from one of its outputs and a forward walk from one of
  * its inputs, with no need to say which side the seed is on.
+ *
+ * The frontier is trusted here: `executeBoundedQuery` is the checked entry
+ * point and refuses a frontier naming a tensor the graph does not have.
  */
 export function propagateWithin(
   graph: ResolvedGraph,
@@ -238,7 +241,6 @@ export function propagateWithin(
   limits?: Limits
 ): BoundedCone {
   const stop = [...new Set(frontier)].sort();
-  for (const id of stop) if (!graph.tensors[id]) throw new Error(`unknown frontier tensor "${id}"`);
   const blocked = new Set(stop.filter((id) => id !== seed.tensorId));
   const { tensors, reasons, crossings } = walk(graph, seed, direction, limits, blocked);
   return {

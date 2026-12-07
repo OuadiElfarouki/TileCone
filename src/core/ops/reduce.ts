@@ -4,22 +4,9 @@ import { DependencyNoteDraft, OpCtx, OpSpec, NoteCtx } from "./types";
 import { dtypeFamily } from "../dtypes";
 import { axisWord } from "./axis-names";
 
-/** Normalize one Python-style axis and reject anything outside the tensor rank. */
-export const normAxis = (a: number, rank: number): number => {
-  const axis = a < 0 ? a + rank : a;
-  if (axis < 0 || axis >= rank)
-    throw new Error(`axis ${a} is out of range for rank ${rank}`);
-  return axis;
-};
-export const normAxes = (axes: number[], rank: number) =>
-  [...new Set(axes.map((a) => normAxis(a, rank)))].sort((x, y) => x - y);
-
 type RAttrs = { fn: string; axes: number[]; keepdim: boolean };
 
-function attrs(ctx: OpCtx): { axes: number[]; keepdim: boolean; fn: string } {
-  const a = ctx.attrs as RAttrs;
-  return { axes: normAxes(a.axes, ctx.inShapes[0].length), keepdim: a.keepdim, fn: a.fn };
-}
+const attrs = (ctx: OpCtx) => ctx.attrs as RAttrs;
 
 /** A reduction collapses its axes, so an output tile spans them entirely. */
 function reduceDependencyNote(ctx: NoteCtx): DependencyNoteDraft | null {
@@ -27,7 +14,7 @@ function reduceDependencyNote(ctx: NoteCtx): DependencyNoteDraft | null {
   if (!region) return null;
   const shape = ctx.inShapes[0];
   const attrs = ctx.attrs as RAttrs;
-  const axes = normAxes(attrs.axes, shape.length);
+  const axes = attrs.axes;
   const full = axes.filter((axis) => coversAxisFully(region, axis, shape[axis]));
   if (!full.length) return null;
   const word = (axis: number) => axisWord(ctx.inAxisNames[0], ctx.inDims[0], axis);
@@ -91,7 +78,7 @@ export const reduceOp: OpSpec = {
   },
   inferShapes: (inShapes, a) => {
     const sh = inShapes[0];
-    const axes = normAxes((a as RAttrs).axes, sh.length);
+    const axes = (a as RAttrs).axes;
     const keep = (a as RAttrs).keepdim;
     const out: number[] = [];
     sh.forEach((e, i) => {
@@ -164,11 +151,6 @@ export const reduceOp: OpSpec = {
     return [deps];
   },
   readsOnce: true,
-  flopsFor: (_s, outBox, ctx) => {
-    let vol = 1;
-    for (const I of outBox) vol *= Math.max(0, I.hi - I.lo);
-    return vol * reduceFlopsPerElement(ctx);
-  },
   flopsPerElement: (_slot, ctx) => reduceFlopsPerElement(ctx),
 };
 

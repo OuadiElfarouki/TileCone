@@ -17,6 +17,7 @@ import { box, count, fromBox } from "../../src/core/region";
 import { compileDSL } from "../../src/parse/compiler";
 import { G, randInt, rng } from "../corpus/harness";
 import { regionToFlatSet, truthEntangled } from "../corpus/oracle";
+import { downstreamCone, entangledAt, upstreamCone } from "../corpus/queries";
 
 /** Check every (fromSlot, otherSlot) pairing of a one-node graph. */
 function checkEntanglement(graph: ReturnType<typeof G>, nodeId = "n", trials = 12) {
@@ -125,7 +126,7 @@ describe("entanglement is not the composition of the other two relations", () =>
     const p = program();
     const sel = fromBox(box([0, 4], [0, 4]));
 
-    const [entangled] = p.executor.entangled("A", sel);
+    const [entangled] = entangledAt(p.resolved, "A", sel);
     expect(entangled.tensorId).toBe("B");
     // A[m, 0:4] is multiplied only by B[0:4, n]: the first four rows, all cols.
     expect(entangled.region.boxes).toEqual([box([0, 4], [0, 8])]);
@@ -133,8 +134,8 @@ describe("entanglement is not the composition of the other two relations", () =>
 
     // The composition reaches every element of B, because every C[m,n] in the
     // band really does read all of B. Correct, and a different question.
-    const down = p.executor.downstream("A", sel).tensors.get("C")!.region;
-    const composed = p.executor.upstream("C", down).tensors.get("B")!.region;
+    const down = downstreamCone(p.resolved, "A", sel).tensors.get("C")!.region;
+    const composed = upstreamCone(p.resolved, "C", down).tensors.get("B")!.region;
     expect(count(composed)).toBe(64);
     expect(count(entangled.region)).toBe(32);
   });
@@ -142,9 +143,9 @@ describe("entanglement is not the composition of the other two relations", () =>
   it("agrees with the composition where the relation is the identity", () => {
     const p = compileDSL("A = Tensor(8, 8)\nB = Tensor(8, 8)\nC = add(A, B)\n");
     const sel = fromBox(box([0, 4], [0, 4]));
-    const [entangled] = p.executor.entangled("A", sel);
-    const down = p.executor.downstream("A", sel).tensors.get("C")!.region;
-    const composed = p.executor.upstream("C", down).tensors.get("B")!.region;
+    const [entangled] = entangledAt(p.resolved, "A", sel);
+    const down = downstreamCone(p.resolved, "A", sel).tensors.get("C")!.region;
+    const composed = upstreamCone(p.resolved, "C", down).tensors.get("B")!.region;
     expect(count(entangled.region)).toBe(count(composed));
   });
 });
@@ -152,7 +153,7 @@ describe("entanglement is not the composition of the other two relations", () =>
 describe("the shape of the answer", () => {
   it("reports each slot pairing separately when one tensor fills two slots", () => {
     const p = compileDSL("A = Tensor(6, 6)\nC = matmul(A, A)\n");
-    const results = p.executor.entangled("A", fromBox(box([0, 2], [0, 6])));
+    const results = entangledAt(p.resolved, "A", fromBox(box([0, 2], [0, 6])));
     expect(results).toHaveLength(2);
     // As the left operand the band meets rows; as the right operand, columns.
     // Merging them would report their union as though it were either.
@@ -163,25 +164,25 @@ describe("the shape of the answer", () => {
 
   it("never entangles a slot with itself", () => {
     const p = compileDSL("A = Tensor(4, 4)\nC = matmul(A, A)\n");
-    for (const e of p.executor.entangled("A", fromBox(box([0, 2], [0, 2]))))
+    for (const e of entangledAt(p.resolved, "A", fromBox(box([0, 2], [0, 2]))))
       expect(e.slot).not.toBe(e.fromSlot);
   });
 
   it("returns nothing for a tensor no multi-input node reads", () => {
     const p = compileDSL("A = Tensor(4, 4)\nB = relu(A)\n");
-    expect(p.executor.entangled("A", fromBox(box([0, 2], [0, 2])))).toEqual([]);
+    expect(entangledAt(p.resolved, "A", fromBox(box([0, 2], [0, 2])))).toEqual([]);
   });
 
   it("returns nothing for an empty selection", () => {
     const p = compileDSL("A = Tensor(4, 4)\nB = Tensor(4, 4)\nC = add(A, B)\n");
     expect(
-      p.executor.entangled("A", { boxes: [], exact: true, reasons: [] })
+      entangledAt(p.resolved, "A", { boxes: [], exact: true, reasons: [] })
     ).toEqual([]);
   });
 
   it("rejects a selection that does not fit the tensor", () => {
     const p = compileDSL("A = Tensor(4, 4)\nB = Tensor(4, 4)\nC = add(A, B)\n");
-    expect(() => p.executor.entangled("A", fromBox(box([0, 99], [0, 2])))).toThrow();
+    expect(() => entangledAt(p.resolved, "A", fromBox(box([0, 99], [0, 2])))).toThrow();
   });
 });
 
@@ -245,7 +246,7 @@ describe("conv entanglement matches brute force", () => {
       "X = Tensor(1, 1, 7)\nW = Parameter(1, 1, 3)\n" +
         "Y = conv1d(X, W)\n"
     );
-    const [e] = p.executor.entangled("X", fromBox(box([0, 1], [0, 1], [lo, hi])));
+    const [e] = entangledAt(p.resolved, "X", fromBox(box([0, 1], [0, 1], [lo, hi])));
     expect(e.region.exact).toBe(true);
     expect(e.region.boxes.map((b) => [b[2].lo, b[2].hi])).toEqual([expected]);
   });
@@ -257,7 +258,7 @@ describe("conv entanglement matches brute force", () => {
       "X = Tensor(1, 4, 6)\nW = Parameter(4, 2, 3)\n" +
         "Y = conv1d(X, W, groups=2)\n"
     );
-    const [e] = p.executor.entangled("X", fromBox(box([0, 1], [0, 1], [0, 6])));
+    const [e] = entangledAt(p.resolved, "X", fromBox(box([0, 1], [0, 1], [0, 6])));
     expect(e.tensorId).toBe("W");
     expect(e.region.exact).toBe(true);
     for (const b of e.region.boxes) expect(b[0].hi).toBeLessThanOrEqual(2);
@@ -269,7 +270,7 @@ describe("concat and gather", () => {
     const p = compileDSL("A = Tensor(2, 3)\nB = Tensor(4, 3)\nC = concat([A, B], axis=0)\n");
     // Not "unknown" and not a bound: genuinely empty, which says a kernel can
     // write the two pieces independently.
-    expect(p.executor.entangled("A", fromBox(box([0, 2], [0, 3])))).toEqual([]);
+    expect(entangledAt(p.resolved, "A", fromBox(box([0, 2], [0, 3])))).toEqual([]);
   });
 
   it("gather pairs each index with the row it names", () => {
@@ -286,7 +287,7 @@ describe("concat and gather", () => {
         "Y = take(D, I, axis=0, index_values=[5, 0, 2, 2])\n"
     );
     // Rows 2..3 are named by positions 2 and 3 only.
-    const [e] = p.executor.entangled("D", fromBox(box([2, 4], [0, 3])));
+    const [e] = entangledAt(p.resolved, "D", fromBox(box([2, 4], [0, 3])));
     expect(e.tensorId).toBe("I");
     expect(e.region.boxes).toEqual([box([2, 4])]);
   });
@@ -295,7 +296,7 @@ describe("concat and gather", () => {
 describe("operations without the hook fall back, and say so", () => {
   it("normalize composes forward and backward, marked inexact", () => {
     const p = compileDSL("X = Tensor(2, 4)\nW = Parameter(4)\nY = layer_norm(X, W)\n");
-    const [entangled] = p.executor.entangled("X", fromBox(box([0, 1], [0, 2])));
+    const [entangled] = entangledAt(p.resolved, "X", fromBox(box([0, 1], [0, 2])));
     expect(entangled.tensorId).toBe("W");
     expect(entangled.region.exact).toBe(false);
     expect(entangled.region.reasons).toContain("composed from forward and backward");

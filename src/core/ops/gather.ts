@@ -1,6 +1,5 @@
 import { axis, intList, optional } from "./kinds";
 import { Box, Interval, canonicalize, empty, fromBox, full, iv, markInexact } from "../region";
-import { normAxis } from "./reduce";
 import { OpCtx, OpSpec } from "./types";
 import { productBoxes } from "./shape-ops";
 import { limitsOf } from "./limits";
@@ -8,10 +7,7 @@ import { separableTally, type Step, uniformTally } from "../tally";
 
 type GatherAttrs = { axis: number; indexValues?: number[] };
 
-function cfg(ctx: OpCtx) {
-  const a = ctx.attrs as GatherAttrs;
-  return { axis: normAxis(a.axis, ctx.inShapes[0].length), indexValues: a.indexValues };
-}
+const cfg = (ctx: OpCtx) => ctx.attrs as GatherAttrs;
 
 function toIntervals(vals: number[]): Interval[] {
   const sorted = [...new Set(vals)].sort((a, b) => a - b);
@@ -34,7 +30,7 @@ export const gatherOp: OpSpec = {
   attrs: { axis: axis(), indexValues: optional(intList({ min: 0 })) },
   arity: { inputs: 2, outputs: 1 },
   inferAxisNames: (inNames, ctx) => {
-    const axis = normAxis((ctx.attrs as GatherAttrs).axis, ctx.inShapes[0].length);
+    const axis = (ctx.attrs as GatherAttrs).axis;
     const names = inNames[0].slice();
     // The gathered coordinate indexes positions in the indices tensor. It no
     // longer denotes the data axis whose values those positions look up.
@@ -42,7 +38,7 @@ export const gatherOp: OpSpec = {
     return [names];
   },
   inferSymShapes: (inSyms, ctx) => {
-    const axis = normAxis((ctx.attrs as GatherAttrs).axis, ctx.inShapes[0].length);
+    const axis = (ctx.attrs as GatherAttrs).axis;
     const syms = inSyms[0].slice();
     syms[axis] = inSyms[1][0];
     return [syms];
@@ -56,7 +52,7 @@ export const gatherOp: OpSpec = {
   inferShapes: (inShapes, attrs) => {
     const [dataSh, idxSh] = inShapes;
     if (idxSh.length !== 1) throw new Error("take: indices must be rank-1");
-    const ax = normAxis((attrs as GatherAttrs).axis, dataSh.length);
+    const ax = (attrs as GatherAttrs).axis;
     const vals = (attrs as GatherAttrs).indexValues;
     if (vals && vals.length !== idxSh[0])
       throw new Error(`take: indexValues length ${vals.length} != indices extent ${idxSh[0]}`);
@@ -174,6 +170,5 @@ export const gatherOp: OpSpec = {
     );
     return separableTally(perAxis, limitsOf(ctx).tallyPieces);
   },
-  flopsFor: () => 0,
   flopsPerElement: () => 0,
 };

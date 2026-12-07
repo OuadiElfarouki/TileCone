@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { resolveGraph, Graph } from "../../src/core/graph";
 import { EXAMPLES } from "../../src/examples/index";
-import { DSLError, parseDSL, toDSL } from "../../src/parse/dsl";
-import { graphToJSON, parseGraphJSON } from "../../src/parse/json";
+import { toDSL } from "../../src/parse/dsl";
+import { parseDSL } from "./helpers";
+import { CompilationError, type CompilerDiagnostic, tryCompileDSL } from "../../src/parse/compiler";
 import { propagateBackward } from "../../src/core/propagate";
 import { box, fromBox } from "../../src/core/region";
 import { checkGraph, G } from "../corpus/harness";
@@ -14,8 +15,30 @@ const exampleNamed = (name: string) => {
   return example;
 };
 
+/** The authored part of a graph, as plain data: what a DSL round trip must keep. */
 function strip(g: Graph) {
-  return JSON.parse(graphToJSON(g));
+  const tensors = Object.fromEntries(
+    Object.entries(g.tensors).map(([id, t]) => [
+      id,
+      {
+        id: t.id,
+        name: t.name,
+        shape: t.shape,
+        dtype: t.dtype,
+        ...(t.axisNames ? { axisNames: t.axisNames } : {}),
+        ...(t.role ? { role: t.role } : {}),
+      },
+    ])
+  );
+  const nodes = g.nodes.map((n) => ({
+    id: n.id,
+    op: n.op,
+    inputs: n.inputs,
+    outputs: n.outputs,
+    attrs: n.attrs,
+    ...(n.label ? { label: n.label } : {}),
+  }));
+  return JSON.parse(JSON.stringify({ nodes, tensors, params: g.params, ...(g.derived ? { derived: g.derived } : {}) }));
 }
 
 describe("DSL", () => {
@@ -82,7 +105,7 @@ m = mean(X, axis=0)
   it("rejects the removed declaration grammar", () => {
     for (const source of ["params M=4\n", "input X [4] f32\n", "weight W [4] f16\n"]) {
       const bad = () => parseDSL(source);
-      expect(bad).toThrow(DSLError);
+      expect(bad).toThrow(CompilationError);
       expect(bad).toThrow(/expected an assignment/);
     }
   });
@@ -135,10 +158,9 @@ Z = reshape(Y, [B, E*1])
     expect(out).toContain('einsum("be,ef->bf"');
   });
 
-  it("round-trips JSON -> DSL -> JSON losslessly", () => {
+  it("round-trips graph -> DSL -> graph losslessly", () => {
     for (const ex of EXAMPLES) {
       const g1 = parseDSL(ex.dsl);
-      resolveGraph(JSON.parse(graphToJSON(g1)) as Graph); // validates
       const g2 = parseDSL(toDSL(g1));
       expect(strip(g2), ex.name).toEqual(strip(g1));
     }
@@ -158,16 +180,8 @@ Z = reshape(Y, [B, E*1])
     }
   });
 
-  it("JSON loader validates schema", () => {
-    expect(() => parseGraphJSON("{ not json")).toThrow(/invalid JSON/);
-    expect(() => parseGraphJSON(`{"nodes": [{"id": 5}], "tensors": {}}`)).toThrow(/schema errors/);
-    const g = parseGraphJSON(graphToJSON(parseDSL(exampleNamed("Plain GEMM").dsl)));
-    expect(resolveGraph(g).tensors["C"].resolved).toEqual([256, 256]);
-  });
-
-  it("round-trips identifiers that coincide with object prototype names", () => {
-    const text = graphToJSON(parseDSL("__proto__ = 4\ntoString = Tensor(__proto__)\n"));
-    const graph = parseGraphJSON(text);
+  it("keeps identifiers that coincide with object prototype names", () => {
+    const graph = parseDSL("__proto__ = 4\ntoString = Tensor(__proto__)\n");
     expect(Object.prototype.hasOwnProperty.call(graph.params, "__proto__")).toBe(true);
     expect(resolveGraph(graph).tensors["toString"].resolved).toEqual([4]);
   });
@@ -342,25 +356,22 @@ C = matmul(A, B)
 /* The parser used to accept several things quietly. Each of these is a case
    where it changed the program instead of refusing it. */
 describe("what the parser refuses", () => {
-  const parseFails = (src: string) => {
-    try {
-      parseDSL(src);
-    } catch (error) {
-      return error as DSLError;
-    }
-    throw new Error("expected a DSLError, but the source parsed");
+  const parseFails = (src: string): CompilerDiagnostic => {
+    const result = tryCompileDSL(src);
+    if (result.ok) throw new Error("expected a parse error, but the source compiled");
+    return result.diagnostics[0];
   };
 
   it("rejects trailing input after a constructor", () => {
     const error = parseFails("X = Tensor(4, 8, dtype=float32) THIS_IS_GARBAGE\n");
-    expect(error).toBeInstanceOf(DSLError);
-    expect(error.detail).toContain("trailing input");
-    expect(error.line).toBe(1);
+    expect(error.phase).toBe("parse");
+    expect(error.message).toContain("trailing input");
+    expect(error.span.start.line).toBe(1);
   });
 
   it("rejects an internal dtype spelling from the removed grammar", () => {
     const error = parseFails("X = Tensor(4, 8, dtype=f32)\n");
-    expect(error.detail).toContain("dtype must be one of");
+    expect(error.message).toContain("dtype must be one of");
   });
 
   /* The DSL and the IR spell dtypes differently, so the mapping is a seam with
@@ -386,8 +397,8 @@ describe("what the parser refuses", () => {
      three phases later as `unbound symbolic dim "fp16"` - a true statement
      about a graph nobody meant to write. */
   it("names the mistake when a dtype is written where a dimension belongs", () => {
-    expect(parseFails("X = Tensor(4, float16)\n").detail).toContain("write dtype=float16");
-    expect(parseFails("X = Tensor(a=4, b=float16)\n").detail).toContain("write dtype=float16");
+    expect(parseFails("X = Tensor(4, float16)\n").message).toContain("write dtype=float16");
+    expect(parseFails("X = Tensor(a=4, b=float16)\n").message).toContain("write dtype=float16");
     // Only an exact spelling: a symbol may still be named after one.
     expect(parseDSL("float16x = 4\nX = Tensor(float16x, dtype=float32)\n").tensors.X.shape).toEqual([
       "float16x",
@@ -401,7 +412,7 @@ describe("what the parser refuses", () => {
     ["X = Tensor(4, dtype=float32)\nParameter = relu(X)\n"],
     ["X = Tensor(4, 4, dtype=float32)\nA, Tensor = split(X, [2, 2], axis=0)\n"],
   ])("refuses a constructor name as a tensor name: %s", (source) => {
-    expect(parseFails(source).detail).toContain("cannot name a tensor");
+    expect(parseFails(source).message).toContain("cannot name a tensor");
   });
 
   it("still allows a declaration with no dtype at all", () => {

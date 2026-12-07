@@ -48,8 +48,8 @@ const ALLOWED: Record<string, string[]> = {
 
 /** Packages a layer may use. Anything not listed is refused. */
 const PACKAGES: Record<string, string[]> = {
-  core: ["zod"],
-  parse: ["zod"],
+  core: [],
+  parse: [],
   examples: [],
   view: ["dagre"],
   worker: [],

@@ -27,6 +27,12 @@ export type ConeFindings = {
   omitted: DependencyNote[];
   /** All distinct constraints before the display cap is applied. */
   constraintCount: number;
+  /**
+   * True when the cone reached at least one operation and none of them
+   * constrain it - every step was elementwise, so any tiling of the selection
+   * fuses. This is a finding rather than an absence, so it is distinguished
+   * from "no cone".
+   */
   elementwise: boolean;
   /** Tensor id -> its own short reasons, for annotating footprint rows. */
   flags: Map<string, string[]>;
@@ -115,26 +121,6 @@ function finalize({ note, others }: Group): DependencyNote {
 }
 
 /**
- * Plain-language notes about what constrains the current cone.
- *
- * These answer the question the numbers do not: *why* is the footprint this
- * shape, and what does that mean for anyone trying to tile or fuse across it.
- * Each note is produced by the operation that causes the constraint - the only
- * place that knows the reason - and only when the cone actually exhibits it.
- *
- * Derived from a backward (upstream) result: a note describes what an output
- * tile had to pull in, which is a statement about dependencies, not about
- * influence. Nodes outside the cone are skipped entirely.
- */
-export function dependencyNotes(
-  graph: ResolvedGraph,
-  back: PropResult,
-  limit = MAX_NOTES
-): DependencyNote[] {
-  return selectNotes(collectGroups(graph, back).groups, limit).notes;
-}
-
-/**
  * Which constraints survive the cap, and in what order they are read.
  *
  * The cap has to drop something; dropping by graph order would drop whichever
@@ -164,27 +150,20 @@ function selectNotes(
 }
 
 /**
- * True when the cone reached at least one operation and none of them constrain
- * it - every step was elementwise, so any tiling of the selection fuses. This is
- * a real finding rather than an absence, so it is distinguished from "no cone".
- */
-export function coneIsFullyElementwise(graph: ResolvedGraph, back: PropResult): boolean {
-  const { groups, touchedAnOp } = collectGroups(graph, back);
-  return touchedAnOp && groups.length === 0;
-}
-
-/**
  * Notes and per-tensor flags from one pass over the cone.
+ *
+ * The notes answer the question the numbers do not: *why* the footprint has
+ * this shape, and what that means for anyone trying to tile or fuse across it.
+ * Each is produced by the operation that causes the constraint - the only
+ * place that knows the reason - and only when the cone exhibits it. They are
+ * derived from a backward result: a note describes what an output tile had to
+ * pull in, a statement about dependencies rather than influence.
  *
  * Flags are collected over *every* constraint found rather than the capped
  * list: a flag is true of its tensor whether or not its note had room to be
  * shown, and the row it annotates is on screen either way.
  */
-export function coneFindings(
-  graph: ResolvedGraph,
-  back: PropResult,
-  limit = MAX_NOTES
-): ConeFindings {
+export function coneFindings(graph: ResolvedGraph, back: PropResult): ConeFindings {
   const { groups, touchedAnOp } = collectGroups(graph, back);
   const elementwise = touchedAnOp && groups.length === 0;
 
@@ -198,7 +177,7 @@ export function coneFindings(
     }
 
   return {
-    ...selectNotes(groups, limit),
+    ...selectNotes(groups, MAX_NOTES),
     constraintCount: groups.length,
     elementwise,
     flags,

@@ -504,7 +504,7 @@ export function nearestName(unknown: string, known: readonly string[]): string |
 }
 
 /** What is wrong with a set of attributes, and which attribute to point at. */
-export type AttrProblem = { message: string; attribute?: string };
+type AttrProblem = { message: string; attribute?: string };
 
 const has = (o: object, key: string) => Object.prototype.hasOwnProperty.call(o, key);
 

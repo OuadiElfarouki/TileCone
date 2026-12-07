@@ -2,9 +2,9 @@ import { expect } from "vitest";
 import { Graph, ResolvedGraph, resolveGraph, Tensor } from "../../src/core/graph";
 import { DType } from "../../src/core/dtypes";
 import { propagateBackward, propagateForward, propagateWithin, Selection } from "../../src/core/propagate";
-import { Region, fromBox, points } from "../../src/core/region";
+import { Region, fromBox } from "../../src/core/region";
+import { points, computeOracle, regionToFlatSet, truthBackward, truthForward, unflatIndex, Oracle } from "./oracle";
 import { DEFAULT_LIMITS, type Limits } from "../../src/core/ops/limits";
-import { computeOracle, regionToFlatSet, truthBackward, truthForward, unflatIndex, Oracle } from "./oracle";
 
 export function rng(seed: number): () => number {
   let a = seed >>> 0;

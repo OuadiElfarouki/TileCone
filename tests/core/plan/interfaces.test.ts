@@ -5,14 +5,15 @@ import { figure } from "../../../src/core/metrics";
 import { DEFAULT_LIMITS, Limits } from "../../../src/core/ops/limits";
 import { getOp } from "../../../src/core/ops/index";
 import { propagateWithin } from "../../../src/core/propagate";
-import { interfaceOf, InterfaceReport, taskSupplyOf, producerPage, joinDemand, planReport, supplyOf, Supply, Work } from "../../../src/core/plan/interfaces";
+import { InterfaceReport, taskSupplyOf, producerPage, planReport, Work } from "../../../src/core/plan/interfaces";
+import { familyReport, supplyFrom, supplyOf, Supply } from "../../corpus/queries";
 import { DEFAULT_PLAN_LIMITS } from "../../../src/core/plan/limits";
 import { TaskRef, taskDemand, tilePlan, TilePlan } from "../../../src/core/plan/plan";
 import { PlanError, tileBox, tileOrdinal, tiles } from "../../../src/core/plan/tile-family";
-import { Box, fromBox, points, Region } from "../../../src/core/region";
+import { Box, fromBox, Region } from "../../../src/core/region";
+import { points, flatIndex, regionToFlatSet, unflatIndex } from "../../corpus/oracle";
 import { compileDSL } from "../../../src/parse/compiler";
 import { randInt, randomGraph, rng } from "../../corpus/harness";
-import { flatIndex, regionToFlatSet, unflatIndex } from "../../corpus/oracle";
 
 /* NEXT_FEATS §8: two matmuls whose tilings meet at C. */
 const chain = () =>
@@ -23,7 +24,7 @@ C = matmul(A, B)
 Y = matmul(C, W)
 `).resolved;
 
-/** The fan-out summary of per-tile reader counts, as `interfaceOf` reports it. */
+/** The fan-out summary of per-tile reader counts, as a family report gives it. */
 const fanOutOf = (counts: ReadonlyMap<number, number>) => ({
   status: "measured",
   tilesRead: counts.size,
@@ -44,7 +45,7 @@ describe("the two-matmul chain", () => {
   it("rejects invalid task limits instead of disabling the guard", () => {
     const plan = tilePlan(chain(), { Y: [64, 64] });
     for (const familyTasks of [0, -1, NaN, Infinity])
-      expect(code(() => interfaceOf(plan, "Y", { limits: { ...DEFAULT_PLAN_LIMITS, familyTasks } }))).toBe("PLAN_LIMIT");
+      expect(code(() => familyReport(plan, "Y", { limits: { ...DEFAULT_PLAN_LIMITS, familyTasks } }))).toBe("PLAN_LIMIT");
   });
 
   it("has sixteen C tasks and eight Y tasks at 64x64", () => {
@@ -88,7 +89,7 @@ describe("the two-matmul chain", () => {
   });
 
   it("measures demand duplication and fan-out across the Y family", () => {
-    const report = interfaceOf(tilePlan(chain(), { C: [64, 64], Y: [64, 64] }), "Y");
+    const report = familyReport(tilePlan(chain(), { C: [64, 64], Y: [64, 64] }), "Y");
     if (report.status !== "evaluated") throw new Error(report.status);
     const [c, w] = report.boundary;
 
@@ -162,7 +163,7 @@ Y = take(F, I, axis=0)
       expect(p.used.status).toBe("upper");
     }
 
-    const report = interfaceOf(plan, "Y");
+    const report = familyReport(plan, "Y");
     if (report.status !== "evaluated") throw new Error(report.status);
     const f = report.boundary.find((b) => b.tensorId === "F")!;
     expect(f.exact).toBe(false);
@@ -396,13 +397,12 @@ describe("plan and task validation", () => {
   it("refuses tasks on an unplanned tensor or outside the grid", () => {
     const plan = tilePlan(chain(), { Y: [64, 64] });
     expect(code(() => supplyOf(plan, { tensorId: "C", coord: [0, 0] }))).toBe("PLAN_UNPLANNED");
-    expect(code(() => interfaceOf(plan, "C"))).toBe("PLAN_UNPLANNED");
     expect(code(() => supplyOf(plan, { tensorId: "Y", coord: [4, 0] }))).toBe("PLAN_TASK");
     expect(code(() => supplyOf(plan, { tensorId: "Y", coord: [0] }))).toBe("PLAN_TASK");
   });
 
   it("declines a family with more tasks than its budget instead of summing part of it", () => {
-    const report = interfaceOf(tilePlan(chain(), { C: [64, 64], Y: [64, 64] }), "Y", { limits: { ...DEFAULT_PLAN_LIMITS, familyTasks: 4 } });
+    const report = familyReport(tilePlan(chain(), { C: [64, 64], Y: [64, 64] }), "Y", { limits: { ...DEFAULT_PLAN_LIMITS, familyTasks: 4 } });
     expect(report).toEqual({ status: "over-budget", tensorId: "Y", tasks: 8, budget: 4 });
   });
 });
@@ -469,7 +469,7 @@ function tilesOf(plan: TilePlan, tensorId: string, flats: Iterable<number>): Set
 function supplyUnder(plan: TilePlan, task: TaskRef, limits?: Limits): Supply {
   if (!limits) return supplyOf(plan, task);
   const seed = { tensorId: task.tensorId, region: fromBox(tileBox(plan.families.get(task.tensorId)!, task.coord)) };
-  return joinDemand(plan, task, propagateWithin(plan.graph, seed, "backward", plan.frontier, limits));
+  return supplyFrom(plan, task, propagateWithin(plan.graph, seed, "backward", plan.frontier, limits));
 }
 
 /** Truth keys for the producer tiles a task reads. */
@@ -551,7 +551,7 @@ function checkAgainstJoin(plan: TilePlan, tensorId: string, report: Extract<Inte
 }
 
 function checkInterface(plan: TilePlan, tensorId: string): boolean {
-  const report = interfaceOf(plan, tensorId, { limits: { ...DEFAULT_PLAN_LIMITS, familyTasks: 48 } });
+  const report = familyReport(plan, tensorId, { limits: { ...DEFAULT_PLAN_LIMITS, familyTasks: 48 } });
   if (report.status !== "evaluated") return false;
   const g = plan.graph;
   const family = plan.families.get(tensorId)!;
@@ -659,22 +659,22 @@ describe("plans against a task oracle", () => {
   it("leaves fan-out unmeasured past the dependency budget, and keeps the rest", () => {
     const plan = tilePlan(chain(), { C: [64, 64], Y: [64, 64] });
     // Eight Y tasks each read four C tiles: 32 dependencies.
-    const counted = interfaceOf(plan, "Y", { limits: { ...DEFAULT_PLAN_LIMITS, familyDependencies: 32 } });
-    const over = interfaceOf(plan, "Y", { limits: { ...DEFAULT_PLAN_LIMITS, familyDependencies: 31 } });
+    const counted = familyReport(plan, "Y", { limits: { ...DEFAULT_PLAN_LIMITS, familyDependencies: 32 } });
+    const over = familyReport(plan, "Y", { limits: { ...DEFAULT_PLAN_LIMITS, familyDependencies: 31 } });
     if (counted.status !== "evaluated" || over.status !== "evaluated") throw new Error("not evaluated");
     expect(counted.boundary[0].fanOut).toMatchObject({ status: "measured", tilesRead: 16 });
     expect(over.boundary[0].fanOut).toEqual({ status: "unmeasured", reason: "the family has more than 31 dependencies" });
     expect(over.boundary[1].fanOut).toBeNull();
     expect(over.work).toEqual(counted.work);
     expect(over.boundary.map(({ fanOut: _, ...rest }) => rest)).toEqual(counted.boundary.map(({ fanOut: _, ...rest }) => rest));
-    expect(code(() => interfaceOf(plan, "Y", { limits: { ...DEFAULT_PLAN_LIMITS, familyDependencies: 0 } }))).toBe("PLAN_LIMIT");
+    expect(code(() => familyReport(plan, "Y", { limits: { ...DEFAULT_PLAN_LIMITS, familyDependencies: 0 } }))).toBe("PLAN_LIMIT");
   });
 
   it("summarizes the fan-out of a producer with a million tiles", () => {
     // One Y task reads every Q tile through the untiled S it computes.
     const { resolved } = compileDSL(
       "A = Tensor(4)\nB = Tensor(1000000)\nP = relu(A)\nQ = relu(B)\nS = sum(Q, axis=0)\nY = add(P, S)\n");
-    const report = interfaceOf(tilePlan(resolved, { P: [4], Q: [1], Y: [4] }), "Y");
+    const report = familyReport(tilePlan(resolved, { P: [4], Q: [1], Y: [4] }), "Y");
     if (report.status !== "evaluated") throw new Error(report.status);
     expect(report.boundary.find((b) => b.tensorId === "Q")!.fanOut)
       .toEqual({ status: "measured", tilesRead: 1000000, min: 1, max: 1 });
@@ -687,7 +687,7 @@ describe("plans against a task oracle", () => {
     const { resolved } = compileDSL(
       "X = Tensor(64, 8)\nP = relu(X)\nI = Tensor(16, dtype=int32)\nY = take(P, I, axis=0)\n");
     const plan = tilePlan(resolved, { P: [8, 8], Y: [4, 8] });
-    const report = interfaceOf(plan, "Y");
+    const report = familyReport(plan, "Y");
     if (report.status !== "evaluated") throw new Error(report.status);
     expect(checkAgainstJoin(plan, "Y", report)).toBe("upper");
   });
@@ -811,7 +811,7 @@ it("keeps definite producer counts separate from widened demands", () => {
   const task = { tensorId: "Y", coord: [0, 0] };
   const cone = taskDemand(plan, task);
   const crossing = cone.crossings.find((c) => c.tensorId === "C")!;
-  const supply = joinDemand(plan, task, { ...cone, crossings: [
+  const supply = supplyFrom(plan, task, { ...cone, crossings: [
     { ...crossing, region: { ...crossing.region, exact: false, reasons: ["test bound"] } },
     { ...crossing, slot: 1, region: fromBox([{ lo: 0, hi: 64 }, { lo: 0, hi: 64 }]) },
   ] });

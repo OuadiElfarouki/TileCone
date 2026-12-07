@@ -4,13 +4,12 @@ import {
   addTallies,
   measureTally,
   separableTally,
-  tallyAt,
   tallyLevels,
   type Tally,
   uniformTally,
 } from "../../src/core/tally";
+import { tallyAt, unflatIndex } from "../corpus/oracle";
 import { randInt, rng } from "../corpus/harness";
-import { unflatIndex } from "../corpus/oracle";
 
 /** Every element of `shape` with its count, by summing pieces pointwise. */
 function pointwise(t: Tally, shape: number[]): number[] {

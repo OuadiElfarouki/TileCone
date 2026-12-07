@@ -1,28 +1,12 @@
 /**
  * Canonical scalar types understood by the graph, DSL, and metric engine.
  *
- * `i64` and `u8` are here because imported models require them, not because the
- * DSL wanted more ways to write an integer. Every index, axis and shape tensor
- * an exporter writes is int64, and mapping those to `i32` would halve their
- * byte count everywhere a footprint is measured - a narrowing nobody asked for
- * and nothing would report. `u8` is the same argument one step ahead: a
- * quantised model's `zero_point` is uint8, and dropping it understates the
- * footprint of exactly the models people want to look at.
+ * `i64` is the usual type of index tensors in model code, and writing one as
+ * `i32` would halve its byte count everywhere a footprint is measured. `u8` is
+ * the usual type of a quantised tensor's zero point.
  */
 export const DTYPES = ["f32", "f16", "bf16", "f8", "i64", "i32", "u8", "i8", "bool"] as const;
 export type DType = (typeof DTYPES)[number];
-
-/**
- * Provenance for a source dtype represented by a wider canonical dtype.
- *
- * The canonical dtype remains the type operation inference uses. This marker is
- * for byte accounting: its storage footprint is an upper bound on the source
- * tensor's footprint and must never be presented as an exact count.
- */
-export type DTypeWidening = {
-  from: string;
-  note: string;
-};
 
 export const DTYPE_BYTES: Record<DType, number> = {
   f32: 4,

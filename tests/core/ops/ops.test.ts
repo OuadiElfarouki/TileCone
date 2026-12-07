@@ -6,6 +6,7 @@ import { einsumBackward } from "../../../src/core/ops/einsum";
 import { fromBox, box, count, full } from "../../../src/core/region";
 import { getOp } from "../../../src/core/ops/index";
 import { compileDSL } from "../../../src/parse/compiler";
+import { coneMetrics } from "../../corpus/queries";
 
 describe("shape inference (known-good table)", () => {
   const cases: [string, ReturnType<typeof G>, Record<string, number[]>][] = [
@@ -333,7 +334,7 @@ T = einsum("ij,jk->ik", A, B)
 D = einsum("ik,kl->il", T, C)
 `);
     const flopsOf = (p: ReturnType<typeof compileDSL>) =>
-      p.executor.metrics("D", full(p.resolved.tensors.D.resolved!)).flops.value!;
+      coneMetrics(p.resolved, "D", full(p.resolved.tensors.D.resolved!)).flops.value!;
     expect(flopsOf(pairwise)).toBeLessThan(flopsOf(fused));
   });
 });

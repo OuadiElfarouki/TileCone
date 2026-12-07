@@ -2,7 +2,6 @@
  * The dependency result must be identical either way (tested in composite.test.ts). */
 
 import { Graph, Node, resolveGraph, Tensor } from "./graph";
-import { normAxes, normAxis } from "./ops/reduce";
 
 export function isExpandable(op: string): boolean {
   return op === "softmax" || op === "normalize";
@@ -68,7 +67,7 @@ export function expandNode(g: Graph, nodeId: string): Graph {
   const attrs = resolved.topo.find((candidate) => candidate.id === nodeId)!.attrs;
 
   if (node.op === "softmax") {
-    const axis = normAxis(attrs.axis as number, rank);
+    const axis = attrs.axis as number;
     const m = mk("max", [], x);
     const xm = mk("sub", [], x);
     const e = mk("exp", [], x);
@@ -80,7 +79,7 @@ export function expandNode(g: Graph, nodeId: string): Graph {
     op("n4", "elementwise", [e.id, s.id], [y], { fn: "divide", nary: 2 });
   } else if (node.op === "normalize") {
     const kind = attrs.kind as string;
-    const axes = normAxes(attrs.axes as number[], rank);
+    const axes = attrs.axes as number[];
     // elementwise broadcasting is trailing-aligned, so expansion requires trailing axes
     const trailing = axes.every((a, i) => a === rank - axes.length + i);
     if (!trailing) throw new Error("expand normalize: only trailing axes supported");

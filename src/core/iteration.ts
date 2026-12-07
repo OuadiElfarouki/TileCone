@@ -49,11 +49,6 @@ export type IterationDomain = Readonly<{
   output: Access;
 }>;
 
-/** Every term of the operation. */
-export function fullIterationBox(d: IterationDomain): Box {
-  return d.axes.map((axis) => iv(0, axis.extent));
-}
-
 /** The terms that compute an output box: its own intervals on the output axes,
  * every reduced axis whole. */
 export function iterationBoxOfOutput(d: IterationDomain, outBox: Box): Box {

@@ -3,7 +3,7 @@ import { DTYPE_BYTES } from "./dtypes";
 import { getOp, opLabel } from "./ops/index";
 import { Layout, OpCtx, rowMajor } from "./ops/types";
 import { PropResult } from "./propagate";
-import { Region, count, disjointify, formatBoxIndices, regionOverlap } from "./region";
+import { Region, count, formatBoxIndices, regionOverlap } from "./region";
 import { elementCount } from "./shapes";
 
 export type TensorReadout = {
@@ -12,8 +12,7 @@ export type TensorReadout = {
   depth: number;
   elements: number;
   totalElements: number;
-  bytes: number;
-  /** The byte count with source-dtype widening and region widening applied. */
+  /** The byte count, an upper bound when the region is over-approximated. */
   byteFigure: Figure;
   boxCount: number;
   /** Elements this cone reads more than once, because two boxes share them.
@@ -137,10 +136,10 @@ export type AggregateReadout = {
   /**
    * Arithmetic over the cone, or `unknown` where a barrier is in it.
    *
-   * The one figure here that can have no number. `flopsFor` returns zero for an
-   * operation nobody described - the only honest answer, since inventing work
-   * would be worse - so a total spanning one is a sum of upper bounds and a
-   * zero, which bounds nothing in either direction.
+   * The one figure here that can have no number. An operation nobody described
+   * costs zero - the only honest answer, since inventing work would be worse -
+   * so a total spanning one is a sum of upper bounds and a zero, which bounds
+   * nothing in either direction.
    */
   flops: Figure;
   /** Distinct graph nodes whose arithmetic is absent from `flops`. */
@@ -183,8 +182,7 @@ export function regionSliceExprs(name: string, r: Region): string[] {
  */
 /**
  * The bytes `elements` of tensor `t` occupy, measured over a region with the
- * given precision. Exact only when the region is exact and the tensor's dtype
- * was not widened from a narrower source type; otherwise an upper bound.
+ * given precision: exact when the region is exact, otherwise an upper bound.
  */
 export function byteFigure(
   t: Tensor,
@@ -193,8 +191,8 @@ export function byteFigure(
 ): Figure {
   return figure(
     elements * DTYPE_BYTES[t.dtype],
-    region.exact && !t.dtypeWidening ? "exact" : "upper",
-    [...region.reasons, ...(t.dtypeWidening ? [t.dtypeWidening.note] : [])]
+    region.exact ? "exact" : "upper",
+    region.reasons
   );
 }
 
@@ -204,14 +202,12 @@ export function coneReadout(graph: ResolvedGraph, prop: PropResult): TensorReado
     const t = graph.tensors[tid];
     const elements = count(tr.region);
     const exprs = regionSliceExprs(t.name, tr.region);
-    const bytes = elements * DTYPE_BYTES[t.dtype];
     tensors.push({
       tensorId: tid,
       name: t.name,
       depth: tr.depth,
       elements,
       totalElements: elementCount(t.resolved),
-      bytes,
       byteFigure: byteFigure(t, elements, tr.region),
       boxCount: tr.region.boxes.length,
       overlap: regionOverlap(tr.region).summed - elements,
@@ -236,7 +232,7 @@ export function coneReadout(graph: ResolvedGraph, prop: PropResult): TensorReado
  * a copy when it returns `"copy"`; a copy is written row-major. Only
  * single-input, single-output operations declare it, so one input decides.
  */
-export function viewLayouts(graph: ResolvedGraph): {
+function viewLayouts(graph: ResolvedGraph): {
   views: Set<string>;
   layouts: Map<string, Layout>;
 } {
@@ -259,7 +255,7 @@ export function viewLayouts(graph: ResolvedGraph): {
 const layoutMemo = new WeakMap<ResolvedGraph, ReturnType<typeof viewLayouts>>();
 
 /** `viewLayouts`, computed once per graph: a plan asks for it once per task. */
-function layoutsOf(graph: ResolvedGraph): ReturnType<typeof viewLayouts> {
+export function layoutsOf(graph: ResolvedGraph): ReturnType<typeof viewLayouts> {
   let layouts = layoutMemo.get(graph);
   if (!layouts) {
     layouts = viewLayouts(graph);
@@ -309,7 +305,7 @@ export function flopsOver(
       const region = regions.get(tid)?.region;
       if (!region) return;
       // An operation that cannot say what it computes cannot say what it costs.
-      // Its `flopsFor` returns zero, which is the only honest answer and not a
+      // Its flops hook returns zero, which is the only honest answer and not a
       // contribution to a total: recording the node here is what stops that
       // zero from being summed in beside real upper bounds as if it were one.
       if (spec.unknownWork) {
@@ -320,20 +316,11 @@ export function flopsOver(
         exact = false;
         region.reasons.forEach((reason) => reasons.add(reason));
       }
-      if (spec.flopsForRegion) add(spec.flopsForRegion(slot, region, ctx));
-      else if (spec.flopsPerElement) add(count(region) * spec.flopsPerElement(slot, ctx));
-      // Per-box costs are summed, so they must be summed over a partition.
-      // Tiles may overlap, and a shared element would otherwise be paid for
-      // once per box that covers it. A partition past its work budget is a
-      // coarser superset, and the count over it a bound.
-      else {
-        const parts = disjointify(region);
-        if (!parts.exact) {
-          exact = false;
-          parts.reasons.forEach((reason) => reasons.add(reason));
-        }
-        for (const b of parts.boxes) add(spec.flopsFor(slot, b, ctx));
-      }
+      add(
+        spec.flopsForRegion
+          ? spec.flopsForRegion(slot, region, ctx)
+          : count(region) * spec.flopsPerElement(slot, ctx)
+      );
     });
   }
   // Unknown beats every other claim: a total that skipped an operation's

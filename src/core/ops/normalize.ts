@@ -1,6 +1,5 @@
 import { axes, bool, oneOf } from "./kinds";
 import { Box, Region, canonicalize, count, coversAxisFully, fromBox, iv } from "../region";
-import { normAxes } from "./reduce";
 import {
   DependencyNoteDraft,
   OpCtx,
@@ -16,10 +15,7 @@ import { sameSymShape } from "./sym-shape";
 
 type NAttrs = { kind: "layer_norm" | "rms_norm"; axes: number[]; hasWeight: boolean; hasBias: boolean };
 
-function cfg(ctx: OpCtx) {
-  const a = ctx.attrs as NAttrs;
-  return { ...a, axes: normAxes(a.axes, ctx.inShapes[0].length) };
-}
+const cfg = (ctx: OpCtx) => ctx.attrs as NAttrs;
 
 function normalizeFlops(outRegion: Region, ctx: OpCtx): number {
   const { kind, axes, hasWeight, hasBias } = cfg(ctx);
@@ -63,7 +59,7 @@ function normalizeDependencyNote(ctx: NoteCtx): DependencyNoteDraft | null {
   if (!region) return null;
   const shape = ctx.inShapes[0];
   const attrs = ctx.attrs as NAttrs;
-  const axes = normAxes(attrs.axes, shape.length);
+  const axes = attrs.axes;
   const full = axes.filter((axis) => coversAxisFully(region, axis, shape[axis]));
   if (!full.length) return null;
   const free = shape.map((_, axis) => axis).filter((axis) => !axes.includes(axis));
@@ -138,7 +134,7 @@ export const normalizeOp: OpSpec = {
   inferShapes: (inShapes, a) => {
     const attrs = a as NAttrs;
     const sh = inShapes[0];
-    const axes = normAxes(attrs.axes, sh.length);
+    const axes = attrs.axes;
     const paramShape = axes.map((ax) => sh[ax]);
     let slot = 1;
     for (const flag of [attrs.hasWeight, attrs.hasBias]) {
@@ -208,6 +204,5 @@ export const normalizeOp: OpSpec = {
     });
     return uniformTally(normalizeOp.backward(s, outBox, ctx)[inSlot], readers);
   },
-  flopsFor: (_s, outBox, ctx) => normalizeFlops(fromBox(outBox), ctx),
   flopsForRegion: (_s, outRegion, ctx) => normalizeFlops(outRegion, ctx),
 };

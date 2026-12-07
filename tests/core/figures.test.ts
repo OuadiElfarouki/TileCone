@@ -15,8 +15,7 @@ import { computeMetrics, addFigures, differenceFigure, figure, maxFigures, ratio
 import { formatFigure } from "../../src/view/format";
 import { propagateBackward } from "../../src/core/propagate";
 import { box, fromBox } from "../../src/core/region";
-import { resolveGraph } from "../../src/core/graph";
-import { parseGraphJSON } from "../../src/parse/json";
+import { coneMetrics } from "../corpus/queries";
 
 const metricsOf = (source: string, tensorId: string, region: ReturnType<typeof fromBox>) => {
   const { resolved } = compileDSL(source);
@@ -134,8 +133,8 @@ describe("the maximum of figures", () => {
 
 describe("cost figures over a real cone", () => {
   it("marks the bytes of a region the caller bounded as upper, with the reason", () => {
-    const { executor } = compileDSL("X = Tensor(8, dtype=float16)\nY = relu(X)\n");
-    const metrics = executor.metrics("Y", {
+    const { resolved } = compileDSL("X = Tensor(8, dtype=float16)\nY = relu(X)\n");
+    const metrics = coneMetrics(resolved, "Y", {
       boxes: [box([0, 4])],
       exact: false,
       reasons: ["caller bound"],
@@ -143,40 +142,6 @@ describe("cost figures over a real cone", () => {
     expect(metrics.outputBytes).toMatchObject({ value: 8, status: "upper" });
     expect(metrics.inputBytes).toMatchObject({ value: 8, status: "upper" });
     expect(metrics.inputBytes.reasons).toContain("caller bound");
-  });
-
-  it("marks bytes held in a widened canonical dtype as an upper bound", () => {
-    const resolved = resolveGraph(
-      parseGraphJSON(
-        JSON.stringify({
-          nodes: [],
-          tensors: {
-            X: {
-              id: "X",
-              name: "X",
-              shape: [8],
-              dtype: "i32",
-              dtypeWidening: {
-                from: "uint16",
-                note: "held as int32: two bytes per element becomes four",
-              },
-            },
-          },
-          params: {},
-        })
-      )
-    );
-    const m = computeMetrics(
-      resolved,
-      propagateBackward(resolved, { tensorId: "X", region: fromBox(box([0, 4])) })
-    );
-
-    expect(m.inputBytes).toMatchObject({ value: 16, status: "upper" });
-    expect(m.inputBytes.reasons).toEqual([
-      "held as int32: two bytes per element becomes four",
-    ]);
-    expect(m.tensors[0].exact).toBe(true);
-    expect(m.tensors[0].byteFigure.status).toBe("upper");
   });
 
   it("calls every figure a count when nothing was widened", () => {

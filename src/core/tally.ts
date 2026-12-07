@@ -167,19 +167,6 @@ export function markTallyInexact(t: Tally, ...reasons: string[]): Tally {
   return { pieces: t.pieces, exact: false, reasons: mergeReasons(t.reasons, reasons) };
 }
 
-/** The elements counted at least once. */
-export function supportOf(t: Tally): Region {
-  return { boxes: t.pieces.map((p) => p.box), exact: t.exact, reasons: [...t.reasons] };
-}
-
-/** @internal The count at one element; a test oracle, linear in the pieces. */
-export function tallyAt(t: Tally, index: readonly number[]): number {
-  let n = 0;
-  for (const p of t.pieces)
-    if (p.box.every((I, ax) => index[ax] >= I.lo && index[ax] < I.hi)) n += p.count;
-  return n;
-}
-
 export type TallyMeasure = {
   // null means the count exceeds the safe integer range.
   /** The sum of the count over every element: `count * volume` summed over pieces. */

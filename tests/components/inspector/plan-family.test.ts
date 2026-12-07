@@ -1,7 +1,8 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { interfaceOf, type BoundaryDemand, type FanOut } from "../../../src/core/plan/interfaces";
+import { type BoundaryDemand, type FanOut } from "../../../src/core/plan/interfaces";
+import { familyReport } from "../../corpus/queries";
 import { tilePlan } from "../../../src/core/plan/plan";
 import { compileDSL } from "../../../src/parse/compiler";
 import { BoundaryRow } from "../../../src/components/inspector/PlanFamily";
@@ -12,7 +13,7 @@ W = Tensor(256, 128, dtype=float16)
 C = matmul(A, B)
 Y = matmul(C, W)
 `).resolved, { C: [64, 64], Y: [64, 64] });
-const report = interfaceOf(plan, "Y");
+const report = familyReport(plan, "Y");
 if (report.status !== "evaluated") throw new Error(report.status);
 const c = report.boundary.find((b) => b.tensorId === "C")!;
 

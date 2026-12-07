@@ -15,7 +15,7 @@
 import { PlanError } from "./tile-family";
 
 export type PlanLimits = Readonly<{
-  /** Tasks in one family that `interfaceOf` and `planReport` evaluate, one
+  /** Tasks in one family that `planReport` evaluates, one
    * bounded query each; a family with more is reported over budget. */
   familyTasks: number;
   /** Dependencies a family's fan-out is counted over, at one step and at most

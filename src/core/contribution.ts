@@ -81,12 +81,11 @@ function residueClause(
 export function contributions(
   graph: ResolvedGraph,
   forward: PropResult,
-  seeds: Map<string, Region>,
-  cap = MAX_CONTRIBUTION_PROBES
+  seeds: Map<string, Region>
 ): ContributionReport {
   const byTensor = new Map<string, Contribution>();
   const downstream = [...forward.tensors.keys()].filter((id) => !seeds.has(id));
-  if (downstream.length > cap) return { byTensor, capped: true };
+  if (downstream.length > MAX_CONTRIBUTION_PROBES) return { byTensor, capped: true };
 
   for (const tensorId of downstream) {
     const region = forward.tensors.get(tensorId)!.region;

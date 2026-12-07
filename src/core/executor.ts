@@ -1,4 +1,3 @@
-import { computeMetrics, AggregateReadout } from "./metrics";
 import {
   BoundedCone,
   PropResult,
@@ -9,7 +8,6 @@ import {
 } from "./propagate";
 import { canonicalize, Region } from "./region";
 import { ResolvedGraph } from "./graph";
-import { Entanglement, entangledWith } from "./entangle";
 
 export type QueryDirection = "backward" | "forward" | "both";
 
@@ -140,52 +138,4 @@ export function executeBoundedQuery(graph: ResolvedGraph, query: BoundedQuery): 
     if (typeof id !== "string" || !graph.tensors[id])
       throw new ExecutionError("EXEC_FRONTIER", `frontier names unknown tensor "${String(id)}"`);
   return propagateWithin(graph, selection, direction, frontier);
-}
-
-/**
- * Headless execution surface for CLIs, tests, and embedders.
- *
- * The low-level propagation functions remain available for op-level work; this
- * class is the checked public boundary for user-authored queries.
- */
-export class SymbolicExecutor {
-  constructor(readonly graph: ResolvedGraph) {}
-
-  query(query: SymbolicQuery): SymbolicQueryResult {
-    return executeQuery(this.graph, query);
-  }
-
-  upstream(tensorId: string, region: Region): PropResult {
-    return this.query({ tensorId, region, direction: "backward" }).backward!;
-  }
-
-  downstream(tensorId: string, region: Region): PropResult {
-    return this.query({ tensorId, region, direction: "forward" }).forward!;
-  }
-
-  /** The backward cone, stopped at each `frontier` tensor it reaches. */
-  upstreamWithin(tensorId: string, region: Region, frontier: readonly string[]): BoundedCone {
-    return executeBoundedQuery(this.graph, { tensorId, region, direction: "backward", frontier });
-  }
-
-  /** The forward cone, stopped at each `frontier` tensor it reaches. */
-  downstreamWithin(tensorId: string, region: Region, frontier: readonly string[]): BoundedCone {
-    return executeBoundedQuery(this.graph, { tensorId, region, direction: "forward", frontier });
-  }
-
-  /**
-   * What this region is *combined with*: the other operands it meets in the
-   * same term, at each operation that reads it.
-   *
-   * A third relation alongside `upstream` and `downstream`, not a view over
-   * them - see `core/entangle.ts` for why the composition of those two answers
-   * a different, looser question.
-   */
-  entangled(tensorId: string, region: Region): Entanglement[] {
-    return entangledWith(this.graph, tensorId, validateSelection(this.graph, { tensorId, region }).region);
-  }
-
-  metrics(tensorId: string, region: Region): AggregateReadout {
-    return computeMetrics(this.graph, this.upstream(tensorId, region));
-  }
 }

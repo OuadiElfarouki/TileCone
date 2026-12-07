@@ -8,7 +8,6 @@ import {
   broadcastForwardBox,
   broadcastOracleIndex,
 } from "./elementwise";
-import { normAxis } from "./reduce";
 import { OpCtx, OpSpec, SymEquality, uniformDTypeOutputs } from "./types";
 import { limitsOf } from "./limits";
 import { broadcastAxisNames, firstNamedAxis, sameAxisNames } from "./axis-names";
@@ -89,7 +88,6 @@ export const transposeOp: OpSpec = {
     const perm = ctx.attrs.perm as number[];
     return { order: input.order.map((axis) => perm.indexOf(axis)) };
   },
-  flopsFor: zero,
   flopsPerElement: zero,
 };
 
@@ -177,7 +175,6 @@ export const sliceOp: OpSpec = {
   boxToBox: (ctx) => (ctx.attrs as SliceAttrs).steps.every((step) => step === 1),
   // An offset and new strides over the input's buffer.
   layout: () => "strided",
-  flopsFor: zero,
   flopsPerElement: zero,
 };
 
@@ -317,7 +314,6 @@ export const padOp: OpSpec = {
     });
     return separableTally(perAxis, limitsOf(ctx).tallyPieces);
   },
-  flopsFor: zero,
   flopsPerElement: zero,
 };
 
@@ -329,7 +325,7 @@ export const concatOp: OpSpec = {
   arity: { inputs: { min: 1 }, outputs: 1 },
   inferAxisNames: (inNames, ctx) => [firstNamedAxis(inNames, ctx.outShapes[0].length)],
   inferSymShapes: (inSyms, ctx) => {
-    const axis = normAxis(ctx.attrs.axis as number, ctx.inShapes[0].length);
+    const axis = ctx.attrs.axis as number;
     const joined = inSyms.map((sym) => sym[axis]);
     return [
       inSyms[0].map((_sym, ax) =>
@@ -348,7 +344,7 @@ export const concatOp: OpSpec = {
   // Every axis but the joined one is shared by all the inputs. Each pair is
   // compared, so an input of unknown extent does not hide two that differ.
   symEqualities: (inSyms, ctx) => {
-    const axis = normAxis(ctx.attrs.axis as number, ctx.inShapes[0].length);
+    const axis = ctx.attrs.axis as number;
     const equalities: SymEquality[] = [];
     for (let slot = 1; slot < inSyms.length; slot++)
       for (let prior = 0; prior < slot; prior++)
@@ -366,7 +362,7 @@ export const concatOp: OpSpec = {
   inferDTypes: uniformDTypeOutputs("concat"),
   inferShapes: (inShapes, attrs) => {
     const rank = inShapes[0].length;
-    const ax = normAxis(attrs.axis as number, rank);
+    const ax = attrs.axis as number;
     inShapes.forEach((shape, slot) => {
       if (shape.length !== rank)
         throw new Error(
@@ -383,7 +379,7 @@ export const concatOp: OpSpec = {
     return [out];
   },
   backward: (_s, outBox, ctx) => {
-    const ax = normAxis(ctx.attrs.axis as number, ctx.inShapes[0].length);
+    const ax = ctx.attrs.axis as number;
     const regions: Region[] = [];
     let ofs = 0;
     for (const sh of ctx.inShapes) {
@@ -399,14 +395,14 @@ export const concatOp: OpSpec = {
     return regions;
   },
   forward: (inSlot, inBox, ctx) => {
-    const ax = normAxis(ctx.attrs.axis as number, ctx.inShapes[0].length);
+    const ax = ctx.attrs.axis as number;
     let ofs = 0;
     for (let i = 0; i < inSlot; i++) ofs += ctx.inShapes[i][ax];
     const b = inBox.map((I, i) => (i === ax ? iv(I.lo + ofs, I.hi + ofs) : { ...I }));
     return [fromBox(b)];
   },
   oracleDeps: (_s, outIndex, ctx) => {
-    const ax = normAxis(ctx.attrs.axis as number, ctx.inShapes[0].length);
+    const ax = ctx.attrs.axis as number;
     const deps: number[][][] = ctx.inShapes.map(() => []);
     let ofs = 0;
     for (let k = 0; k < ctx.inShapes.length; k++) {
@@ -428,7 +424,7 @@ export const concatOp: OpSpec = {
      the pieces independently. */
   coaccess: (_slot, _box, otherSlot, ctx) => empty(ctx.inShapes[otherSlot].length),
   oracleTerms: (_s, outIndex, ctx) => {
-    const ax = normAxis(ctx.attrs.axis as number, ctx.inShapes[0].length);
+    const ax = ctx.attrs.axis as number;
     let ofs = 0;
     for (let k = 0; k < ctx.inShapes.length; k++) {
       const e = ctx.inShapes[k][ax];
@@ -441,7 +437,6 @@ export const concatOp: OpSpec = {
     }
     return [];
   },
-  flopsFor: zero,
   flopsPerElement: zero,
 };
 
@@ -463,14 +458,14 @@ export const splitOp: OpSpec = {
   inferAxisNames: (inNames, ctx) => ctx.outShapes.map(() => inNames[0].slice()),
   // Only the axis being cut changes, and it becomes the size written for it.
   inferSymShapes: (inSyms, ctx) => {
-    const axis = normAxis(ctx.attrs.axis as number, ctx.inShapes[0].length);
+    const axis = ctx.attrs.axis as number;
     const sizes = ctx.attrs.sizes as Shape;
     return ctx.outShapes.map((_out, slot) =>
       inSyms[0].map((sym, ax) => (ax === axis ? sizes[slot] : sym))
     );
   },
   symEqualities: (inSyms, ctx) => {
-    const axis = normAxis(ctx.attrs.axis as number, ctx.inShapes[0].length);
+    const axis = ctx.attrs.axis as number;
     return [
       {
         left: symSum(ctx.attrs.sizes as Shape),
@@ -490,7 +485,7 @@ export const splitOp: OpSpec = {
   inferDTypes: uniformDTypeOutputs("split"),
   inferShapes: (inShapes, attrs, params) => {
     const sh = inShapes[0];
-    const ax = normAxis(attrs.axis as number, sh.length);
+    const ax = attrs.axis as number;
     const sizes = resolveShape(attrs.sizes as Shape, params ?? {});
     if (sizes.some((s) => s < 1))
       throw new Error(`split: sizes [${sizes}] must each be at least one element`);
@@ -499,13 +494,13 @@ export const splitOp: OpSpec = {
     return sizes.map((s) => sh.map((e, i) => (i === ax ? s : e)));
   },
   backward: (outSlot, outBox, ctx) => {
-    const ax = normAxis(ctx.attrs.axis as number, ctx.inShapes[0].length);
+    const ax = ctx.attrs.axis as number;
     const ofs = splitSizes(ctx, ax).slice(0, outSlot).reduce((a, b) => a + b, 0);
     const b = outBox.map((I, i) => (i === ax ? iv(I.lo + ofs, I.hi + ofs) : { ...I }));
     return [fromBox(b)];
   },
   forward: (_s, inBox, ctx) => {
-    const ax = normAxis(ctx.attrs.axis as number, ctx.inShapes[0].length);
+    const ax = ctx.attrs.axis as number;
     const sizes = splitSizes(ctx, ax);
     const out: Region[] = [];
     let ofs = 0;
@@ -519,14 +514,13 @@ export const splitOp: OpSpec = {
     return out;
   },
   oracleDeps: (outSlot, outIndex, ctx) => {
-    const ax = normAxis(ctx.attrs.axis as number, ctx.inShapes[0].length);
+    const ax = ctx.attrs.axis as number;
     const ofs = splitSizes(ctx, ax).slice(0, outSlot).reduce((a, b) => a + b, 0);
     const idx = outIndex.slice();
     idx[ax] += ofs;
     return [[idx]];
   },
   readsOnce: true,
-  flopsFor: zero,
   flopsPerElement: zero,
 };
 
@@ -580,7 +574,6 @@ export const expandOp: OpSpec = {
   boxToBox: true,
   // A broadcast is a zero stride on each expanded axis.
   layout: () => "strided",
-  flopsFor: zero,
   flopsPerElement: zero,
 };
 
@@ -600,7 +593,6 @@ export function identityLike(name: string): OpSpec {
     oracleDeps: (_s, outIndex) => [[outIndex.slice()]],
     readsOnce: true,
     pointwise: true,
-    flopsFor: zero,
     flopsPerElement: zero,
   };
 }

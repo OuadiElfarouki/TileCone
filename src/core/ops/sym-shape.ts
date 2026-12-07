@@ -59,8 +59,8 @@ export function broadcastSymShape(
  * Every pair is compared, not each against the first: an unknown first axis
  * would otherwise leave two provably different ones behind it unchecked.
  */
-export function broadcastSymEqualities(inSyms: Sym[][], ctx: OpCtx, outSlot = 0): SymEquality[] {
-  const rank = ctx.outShapes[outSlot].length;
+export function broadcastSymEqualities(inSyms: Sym[][], ctx: OpCtx): SymEquality[] {
+  const rank = ctx.outShapes[0].length;
   const equalities: SymEquality[] = [];
   for (let axis = 0; axis < rank; axis++) {
     const aligned: { slot: number; at: number; sym: Sym }[] = [];

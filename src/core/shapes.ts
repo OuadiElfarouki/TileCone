@@ -267,10 +267,7 @@ export const elementCount = (shape: readonly number[]): number => shape.reduce((
  *
  * Here rather than in the caller, and reading the same tree `resolveDim`
  * evaluates, so the answer to "which symbols does this need" cannot drift from
- * the answer to "what does this evaluate to". An importer asks because a model
- * routinely leaves a dimension free - a dynamic batch axis is the ordinary
- * case, not a defect - and the useful response is to ask for a value rather
- * than to report an unbound symbol as a broken shape.
+ * the answer to "what does this evaluate to".
  *
  * A dimension that does not parse has no symbols to report; resolution says so
  * in its own words, and guessing here would produce a second, worse message.

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { compileDSL } from "../../src/parse/compiler";
-import { viewLayouts } from "../../src/core/metrics";
+import { layoutsOf } from "../../src/core/metrics";
 import { isRowMajor } from "../../src/core/ops/types";
 
 /* The attention head split and merge. The split is a reshape of a computed,
@@ -22,7 +22,7 @@ Ym = reshape(Yt, [B, S, H*D])
 describe("views a layout allows", () => {
   it("treats a reshape of contiguous data and a transpose as views, and a reshape of a transpose as a copy", () => {
     const resolved = attention();
-    const { views, layouts } = viewLayouts(resolved);
+    const { views, layouts } = layoutsOf(resolved);
     const producer = (tensor: string) => resolved.tensors[tensor].producer!.nodeId;
     expect(views.has(producer("Q4"))).toBe(true);
     expect(views.has(producer("Qh"))).toBe(true);
@@ -39,7 +39,7 @@ T = permute_dims(X, [1, 0])
 U = permute_dims(T, [1, 0])
 R = reshape(U, [32])
 `).resolved;
-    const { views, layouts } = viewLayouts(resolved);
+    const { views, layouts } = layoutsOf(resolved);
     expect(layouts.get("T")).toEqual({ order: [1, 0] });
     expect(layouts.get("U")).toEqual({ order: [0, 1] });
     // Row-major again, so the reshape is a view and nothing is copied.
@@ -55,7 +55,7 @@ D = permute_dims(C, [2, 0, 1])
 RB = reshape(B, [24])
 RD = reshape(D, [24])
 `).resolved;
-    const { views, layouts } = viewLayouts(resolved);
+    const { views, layouts } = layoutsOf(resolved);
     // [1, 2, 0] then [2, 0, 1] is the identity; applying [2, 0, 1] twice is not.
     expect(layouts.get("B")).toEqual({ order: [0, 1, 2] });
     expect(views.has(resolved.tensors.RB.producer!.nodeId)).toBe(true);
@@ -104,7 +104,7 @@ RD = reshape(D, [24])
         }
       }
       const truth = addresses.every((address, n) => address === n);
-      const layout = viewLayouts(resolved).layouts.get(last)!;
+      const layout = layoutsOf(resolved).layouts.get(last)!;
       expect(isRowMajor(layout, finalShape), `${shape} ${JSON.stringify(perms)}`).toBe(truth);
       checked++;
       if (truth) rowMajorSeen++;
@@ -120,7 +120,7 @@ RD = reshape(D, [24])
 T = permute_dims(X, [1, 0, 2])
 R = reshape(T, [32])
 `).resolved;
-    const { views } = viewLayouts(resolved);
+    const { views } = layoutsOf(resolved);
     expect(views.has(resolved.tensors.R.producer!.nodeId)).toBe(true);
   });
 });

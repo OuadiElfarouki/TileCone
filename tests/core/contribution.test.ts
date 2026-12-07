@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { contributions } from "../../src/core/contribution";
+import { contributions, MAX_CONTRIBUTION_PROBES } from "../../src/core/contribution";
 import { resolveGraph } from "../../src/core/graph";
 import { propagateForward } from "../../src/core/propagate";
 import { box, fromBox, Region } from "../../src/core/region";
@@ -117,10 +117,12 @@ Y = conv2d(X, Kw, padding=1)
   });
 
   it("reports nothing rather than probing an oversized cone", () => {
-    const { resolved } = compileDSL(MATMUL);
-    const seed = tile([0, 4], [0, 6]);
-    const forward = propagateForward(resolved, { tensorId: "P", region: seed });
-    const capped = contributions(resolved, forward, new Map([["P", seed]]), 0);
+    // A chain one tensor longer than the probe budget.
+    const chain = Array.from({ length: MAX_CONTRIBUTION_PROBES + 1 }, (_, i) => `X${i + 1} = relu(X${i})`);
+    const { resolved } = compileDSL(["X0 = Tensor(4)", ...chain, ""].join("\n"));
+    const seed = tile([0, 2]);
+    const forward = propagateForward(resolved, { tensorId: "X0", region: seed });
+    const capped = contributions(resolved, forward, new Map([["X0", seed]]));
     expect(capped).toEqual({ byTensor: new Map(), capped: true });
   });
 });

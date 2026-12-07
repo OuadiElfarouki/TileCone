@@ -11,6 +11,7 @@ import { describe, expect, it } from "vitest";
 import { box, count, fromBox } from "../../../src/core/region";
 import { compileDSL } from "../../../src/parse/compiler";
 import { buildLayers } from "../../../src/view/tensor/layers";
+import { downstreamCone, entangledAt, upstreamCone } from "../../corpus/queries";
 
 const base = {
   tensorId: "B", dark: false, direction: "backward" as const, isSelected: false,
@@ -20,7 +21,7 @@ const base = {
 
 describe("entanglement paint", () => {
   const p = compileDSL("A = Tensor(8, 8)\nB = Tensor(8, 8)\nC = matmul(A, B)\n");
-  const ent = p.executor.entangled("A", fromBox(box([0, 4], [0, 4])));
+  const ent = entangledAt(p.resolved, "A", fromBox(box([0, 4], [0, 4])));
   const rows = ent.map((e) => ({ index: 0, region: e.region }));
 
   it("paints nothing when the toggle is off", () => {
@@ -72,11 +73,11 @@ describe("the stipple cannot collapse into another relation", () => {
     "X = Tensor(8, 8)\nW = Parameter(8, 8)\nY = matmul(X, W)\nZ = matmul(Y, X)\n"
   );
   const sel = box([0, 4], [0, 8]);
-  const ent = p.executor.entangled("Y", fromBox(sel));
+  const ent = entangledAt(p.resolved, "Y", fromBox(sel));
   const perBox = [
     {
-      backward: p.executor.upstream("Y", fromBox(sel)),
-      forward: p.executor.downstream("Y", fromBox(sel)),
+      backward: upstreamCone(p.resolved, "Y", fromBox(sel)),
+      forward: downstreamCone(p.resolved, "Y", fromBox(sel)),
     },
   ];
   const onX = {

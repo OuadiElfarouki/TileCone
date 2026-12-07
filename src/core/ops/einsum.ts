@@ -331,7 +331,7 @@ function einsumFlops(eq: string, outBox: Box, ctx: OpCtx): number {
  * A box spanning the reduced axes is charged through `einsumFlops` on its
  * output box. The two products are the same integer, but past 2^53 the order
  * of multiplication decides the last digit, and a whole reduction must report
- * the figure `flopsFor` does.
+ * the figure `flopsPerElement` times the output count does.
  */
 function einsumIterationFlops(eq: string, iterBox: Box, ctx: OpCtx): number {
   const d = einsumDomain(eq, ctx);
@@ -561,7 +561,6 @@ export const einsumOp: OpSpec = {
     einsumCoaccess(eqOf(ctx.attrs), slot, box, otherSlot, ctx),
   coaccessSeparable: true,
   oracleTerms: (_slot, outIndex, ctx) => einsumOracleTerms(eqOf(ctx.attrs), outIndex, ctx),
-  flopsFor: (_slot, outBox, ctx) => einsumFlops(eqOf(ctx.attrs), outBox, ctx),
   flopsPerElement: (_slot, ctx) => einsumFlopsPerElement(eqOf(ctx.attrs), ctx),
   iteration: (ctx) => einsumDomain(eqOf(ctx.attrs), ctx),
   flopsForIteration: (iterBox, ctx) => einsumIterationFlops(eqOf(ctx.attrs), iterBox, ctx),
@@ -628,7 +627,6 @@ function einsumSugar(
     coaccess: (slot, box, otherSlot, ctx) => einsumCoaccess(eqFor(ctx), slot, box, otherSlot, ctx),
     coaccessSeparable: true,
     oracleTerms: (_s, outIndex, ctx) => einsumOracleTerms(eqFor(ctx), outIndex, ctx),
-    flopsFor: (_s, outBox, ctx) => einsumFlops(eqFor(ctx), outBox, ctx),
     flopsPerElement: (_slot, ctx) => einsumFlopsPerElement(eqFor(ctx), ctx),
     iteration: (ctx) => einsumDomain(eqFor(ctx), ctx),
     flopsForIteration: (iterBox, ctx) => einsumIterationFlops(eqFor(ctx), iterBox, ctx),

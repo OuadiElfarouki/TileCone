@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { groupAxes, linearRangeToBoxes, reshapeMapBox } from "../../../src/core/ops/reshape";
-import { box, count, fromBox, points, sortRegion, Box } from "../../../src/core/region";
+import { box, count, fromBox, sortRegion, Box } from "../../../src/core/region";
+import { points, flatIndex } from "../../corpus/oracle";
 import { checkGraph, G, rng, randInt } from "../../corpus/harness";
-import { flatIndex } from "../../corpus/oracle";
 
 function strides(sh: number[]): number[] {
   const s = new Array(sh.length).fill(1);

@@ -1,12 +1,11 @@
 import { axis } from "./kinds";
 import { Box, Region, canonicalize, count, coversAxisFully, fromBox, iv } from "../region";
-import { normAxis } from "./reduce";
 import { DependencyNoteDraft, OpCtx, OpSpec, floatingDTypeOutputs, NoteCtx } from "./types";
 import { uniformTally } from "../tally";
 import { axisWord, sameAxisNames } from "./axis-names";
 import { sameSymShape } from "./sym-shape";
 
-const axisOf = (ctx: OpCtx) => normAxis(ctx.attrs.axis as number, ctx.inShapes[0].length);
+const axisOf = (ctx: OpCtx) => ctx.attrs.axis as number;
 
 function softmaxFlops(outRegion: Region, ctx: OpCtx): number {
   const axis = axisOf(ctx);
@@ -64,10 +63,7 @@ export const softmaxOp: OpSpec = {
   inferAxisNames: sameAxisNames,
   inferSymShapes: sameSymShape,
   inferDTypes: floatingDTypeOutputs("softmax"),
-  inferShapes: (inShapes, attrs) => {
-    normAxis(attrs.axis as number, inShapes[0].length);
-    return [inShapes[0].slice()];
-  },
+  inferShapes: (inShapes) => [inShapes[0].slice()],
   backward: (_s, outBox, ctx) => {
     const ax = axisOf(ctx);
     const b: Box = outBox.map((I, i) => (i === ax ? iv(0, ctx.inShapes[0][ax]) : { ...I }));
@@ -94,6 +90,5 @@ export const softmaxOp: OpSpec = {
     const I = outBox[axisOf(ctx)];
     return uniformTally(softmaxOp.backward(s, outBox, ctx)[inSlot], I.hi - I.lo);
   },
-  flopsFor: (_s, outBox, ctx) => softmaxFlops(fromBox(outBox), ctx),
   flopsForRegion: (_s, outRegion, ctx) => softmaxFlops(outRegion, ctx),
 };

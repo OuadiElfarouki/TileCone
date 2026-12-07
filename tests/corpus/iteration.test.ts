@@ -13,18 +13,18 @@
  *    The diagonal cases run a second time with `diagEnum` lowered, so the
  *    blocked-staircase bound is checked as a superset and not only enumerated.
  * 2. Against the operation's own hooks. `backward`, `forward`, `coaccess`,
- *    `multiplicity` and `flopsFor` must be the projections the domain gives.
+ *    `multiplicity` and the output's FLOPs (`flopsPerElement` times its
+ *    volume, as metrics charge it) must be the projections the domain gives.
  *    For einsum that is true by construction; the law is here for the next
  *    operation to declare a domain without rewriting its hooks over it.
  */
 
 import { describe, expect, it } from "vitest";
 import { getOp, listOps } from "../../src/core/ops/index";
-import type { OpCtx, OpSpec } from "../../src/core/ops/types";
+import { boxElements, type OpCtx, type OpSpec } from "../../src/core/ops/types";
 import {
   type IterationDomain,
   fibreOf,
-  fullIterationBox,
   iterationBoxOfInput,
   iterationBoxOfOutput,
   iterationVolume,
@@ -32,7 +32,8 @@ import {
   projectOutput,
   spansReduced,
 } from "../../src/core/iteration";
-import { Box, empty, fromBox, isEmpty, iv, points } from "../../src/core/region";
+import { Box, empty, fromBox, isEmpty, iv } from "../../src/core/region";
+import { points } from "./oracle";
 import { measureTally } from "../../src/core/tally";
 import { DEFAULT_LIMITS, limitsOf } from "../../src/core/ops/limits";
 import { rng, randInt } from "./harness";
@@ -91,6 +92,10 @@ const within = (index: readonly number[], box: Box) =>
   index.every((v, ax) => box[ax].lo <= v && v < box[ax].hi);
 
 const fullOf = (shape: readonly number[]): Box => shape.map((e) => iv(0, e));
+/** Every term of the operation. */
+const fullIterationBox = (d: IterationDomain): Box => d.axes.map((axis) => iv(0, axis.extent));
+/** The FLOPs metrics charge for an output box: per-element work times its volume. */
+const outputFlops = (c: Case, outBox: Box) => boxElements(outBox) * c.spec.flopsPerElement!(0, c.ctx);
 
 /**
  * Every term of the operation, as the element each operand contributes and the
@@ -185,7 +190,7 @@ describe("iteration boxes against the terms", () => {
         expect(spansReduced(d, box)).toBe(inside.length === all);
 
         expect(c.spec.flopsForIteration!(box, c.ctx)).toBe(
-          (inside.length * c.spec.flopsFor(0, fullOf(c.ctx.outShapes[0]), c.ctx)) / terms.length
+          (inside.length * outputFlops(c, fullOf(c.ctx.outShapes[0]))) / terms.length
         );
       }
       // A lowered limit that never bit would leave the superset rule untested.
@@ -226,7 +231,7 @@ describe("an operation's hooks are the projections of its domain", () => {
           if (tally.exact && tally.pieces.length)
             expect(measureTally(tally).max).toBe(fibreOf(d, slot, iterBox));
         });
-        expect(c.spec.flopsForIteration!(iterBox, c.ctx)).toBe(c.spec.flopsFor(0, outBox, c.ctx));
+        expect(c.spec.flopsForIteration!(iterBox, c.ctx)).toBe(outputFlops(c, outBox));
 
         // Splitting a reduced axis anywhere splits the work and nothing else.
         d.axes.forEach((axis, i) => {
@@ -236,7 +241,7 @@ describe("an operation's hooks are the projections of its domain", () => {
           const hi = iterBox.map((I, j) => (j === i ? iv(cut, axis.extent) : I));
           expect(
             c.spec.flopsForIteration!(lo, c.ctx) + c.spec.flopsForIteration!(hi, c.ctx)
-          ).toBe(c.spec.flopsFor(0, outBox, c.ctx));
+          ).toBe(outputFlops(c, outBox));
           expect(spansReduced(d, lo)).toBe(false);
         });
       }

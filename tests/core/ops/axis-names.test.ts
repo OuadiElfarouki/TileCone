@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { compileDSL, tryCompileDSL } from "../../../src/parse/compiler";
-import { DSLError, parseDSL, toDSL } from "../../../src/parse/dsl";
-import { parseGraphJSON } from "../../../src/parse/json";
+import { CompilationError, compileDSL, tryCompileDSL } from "../../../src/parse/compiler";
+import { toDSL } from "../../../src/parse/dsl";
+import { parseDSL } from "../../parse/helpers";
 import { resolveGraph } from "../../../src/core/graph";
 
 const namesOf = (src: string, tensor: string) =>
@@ -9,7 +9,7 @@ const namesOf = (src: string, tensor: string) =>
 
 describe("declaring axis names", () => {
   it("labels axes alongside their dimensions", () => {
-    const graph = parseDSL("X = Tensor(batch=B, seq=128, emb=E, dtype=float16)\n");
+    const graph = parseDSL("B = 2\nE = 8\nX = Tensor(batch=B, seq=128, emb=E, dtype=float16)\n");
     expect(graph.tensors.X.axisNames).toEqual(["batch", "seq", "emb"]);
     expect(graph.tensors.X.shape).toEqual(["B", 128, "E"]);
   });
@@ -22,7 +22,7 @@ describe("declaring axis names", () => {
   it("refuses a partly named declaration", () => {
     // Propagation produces holes legitimately; a hand-written half-naming is a
     // slip, so the two cases are treated differently on purpose.
-    expect(() => parseDSL("X = Tensor(8, batch=2, dtype=float16)\n")).toThrow(DSLError);
+    expect(() => parseDSL("X = Tensor(8, batch=2, dtype=float16)\n")).toThrow(CompilationError);
     expect(() => parseDSL("X = Tensor(8, batch=2, dtype=float16)\n")).toThrow(/name every axis or none/);
   });
 
@@ -35,14 +35,9 @@ describe("declaring axis names", () => {
     expect(toDSL(parseDSL(source))).toBe(source);
   });
 
-  it("enforces declaration invariants at the JSON/resolver boundary too", () => {
-    const graph = parseGraphJSON(JSON.stringify({
-      nodes: [],
-      tensors: {
-        X: { id: "X", name: "X", shape: [2, 8], dtype: "f32", axisNames: ["batch", null] },
-      },
-      params: {},
-    }));
+  it("enforces declaration invariants at the resolver boundary too", () => {
+    const graph = parseDSL("X = Tensor(2, 8, dtype=float32)\n");
+    graph.tensors.X.axisNames = ["batch", undefined];
     expect(() => resolveGraph(graph)).toThrow(/name every axis or none/);
 
     graph.tensors.X.axisNames = ["batch", "batch"];

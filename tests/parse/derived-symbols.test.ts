@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { resolveGraph } from "../../src/core/graph";
 import { compileDSL, tryCompileDSL } from "../../src/parse/compiler";
-import { parseDSL, toDSL } from "../../src/parse/dsl";
-import { graphToJSON, parseGraphJSON } from "../../src/parse/json";
+import { toDSL } from "../../src/parse/dsl";
+import { parseDSL } from "./helpers";
 import { sameParameterizedSource, withParamNamed } from "../../src/view/params";
 
 const diagnostics = (src: string) => {
@@ -81,13 +81,12 @@ describe("derived symbols", () => {
     expect(diagnostics("M = 4\nM = M*2\n")[0].message).toContain('symbol "M" redefined');
   });
 
-  it("round-trips through toDSL and JSON", () => {
+  it("round-trips through toDSL", () => {
     const graph = parseDSL(heads);
     expect(toDSL(graph)).toBe(toDSL(parseDSL(toDSL(graph))));
     expect(toDSL(graph)).toContain("E = H*D\n");
-    const fromJSON = parseGraphJSON(graphToJSON(graph));
-    expect(fromJSON.derived).toEqual({ E: "H*D" });
-    expect(resolveGraph(fromJSON).tensors.X.resolved).toEqual([1, 8, 8]);
+    expect(graph.derived).toEqual({ E: "H*D" });
+    expect(resolveGraph(graph).tensors.X.resolved).toEqual([1, 8, 8]);
   });
 
   it("rejects a cyclic or colliding definition in a graph built without the DSL", () => {

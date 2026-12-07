@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { compileDSL, tryCompileDSL } from "../../src/parse/compiler";
-import { parseDSL, toDSL } from "../../src/parse/dsl";
+import { toDSL } from "../../src/parse/dsl";
+import { parseDSL } from "./helpers";
 
 const shapeOf = (src: string, tensor: string) =>
   compileDSL(src).resolved.tensors[tensor].resolved;

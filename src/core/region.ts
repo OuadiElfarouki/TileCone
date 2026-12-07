@@ -492,7 +492,7 @@ export function canonicalize(r: Region, maxBoxes: number = MAX_BOXES): Region {
 }
 
 /**
- * Memo for the default-cap disjoint form.
+ * Memo for the disjoint form.
  *
  * Splitting is the expensive direction - each box is subtracted from every box
  * already accepted, and the fragments accumulate - while callers ask for it
@@ -512,8 +512,7 @@ const disjointMemo = new WeakMap<Region, Region>();
  * process them without repeated compositing or enumeration. Cardinality does
  * not need those pieces and is computed by `count` directly.
  */
-export function disjointify(r: Region, maxBoxes: number = MAX_BOXES): Region {
-  if (maxBoxes !== MAX_BOXES) return immutableRegion(splitOnOverlap(r, maxBoxes));
+export function disjointify(r: Region): Region {
   const hit = disjointMemo.get(r);
   if (hit) return hit;
   const out = immutableRegion(splitOnOverlap(r, MAX_BOXES));
@@ -855,27 +854,6 @@ export function count(r: Region): number {
   return result;
 }
 
-/** @internal Exhaustive test oracle; never call on application-sized regions. */
-export function* points(r: Region): Generator<number[]> {
-  const c = disjointify(r);
-  for (const b of c.boxes) {
-    const rank = b.length;
-    const idx = b.map((i) => i.lo);
-    if (b.some((i) => i.hi <= i.lo)) continue;
-    while (true) {
-      yield idx.slice();
-      let ax = rank - 1;
-      while (ax >= 0) {
-        idx[ax]++;
-        if (idx[ax] < b[ax].hi) break;
-        idx[ax] = b[ax].lo;
-        ax--;
-      }
-      if (ax < 0) break;
-    }
-  }
-}
-
 export function markInexact(r: Region, ...reasons: string[]): Region {
   return immutableRegion({ boxes: r.boxes, exact: false, reasons: mergeReasons(r.reasons, reasons) });
 }
@@ -939,27 +917,6 @@ export function translatePart(
   if (d === 0) return parts;
   const moved = p.map((I, ax) => (ax === axis ? iv(I.lo + d, I.hi + d) : { ...I }));
   return parts.map((q, i) => (i === index ? moved : q));
-}
-
-/** Move every part together, clamped so the whole selection stays in bounds. */
-export function translateAllParts(
-  parts: Box[],
-  axis: number,
-  delta: number,
-  shape: number[]
-): Box[] {
-  if (!parts.length || delta === 0) return parts;
-  let lo = Infinity;
-  let hi = -Infinity;
-  for (const p of parts) {
-    lo = Math.min(lo, p[axis].lo);
-    hi = Math.max(hi, p[axis].hi);
-  }
-  const d = Math.max(-lo, Math.min(delta, shape[axis] - hi));
-  if (d === 0) return parts;
-  return parts.map((p) =>
-    p.map((I, ax) => (ax === axis ? iv(I.lo + d, I.hi + d) : { ...I }))
-  );
 }
 
 /** Elements counted once, versus the sum of the boxes' own volumes. The gap is

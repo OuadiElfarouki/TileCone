@@ -13,20 +13,19 @@ import {
   full,
   intersect,
   iv,
-  points,
   addPart,
   disjointify,
   MAX_BOXES,
   partsOverlap,
   regionOverlap,
   subtractFromParts,
-  translateAllParts,
   translatePart,
   sortRegion,
   subtractBox,
   subtract,
   union,
 } from "../../src/core/region";
+import { points } from "../corpus/oracle";
 import { rng, randInt } from "../corpus/harness";
 
 function flatSet(r: Region, shape: number[]): Set<number> {
@@ -186,19 +185,6 @@ describe("region algebra", () => {
 describe("selection parts (identity-stable, may overlap)", () => {
   const shape = [8, 8];
   const P = (...bs: Box[]) => bs;
-
-  it("translateAllParts shifts every part rigidly", () => {
-    const parts = P(box([0, 2], [0, 2]), box([4, 6], [4, 6]));
-    const moved = translateAllParts(parts, 1, 2, shape);
-    expect(moved).toEqual(P(box([0, 2], [2, 4]), box([4, 6], [6, 8])));
-  });
-
-  it("translateAllParts clamps at the edge instead of eroding", () => {
-    const parts = P(box([5, 7], [0, 2]));
-    expect(translateAllParts(parts, 0, 5, shape)).toEqual(P(box([6, 8], [0, 2])));
-    // already flush: no movement, no shrink
-    expect(translateAllParts(P(box([6, 8], [0, 2])), 0, 5, shape)).toEqual(P(box([6, 8], [0, 2])));
-  });
 
   it("translatePart moves one part and leaves the others identical", () => {
     const a = box([0, 2], [0, 2]);
@@ -441,14 +427,6 @@ describe("the disjoint form is computed once per region", () => {
     const first = disjointify(bands);
     expect(disjointify(bands)).toBe(first);
     expect(count(bands)).toBe(28672);
-  });
-
-  it("does not memoize a non-default cap", () => {
-    const many = { boxes: Array.from({ length: 40 }, (_, i) => box([i * 2, i * 2 + 1], [0, 4])), exact: true, reasons: [] };
-    const capped = disjointify(many, 8);
-    expect(capped.exact).toBe(false);
-    // the default-cap answer is unaffected by having asked for a capped one
-    expect(disjointify(many).exact).toBe(true);
   });
 });
 

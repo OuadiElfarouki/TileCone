@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { ExecutionError, executeQuery } from "../../src/core/executor";
 import { box, count, fromBox, full } from "../../src/core/region";
 import { compileDSL } from "../../src/parse/compiler";
+import { coneMetrics, downstreamCone, entangledAt, upstreamCone } from "../corpus/queries";
 
 const gemm = () =>
   compileDSL(`A = Tensor(4, 6, dtype=float16)
@@ -9,10 +10,10 @@ B = Tensor(6, 5, dtype=float16)
 C = matmul(A, B)
 `);
 
-describe("headless symbolic executor", () => {
+describe("checked queries", () => {
   it("defaults to an upstream query", () => {
     const program = gemm();
-    const result = program.executor.query({
+    const result = executeQuery(program.resolved, {
       tensorId: "C",
       region: fromBox(box([1, 3], [2, 4])),
     });
@@ -41,13 +42,13 @@ describe("headless symbolic executor", () => {
     ]);
   });
 
-  it("offers upstream, downstream, and metrics convenience methods", () => {
-    const { executor } = gemm();
+  it("answers upstream, downstream, and metrics for one region", () => {
+    const { resolved } = gemm();
     const region = fromBox(box([0, 1], [0, 1]));
 
-    expect(executor.upstream("C", region).direction).toBe("backward");
-    expect(executor.downstream("C", region).direction).toBe("forward");
-    const m = executor.metrics("C", region);
+    expect(upstreamCone(resolved, "C", region).direction).toBe("backward");
+    expect(downstreamCone(resolved, "C", region).direction).toBe("forward");
+    const m = coneMetrics(resolved, "C", region);
     expect(m.flops.value).toBe(12);
     expect(m.inputBytes.value).toBe(24);
     expect(m.outputBytes.value).toBe(2);
@@ -59,7 +60,7 @@ describe("headless symbolic executor", () => {
   });
 
   it("counts the shared prefix work required by a partial scan selection", () => {
-    const { executor } = compileDSL(`X = Tensor(128, dtype=float32)
+    const { resolved } = compileDSL(`X = Tensor(128, dtype=float32)
 Y = cumulative_sum(X, axis=0)
 `);
     const region = {
@@ -68,11 +69,11 @@ Y = cumulative_sum(X, axis=0)
       reasons: [],
     };
 
-    expect(executor.metrics("Y", region).flops.value!).toBe(128);
+    expect(coneMetrics(resolved, "Y", region).flops.value!).toBe(128);
   });
 
   it("charges overlapping output boxes once without constructing a partition", () => {
-    const { executor } = compileDSL(`A = Tensor(512, 512, dtype=float16)
+    const { resolved } = compileDSL(`A = Tensor(512, 512, dtype=float16)
 B = Tensor(512, 512, dtype=float16)
 C = matmul(A, B)
 `);
@@ -85,27 +86,27 @@ C = matmul(A, B)
       reasons: [],
     };
 
-    expect(executor.metrics("C", region).flops.value!).toBe(count(region) * 2 * 512);
+    expect(coneMetrics(resolved, "C", region).flops.value!).toBe(count(region) * 2 * 512);
   });
 
   it("uses inferred cast dtypes for output and intermediate byte metrics", () => {
-    const { executor } = compileDSL(`X = Tensor(4, dtype=float32)
+    const { resolved } = compileDSL(`X = Tensor(4, dtype=float32)
 Y = astype(X, float8)
 Z = astype(Y, float16)
 `);
     const region = fromBox(box([0, 4]));
 
-    const onY = executor.metrics("Y", region);
+    const onY = coneMetrics(resolved, "Y", region);
     expect([onY.inputBytes.value, onY.intermediateBytes.value, onY.outputBytes.value])
       .toEqual([16, 0, 4]);
-    const onZ = executor.metrics("Z", region);
+    const onZ = coneMetrics(resolved, "Z", region);
     expect([onZ.inputBytes.value, onZ.intermediateBytes.value, onZ.outputBytes.value])
       .toEqual([16, 4, 8]);
   });
 
   it("rejects unknown tensors with a stable error code", () => {
-    const { executor } = gemm();
-    expect(() => executor.upstream("Missing", fromBox(box([0, 1])))).toThrowError(
+    const { resolved } = gemm();
+    expect(() => upstreamCone(resolved, "Missing", fromBox(box([0, 1])))).toThrowError(
       expect.objectContaining<Partial<ExecutionError>>({ code: "EXEC_UNKNOWN_TENSOR" })
     );
   });
@@ -122,29 +123,29 @@ Z = astype(Y, float16)
   });
 
   it("rejects region rank mismatches before propagation", () => {
-    const { executor } = gemm();
-    expect(() => executor.upstream("C", fromBox(box([0, 1])))).toThrowError(
+    const { resolved } = gemm();
+    expect(() => upstreamCone(resolved, "C", fromBox(box([0, 1])))).toThrowError(
       expect.objectContaining<Partial<ExecutionError>>({ code: "EXEC_REGION_RANK" })
     );
   });
 
   it("rejects non-integral, reversed, and out-of-bounds intervals", () => {
-    const { executor } = gemm();
+    const { resolved } = gemm();
     for (const region of [
       { boxes: [box([0.5, 1], [0, 1])], exact: true, reasons: [] },
       { boxes: [box([2, 1], [0, 1])], exact: true, reasons: [] },
       { boxes: [box([0, 5], [0, 1])], exact: true, reasons: [] },
     ]) {
-      expect(() => executor.upstream("C", region)).toThrowError(
+      expect(() => upstreamCone(resolved, "C", region)).toThrowError(
         expect.objectContaining<Partial<ExecutionError>>({ code: "EXEC_REGION_BOUNDS" })
       );
     }
   });
 
   it("requires an explanation for an inexact selection", () => {
-    const { executor } = gemm();
+    const { resolved } = gemm();
     expect(() =>
-      executor.upstream("C", {
+      upstreamCone(resolved, "C", {
         boxes: [box([0, 1], [0, 1])],
         exact: false,
         reasons: [],
@@ -155,7 +156,7 @@ Z = astype(Y, float16)
   });
 
   it("defensively copies and canonicalizes the selection", () => {
-    const { executor } = gemm();
+    const { resolved } = gemm();
     const region = {
       boxes: [
         [{ lo: 0, hi: 2 }, { lo: 0, hi: 1 }],
@@ -164,7 +165,7 @@ Z = astype(Y, float16)
       exact: true,
       reasons: [] as string[],
     };
-    const result = executor.query({ tensorId: "C", region });
+    const result = executeQuery(resolved, { tensorId: "C", region });
 
     region.boxes[0][0].lo = 99;
     expect(result.selection.region.boxes).toEqual([box([0, 3], [0, 1])]);
@@ -173,7 +174,7 @@ Z = astype(Y, float16)
 
 describe("dependencies through empty intermediate tensors", () => {
   it("keeps singleton broadcasts into an empty output empty in both directions", () => {
-    const { resolved, executor } = compileDSL(`X = Tensor(3, 2)
+    const { resolved } = compileDSL(`X = Tensor(3, 2)
 E = X[0:0, :]
 B = Tensor(1, 2)
 S = Tensor()
@@ -181,10 +182,10 @@ Y = add(E, B, S)
 Z = sum(Y, axis=0)
 `);
     expect(resolved.tensors.Y.resolved).toEqual([0, 2]);
-    const downstream = executor.downstream("B", full([1, 2]));
+    const downstream = downstreamCone(resolved, "B", full([1, 2]));
     expect([...downstream.tensors.keys()]).toEqual(["B"]);
-    expect([...executor.upstream("Z", full([2])).tensors.keys()]).toEqual(["Z"]);
-    expect(executor.entangled("B", full([1, 2]))).toEqual([]);
+    expect([...upstreamCone(resolved, "Z", full([2])).tensors.keys()]).toEqual(["Z"]);
+    expect(entangledAt(resolved, "B", full([1, 2]))).toEqual([]);
   });
 
   it.each([
@@ -193,15 +194,15 @@ Z = sum(Y, axis=0)
     { shape: "Tensor()", equation: "ij,->i", inputShape: [], outputShape: [2] },
     { shape: "Tensor()", equation: "ij,->", inputShape: [], outputShape: [] },
   ])("reads no operands for zero terms in $equation", ({ shape, equation, inputShape, outputShape }) => {
-    const { executor } = compileDSL(`X = Tensor(2, 3)
+    const { resolved } = compileDSL(`X = Tensor(2, 3)
 E = X[:, 0:0]
 B = ${shape}
 Y = einsum("${equation}", E, B)
 `);
-    expect([...executor.upstream("Y", full(outputShape)).tensors.keys()]).toEqual(["Y"]);
-    expect([...executor.downstream("B", full(inputShape)).tensors.keys()]).toEqual(["B"]);
-    expect(executor.entangled("B", full(inputShape))).toEqual([]);
-    expect(executor.metrics("Y", full(outputShape)).inputBytes.value).toBe(0);
+    expect([...upstreamCone(resolved, "Y", full(outputShape)).tensors.keys()]).toEqual(["Y"]);
+    expect([...downstreamCone(resolved, "B", full(inputShape)).tensors.keys()]).toEqual(["B"]);
+    expect(entangledAt(resolved, "B", full(inputShape))).toEqual([]);
+    expect(coneMetrics(resolved, "Y", full(outputShape)).inputBytes.value).toBe(0);
   });
 
   it("rejects edge padding that would need an element of an empty axis", () => {
@@ -212,14 +213,14 @@ Y = pad(E, [[1, 1]], mode=edge)
   });
 
   it("allows constant padding of an empty axis and an unextended empty edge axis", () => {
-    const { resolved, executor } = compileDSL(`X = Tensor(3)
+    const { resolved } = compileDSL(`X = Tensor(3)
 E = X[0:0]
 Y = pad(E, [[1, 1]], mode=constant)
 Z = pad(E, [[0, 0]], mode=edge)
 `);
     expect(resolved.tensors.Y.resolved).toEqual([2]);
     expect(resolved.tensors.Z.resolved).toEqual([0]);
-    expect([...executor.upstream("Y", full([2])).tensors.keys()]).toEqual(["Y"]);
+    expect([...upstreamCone(resolved, "Y", full([2])).tensors.keys()]).toEqual(["Y"]);
   });
 });
 
@@ -232,7 +233,7 @@ Z = pad(E, [[0, 0]], mode=edge)
 describe("aggregate metrics carry their own exactness", () => {
   it("is exact, with no reasons, when every contributing region is", () => {
     const program = compileDSL("A = Tensor(8, 4)\nB = Tensor(4, 8)\nC = matmul(A, B)\n");
-    const m = program.executor.metrics("C", fromBox(box([0, 4], [0, 4])));
+    const m = coneMetrics(program.resolved, "C", fromBox(box([0, 4], [0, 4])));
     expect(m.tensors.every((t) => t.exact)).toBe(true);
     expect(m.exact).toBe(true);
     expect(m.reasons).toEqual([]);
@@ -242,7 +243,7 @@ describe("aggregate metrics carry their own exactness", () => {
     // A diagonal past the enumeration cap: the preimage becomes the whole
     // matrix rather than its diagonal, so every figure below is a bound.
     const program = compileDSL('M = Tensor(300, 300)\nd = einsum("ii->i", M)\n');
-    const m = program.executor.metrics("d", fromBox(box([0, 300])));
+    const m = coneMetrics(program.resolved, "d", fromBox(box([0, 300])));
     expect(m.exact).toBe(false);
     expect(m.reasons).toContain("diagonal einsum");
     // Bounds, never understatements: the widened region can only add.
@@ -252,7 +253,7 @@ describe("aggregate metrics carry their own exactness", () => {
 
   it("tracks the rows rather than being set independently", () => {
     const program = compileDSL('M = Tensor(300, 300)\nd = einsum("ii->i", M)\n');
-    const m = program.executor.metrics("d", fromBox(box([0, 300])));
+    const m = coneMetrics(program.resolved, "d", fromBox(box([0, 300])));
     // The flag is derived, so it must agree with the rows it summarises, and
     // the reasons must be exactly those the inexact rows carry.
     expect(m.exact).toBe(m.tensors.every((t) => t.exact));

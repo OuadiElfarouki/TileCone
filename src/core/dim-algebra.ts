@@ -183,7 +183,7 @@ export type DimContext = {
  * each definition once. Polynomial loops charge their terms and monomials.
  * Shapes in a graph are a handful of nodes each; past this the answer is
  * `undecided`, which costs a missed warning and never a false one, rather
- * than letting an authored or imported program stall compilation.
+ * than letting a program stall compilation.
  */
 const MAX_WORK = 100_000;
 

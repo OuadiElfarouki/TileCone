@@ -140,17 +140,6 @@ export function tiles(f: TileFamily): Generator<number[]> {
   );
 }
 
-/**
- * The tiles sharing at least one element with `box`, in row-major order.
- *
- * On a regular cover these are a range of coordinates on each axis, so the
- * cost is the number of tiles met rather than the size of the family.
- */
-export function tilesMeeting(f: TileFamily, box: Box): Generator<number[]> {
-  const range = tileRange(f, box);
-  return rangeCoordinates(range);
-}
-
 /** The tile-coordinate box met by an element-space box, without enumeration. */
 export function tileRange(f: TileFamily, box: Box): Box {
   if (box.length !== f.shape.length)
@@ -165,9 +154,6 @@ export function tileRange(f: TileFamily, box: Box): Box {
   });
   return lo.map((a, axis) => ({ lo: a, hi: hi[axis] }));
 }
-
-const rangeCoordinates = (box: Box): Generator<number[]> =>
-  range(box.map((i) => i.lo), box.map((i) => i.hi));
 
 /** A page of a union of coordinate boxes, unique and in row-major order.
  * Whole slabs are skipped by cardinality, including when the offset is near

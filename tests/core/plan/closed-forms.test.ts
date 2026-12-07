@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { resolveGraph } from "../../../src/core/graph";
 import { compileDSL } from "../../../src/parse/compiler";
 import { tilePlan } from "../../../src/core/plan/plan";
-import { interfaceOf, taskSupplyOf } from "../../../src/core/plan/interfaces";
+import { taskSupplyOf } from "../../../src/core/plan/interfaces";
+import { familyReport } from "../../corpus/queries";
 import { payloadOf, stepOf, stepPayload, taskSteps } from "../../../src/core/plan/steps";
 import { PlanError } from "../../../src/core/plan/tile-family";
 import { closedFormsOf, evaluateClosedForm, formatClosedForm, type AvailableClosedForms } from "../../../src/core/plan/closed-forms";
@@ -100,7 +100,7 @@ describe("closed forms", () => {
     for (const [m, n, k] of [[5, 1, 5], [8, 7, 3], [4, 6, 1]]) {
       const plan = build(m, n, k);
       const family = plan.families.get("C")!;
-      const report = interfaceOf(plan, "C");
+      const report = familyReport(plan, "C");
       if (report.status !== "evaluated") throw new Error("family not evaluated");
       const bindings = { ...f.defaults, params: { M: m, N: n, K: k } };
       const at = (expr: Parameters<typeof evaluateClosedForm>[1]) => evaluateClosedForm(f, expr, bindings);
@@ -186,12 +186,6 @@ describe("closed forms", () => {
       expect(evaluateClosedForm(f, f.task.readBytes, bindings)).toBe(payloadOf(plan, supply.demand).bytes.value);
     }
   });
-  it("refuses storage widening", () => {
-    const original = graph(4, 4, 4);
-    const widened = resolveGraph({ ...original, tensors: { ...original.tensors, A: { ...original.tensors.A, dtypeWidening: { from: "uint16", note: "widened" } } } });
-    expect(closedFormsOf(tilePlan(widened, { C: [2, 2] }), "C").status).toBe("unavailable");
-  });
-
   it.each([
     [`A = Tensor(3, 4)\nB = Tensor(3, 4)\nC = einsum("ij,ij->", A, B)`, [], { i: 2, j: 3 }],
     [`A = Tensor(2, 3, 4)\nB = Tensor(2, 4, 5)\nC = matmul(A, B)`, [1, 2, 3], { k: 3 }],
@@ -266,7 +260,7 @@ describe("closed forms", () => {
 
   it("gives family totals that match the engine's sums over every task, tails included", () => {
     const totals = (plan: ReturnType<typeof tilePlan>) => {
-      const report = interfaceOf(plan, "C");
+      const report = familyReport(plan, "C");
       if (report.status !== "evaluated") throw new Error("family not evaluated");
       return report.work;
     };
@@ -304,7 +298,7 @@ describe("closed forms", () => {
     const f = available(closedFormsOf(tilePlan(compileDSL(source(2, 5, 3, 4)).resolved, { S: [1, 2, 2] }, { S: { chunk: { d: 3 } } }), "S"));
     for (const [b, q, kk, d, tile, chunk] of [[2, 5, 3, 4, [1, 2, 2], 3], [3, 4, 6, 5, [2, 3, 4], 2], [1, 7, 2, 3, [1, 7, 1], 3]] as const) {
       const plan = tilePlan(compileDSL(source(b, q, kk, d)).resolved, { S: [...tile] }, { S: { chunk: { d: chunk } } });
-      const report = interfaceOf(plan, "S");
+      const report = familyReport(plan, "S");
       if (report.status !== "evaluated") throw new Error("family not evaluated");
       const bindings = { params: { B: b, Q: q, K: kk, D: d }, tile: { b: tile[0], q: tile[1], k: tile[2] }, chunk: { d: chunk } };
       expect(evaluateClosedForm(f, f.family.flops, bindings)).toBe(report.work.flops.value);

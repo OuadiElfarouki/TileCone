@@ -1,4 +1,3 @@
-import { SymbolicExecutor } from "../core/executor";
 import { Graph, ResolvedGraph, resolveGraphCollecting } from "../core/graph";
 import { GraphError, GraphErrorSubject, GraphWarning } from "../core/shapes";
 import { lowerProgram } from "./lower";
@@ -25,7 +24,6 @@ export type CompiledDSL = {
   /** Validated graph with inferred shapes and topological metadata. */
   resolved: ResolvedGraph;
   sourceMap: DSLSourceMap;
-  executor: SymbolicExecutor;
   /** Warnings about the program as built, in source order. */
   warnings: CompilerDiagnostic[];
 };
@@ -195,7 +193,6 @@ function tryCompileDSLUnchecked(source: string): CompilationResult {
     graph: lowered.graph,
     resolved,
     sourceMap: lowered.sourceMap,
-    executor: new SymbolicExecutor(resolved),
     warnings,
   };
   return { ok: true, program, diagnostics: warnings };

@@ -1,10 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  coneFindings,
-  coneIsFullyElementwise,
-  dependencyNotes,
-  MAX_NOTES,
-} from "../../src/core/notes";
+import { coneFindings, MAX_NOTES } from "../../src/core/notes";
 import { propagateBackward } from "../../src/core/propagate";
 import { box, fromBox } from "../../src/core/region";
 import { compileDSL } from "../../src/parse/compiler";
@@ -15,7 +10,7 @@ const notesFor = (dsl: string, tensor: string, sel: [number, number][]) => {
     tensorId: tensor,
     region: fromBox(sel.map(([lo, hi]) => ({ lo, hi }))),
   });
-  return { resolved, back, notes: dependencyNotes(resolved, back) };
+  return { resolved, back, notes: coneFindings(resolved, back).notes };
 };
 
 const GEMM = `M = 64
@@ -115,17 +110,17 @@ Z = add(Y, X)
 `;
     const { resolved, back, notes } = notesFor(dsl, "Z", [[0, 4], [0, 4]]);
     expect(notes).toEqual([]);
-    expect(coneIsFullyElementwise(resolved, back)).toBe(true);
+    expect(coneFindings(resolved, back).elementwise).toBe(true);
   });
 
   it("a cone that reached no operation is not elementwise either", () => {
     const { resolved, back } = notesFor(GEMM, "A", [[0, 8], [0, 8]]);
-    expect(coneIsFullyElementwise(resolved, back)).toBe(false);
+    expect(coneFindings(resolved, back).elementwise).toBe(false);
   });
 
   it("a constrained cone is not reported as elementwise", () => {
     const { resolved, back } = notesFor(GEMM, "C", [[0, 16], [0, 16]]);
-    expect(coneIsFullyElementwise(resolved, back)).toBe(false);
+    expect(coneFindings(resolved, back).elementwise).toBe(false);
   });
 
   it("is capped so the panel stays a summary", () => {
@@ -287,7 +282,7 @@ describe("notes describe the cone that exists", () => {
       tensorId: "C",
       region: { boxes: [box([0, 0], [0, 16])], exact: true, reasons: [] },
     });
-    expect(dependencyNotes(resolved, back)).toEqual([]);
+    expect(coneFindings(resolved, back).notes).toEqual([]);
   });
 });
 
@@ -360,8 +355,30 @@ Y = matmul(H, V)
   });
 
   it("breaks a severity tie on the constraint nearest the tile", () => {
+    // five equally hard contractions in a chain, one more than the cap: the
+    // reader hits the near ones first, so the farthest is the one left out.
+    const CHAIN = `S = 16
+X = Tensor(S, 8, dtype=float16)
+W1 = Tensor(8, 9, dtype=float16)
+W2 = Tensor(9, 10, dtype=float16)
+W3 = Tensor(10, 11, dtype=float16)
+W4 = Tensor(11, 12, dtype=float16)
+W5 = Tensor(12, 13, dtype=float16)
+Y1 = matmul(X, W1)
+Y2 = matmul(Y1, W2)
+Y3 = matmul(Y2, W3)
+Y4 = matmul(Y3, W4)
+Y5 = matmul(Y4, W5)
+`;
+    const { findings } = findingsFor(CHAIN, "Y5", [[0, 2], [0, 2]]);
+    expect(MAX_NOTES).toBe(4);
+    expect(findings.notes.map((note) => note.subject)).toEqual(["Y2", "Y3", "Y4", "Y5"]);
+    expect(findings.omitted.map((note) => note.subject)).toEqual(["Y1"]);
+  });
+
+  it("keeps the near contraction and the merged projections together", () => {
     // three equally hard contractions: the projections are four steps upstream,
-    // the attention product one. The reader hits the near one first.
+    // the attention product one, and the two projections share one note.
     const QKV = `S = 16
 E = 32
 X = Tensor(S, E, dtype=float16)
@@ -372,10 +389,8 @@ K = matmul(X, Wk)
 Kt = permute_dims(K, [1, 0])
 Y = matmul(Q, Kt)
 `;
-    const { resolved, back, findings } = findingsFor(QKV, "Y", [[0, 4], [0, 8]]);
-    // Q and K contract E four steps away; Y contracts its own axis one step
-    // away, so a cap of one has to keep Y
-    expect(dependencyNotes(resolved, back, 1)[0].subject).toBe("Y");
+    const { findings } = findingsFor(QKV, "Y", [[0, 4], [0, 8]]);
+    expect(findings.notes.some((note) => note.subject === "Y")).toBe(true);
     expect(
       findings.notes.some(
         (note) => note.subject === "Q" || note.text.includes("same holds for Q")
@@ -397,10 +412,9 @@ C = matmul(A, B)
 D = matmul(F, C)
 DD = matmul(D, D)
 `;
-    const { resolved, back, findings } = findingsFor(SELF, "DD", [[0, 32], [0, 32]]);
-    // the tile's own operation is stated, and is the nearest of the three
+    const { findings } = findingsFor(SELF, "DD", [[0, 32], [0, 32]]);
+    // the tile's own operation is stated
     expect(findings.notes.some((note) => note.subject === "DD")).toBe(true);
-    expect(dependencyNotes(resolved, back, 1)[0].subject).toBe("DD");
     // both operand slots are reported against the one tensor they share
     expect(findings.flags.get("D")).toHaveLength(2);
   });

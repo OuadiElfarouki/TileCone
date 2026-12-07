@@ -7,8 +7,8 @@ import { OpSpec, Attrs } from "./types";
 /**
  * An operation whose shapes are known and whose semantics are not.
  *
- * This is the escape hatch an importer needs. Without it a model containing one
- * unrecognised operation cannot be loaded at all: `resolveGraphCollecting`
+ * It lets a graph state an operation the registry does not implement. Without
+ * it a graph containing one such operation cannot be resolved: `resolveGraphCollecting`
  * prunes the failing node and everything downstream of it, which is right for a
  * line of hand-written DSL - one error, no invented cascade - and wrong for a
  * four-hundred-node graph, where it silently answers a question about a
@@ -23,16 +23,16 @@ import { OpSpec, Attrs } from "./types";
  * figures above it read as bounds. Narrowing it is then just implementing the
  * operation for real; nothing downstream has to change when that happens.
  *
- * What it cannot do is invent work. `flopsFor` is zero because the arithmetic
+ * What it cannot do is invent work. `flopsPerElement` is zero because the arithmetic
  * of an undescribed operation is unknown, so FLOPs under a barrier are a floor,
  * not the bound the other figures are. The dependency note says so where a
  * reader will see it.
  */
 
-export type OpaqueAttrs = {
+type OpaqueAttrs = {
   /** The operation this stands in for, in its source vocabulary. */
   op: string;
-  /** One shape per output: an importer knows them even when it knows nothing else. */
+  /** One shape per output: the shapes are known even when nothing else is. */
   shapes: Shape[];
   /**
    * One dtype per output, where they are not the promotion of the inputs.
@@ -47,16 +47,15 @@ export type OpaqueAttrs = {
    *
    * Parallel to `shapes` rather than a list of `{ shape, dtype }` records,
    * which is what this wants to be: the DSL has no record literal, and adding
-   * one to the grammar to serve a single attribute is the kind of change the
-   * import plan already declined to make for the printer's sake. The lengths
+   * one to the grammar to serve a single attribute is not worth it. The lengths
    * are checked against the output count instead, so the pairing cannot come
    * apart unnoticed.
    *
    * A hole is an output that takes the promotion of the inputs. That is a
    * convenience for a hand-authored barrier, where the author knows the result
-   * type is ordinary. A converter should not use it: an unknown source
-   * operation's result type cannot be inferred safely from its inputs, so
-   * anything generating barriers is expected to state one dtype per output.
+   * type is ordinary. Where the result type is not known to be ordinary, state
+   * one dtype per output: an unknown operation's result type cannot be
+   * inferred safely from its inputs.
    */
   dtypes?: (DType | null)[];
   /**
@@ -65,9 +64,8 @@ export type OpaqueAttrs = {
    * `domain` distinguishes a vendor's `Attention` from anyone else's, `opset`
    * says which version of the operation was meant - the same name means
    * different things across versions, and what is a barrier at one opset may be
-   * mappable at another - and `sourceName` is the node's own name in the model,
-   * which survives even when the converter has to rename the node to keep ids
-   * unique. None of it changes what the barrier claims; all of it is what a
+   * mappable at another - and `sourceName` is the operation's own name in the
+   * model it came from, which can differ from the node id. None of it changes what the barrier claims; all of it is what a
    * reader needs to decide whether implementing this operation is worth it.
    */
   domain?: string;
@@ -114,12 +112,10 @@ export const opaqueOp: OpSpec = {
   name: "opaque",
   attrs,
   /* Zero inputs is allowed, not encouraged. A node that reads nothing and
-     produces a value is constant-like, and a converter is nearly always better
-     off importing it as a declared tensor - which is a thing the graph
-     understands, rather than an operation it does not. But the metadata has to
-     be able to say it: refusing the arity would mean an importer meeting one
-     had no representation for it at all, and the fallback from "no
-     representation" is dropping the node. */
+     produces a value is constant-like, and is nearly always better written as a
+     declared tensor - a thing the graph understands, rather than an operation
+     it does not. The arity still admits it, so such a node has a
+     representation rather than being dropped. */
   arity: { inputs: { min: 0 }, outputs: { min: 1 } },
   // Qualified only where the qualifier carries information. Every ordinary
   // operation is in the default domain, and prefixing all of them would cost
@@ -184,7 +180,6 @@ export const opaqueOp: OpSpec = {
      is never summed into a total as if it were a measurement. See the note in
      the header. */
   unknownWork: true,
-  flopsFor: () => 0,
   flopsPerElement: () => 0,
 
   dependencyNote: (ctx) => {

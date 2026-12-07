@@ -17,9 +17,10 @@ import { compileDSL } from "../../../src/parse/compiler";
 import { getOp } from "../../../src/core/ops/index";
 import { nodeById } from "../../../src/core/graph";
 import { flopsOver } from "../../../src/core/metrics";
-import { box, count, fromBox, points, canonicalize, unionOf, type Region } from "../../../src/core/region";
+import { box, count, fromBox, canonicalize, unionOf, type Region } from "../../../src/core/region";
+import { points, computeOracle, flatIndex } from "../../corpus/oracle";
 import { tilePlan, taskDemand, type TilePlan, type TaskRef, type StepSpec } from "../../../src/core/plan/plan";
-import { supplyOf } from "../../../src/core/plan/interfaces";
+import { supplyOf } from "../../corpus/queries";
 import { DEFAULT_PLAN_LIMITS } from "../../../src/core/plan/limits";
 import { PlanError } from "../../../src/core/plan/tile-family";
 import {
@@ -36,7 +37,6 @@ import {
   type Staged,
   type TaskSteps,
 } from "../../../src/core/plan/steps";
-import { computeOracle, flatIndex } from "../../corpus/oracle";
 
 const graphOf = (src: string) => compileDSL(src).resolved;
 

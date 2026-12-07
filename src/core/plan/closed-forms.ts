@@ -145,7 +145,6 @@ export function closedFormsOf(plan: TilePlan, tensorId: string): ClosedForms {
     chain = output;
   }
   if (chain !== tensorId) return unavailable("epilogue chain does not reach output");
-  if ([...used].some((id) => plan.graph.tensors[id].dtypeWidening)) return unavailable("widened dtype has no exact byte count");
   for (const id of used) {
     const tensor = plan.graph.tensors[id];
     const axis = tensor.symProven.findIndex((proven) => !proven);

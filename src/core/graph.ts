@@ -4,7 +4,7 @@ import { getOp } from "./ops/index";
 import { canonicalAttrs, checkAttrs, type KindType } from "./ops/kinds";
 import { dimSymbols, GraphError, GraphErrorSubject, GraphWarning, resolveShape, Shape, Sym } from "./shapes";
 import { compareDims, dimCache, type DimContext } from "./dim-algebra";
-import { DTYPES, DTYPE_BYTES, DType, type DTypeWidening } from "./dtypes";
+import { DTYPES, DTYPE_BYTES, DType } from "./dtypes";
 import type { AxisNames, Cardinality, OpCtx, SymEquality } from "./ops/types";
 
 export type { Shape, Sym } from "./shapes";
@@ -17,8 +17,6 @@ export type Tensor = {
   resolved?: number[]; // populated by resolveGraph
   /** Inputs declare this; produced tensors are canonicalized by `inferDTypes` during resolution. */
   dtype: DType;
-  /** Source storage was represented by a wider canonical dtype; byte counts are upper bounds. */
-  dtypeWidening?: DTypeWidening;
   /** One name per axis, parallel to `shape`; holes are axes with no name. */
   axisNames?: AxisNames;
   /**
@@ -144,9 +142,6 @@ function cloneGraph(source: Graph): Graph {
       name: tensor.name,
       shape: tensor.shape.slice(),
       dtype: tensor.dtype,
-      ...(tensor.dtypeWidening
-        ? { dtypeWidening: { ...tensor.dtypeWidening } }
-        : {}),
       ...(tensor.axisNames ? { axisNames: tensor.axisNames.slice() } : {}),
       ...(tensor.symShape ? { symShape: tensor.symShape.slice() } : {}),
       ...(tensor.role ? { role: tensor.role } : {}),
@@ -476,7 +471,7 @@ function pruneSubject(g: Graph, subject: GraphErrorSubject): Graph {
   };
 }
 
-export type CollectedResolution = {
+type CollectedResolution = {
   /** Resolution of the graph with every failed subject pruned out; null when
    * even the pruned graph could not be resolved. */
   resolved: ResolvedGraph | null;
@@ -641,7 +636,6 @@ export function resolveGraph(source: Graph): ResolvedGraph {
       // Produced names are derived metadata. Ignore any serialized copy and
       // recompute it from the operation, just like resolved shapes and dtypes.
       delete t.axisNames;
-      delete t.dtypeWidening;
     } else if (t.axisNames) {
       if (t.axisNames.length !== t.shape.length)
         throw new GraphError(

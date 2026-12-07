@@ -15,7 +15,37 @@
 import { ResolvedGraph } from "../../src/core/graph";
 import { getOp } from "../../src/core/ops/index";
 import { OpCtx } from "../../src/core/ops/types";
-import { Region, points } from "../../src/core/region";
+import { disjointify, Region } from "../../src/core/region";
+import { Tally } from "../../src/core/tally";
+
+/** Every element of a region, once each. Exhaustive: test-sized regions only. */
+export function* points(r: Region): Generator<number[]> {
+  const c = disjointify(r);
+  for (const b of c.boxes) {
+    const rank = b.length;
+    const idx = b.map((i) => i.lo);
+    if (b.some((i) => i.hi <= i.lo)) continue;
+    while (true) {
+      yield idx.slice();
+      let ax = rank - 1;
+      while (ax >= 0) {
+        idx[ax]++;
+        if (idx[ax] < b[ax].hi) break;
+        idx[ax] = b[ax].lo;
+        ax--;
+      }
+      if (ax < 0) break;
+    }
+  }
+}
+
+/** The count a tally gives one element, linear in its pieces. */
+export function tallyAt(t: Tally, index: readonly number[]): number {
+  let n = 0;
+  for (const p of t.pieces)
+    if (p.box.every((I, ax) => index[ax] >= I.lo && index[ax] < I.hi)) n += p.count;
+  return n;
+}
 
 export type Oracle = {
   /** tensorId -> flat element index -> set of global element ids (incl. own) */

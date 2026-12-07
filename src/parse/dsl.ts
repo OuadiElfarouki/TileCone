@@ -8,12 +8,10 @@
  * One statement per line, `#` comments. The functions and their parameters are
  * the signatures in `signatures.ts`.
  *
- * This module is a facade. Text becomes an AST in `parser.ts` and a graph in
- * `lower.ts`; both collect errors rather than stopping at the first, and
- * `compiler.ts` is the entry point that surfaces all of them. The functions
- * here keep a throwing contract for callers that want one graph or one error,
- * and `toDSL` lives here because printing is the inverse of the whole pipeline
- * rather than of either half.
+ * Text becomes an AST in `parser.ts` and a graph in `lower.ts`; both collect
+ * errors rather than stopping at the first, and `compiler.ts` is the entry
+ * point that surfaces all of them. `toDSL` lives here because printing is the
+ * inverse of the whole pipeline rather than of either half.
  */
 
 import { Graph, Node, resolveGraphCollecting } from "../core/graph";
@@ -21,28 +19,9 @@ import { DType } from "../core/dtypes";
 import type { Kind } from "../core/ops/kinds";
 import type { Attrs } from "../core/ops/types";
 import { DTYPE_TO_DSL } from "./bind";
-import { lowerProgram } from "./lower";
-import { parseProgram } from "./parser";
 import { kindOf, signatureForNode, SUBSCRIPT_OP, type Signature } from "./signatures";
-import { DSLSourceMap } from "./source";
 
-export { DSLError } from "./parser";
 export { DSL_DTYPES } from "./bind";
-
-export function parseDSL(text: string): Graph {
-  return parseDSLWithSource(text).graph;
-}
-
-export type ParsedDSL = { graph: Graph; sourceMap: DSLSourceMap };
-
-/** Parse and lower, throwing the first error. `compileDSL` reports them all. */
-export function parseDSLWithSource(text: string): ParsedDSL {
-  const { program, errors: parseErrors } = parseProgram(text);
-  if (parseErrors.length) throw parseErrors[0];
-  const { graph, sourceMap, errors } = lowerProgram(program);
-  if (errors.length) throw errors[0];
-  return { graph, sourceMap };
-}
 
 // ------------------------------------------------------------------- toDSL
 

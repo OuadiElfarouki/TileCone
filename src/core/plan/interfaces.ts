@@ -113,41 +113,17 @@ export type TaskSupply = {
   work: ReadonlyMap<string, { region: Region }>;
 };
 
-/** Explicit producer records for headless callers that request the full join.
- * Interactive inspection uses TaskSupply and producerPage instead. */
-export type Supply = TaskSupply & { producers: ProducerNeed[] };
-
+/**
+ * What one task reads, which producer tasks supply it, and what it computes.
+ * Producer records are materialised a page at a time through `producerPage`.
+ */
 export function taskSupplyOf(plan: TilePlan, task: TaskRef): TaskSupply {
   return summarizeDemand(plan, task, taskDemand(plan, task));
 }
 
-/** What one task reads, which producer tasks supply it, and what it computes. */
 /** `taskSupplyOf` for a caller that already holds the task's demand cone. */
 export function taskSupplyFrom(plan: TilePlan, task: TaskRef, cone: BoundedCone): TaskSupply {
   return summarizeDemand(plan, task, cone);
-}
-
-export function supplyOf(plan: TilePlan, task: TaskRef): Supply {
-  return joinDemand(plan, task, taskDemand(plan, task));
-}
-
-/**
- * The join behind `supplyOf`, over any bounded cone from the task's tile to
- * the plan's frontier.
- *
- * @internal Exported so tests can join a cone computed under lowered fallback
- * thresholds, which the checked executor does not accept.
- */
-export function joinDemand(
-  plan: TilePlan,
-  task: TaskRef,
-  cone: Pick<BoundedCone, "crossings" | "tensors">
-): Supply {
-  const summary = summarizeDemand(plan, task, cone);
-  return {
-    ...summary,
-    producers: summary.producerGroups.flatMap((group) => producerPage(plan, summary, group.tensorId, 0, group.count)),
-  };
 }
 
 function summarizeDemand(
@@ -323,6 +299,14 @@ function fanOutOf(counts: ReadonlyMap<number, number>): FanOut {
   return { status: "measured", tilesRead: counts.size, min: counts.size ? min : 0, max };
 }
 
+/**
+ * Demand across every task of the family planned for `tensorId`: per boundary
+ * tensor, the summed and distinct bytes read, their ratio, and the fan-out of
+ * each producer tile, and the family's `Work`. Each task costs one bounded
+ * query, so families with more than `limits.familyTasks` tasks are declined.
+ * Fan-out costs one step per dependency and is left unmeasured past
+ * `limits.familyDependencies`.
+ */
 function evaluateFamily(plan: TilePlan, tensorId: string, limits: PlanLimits): FamilyEvaluation {
   const family = plan.families.get(tensorId);
   if (!family) throw new PlanError("PLAN_UNPLANNED", `the plan does not tile "${tensorId}"`);
@@ -466,22 +450,6 @@ function workOf(
     written: sums.written,
     intensity: ratioFigure(sums.flops, addFigures(sums.read, sums.written)),
   };
-}
-
-/**
- * Demand across every task of the family planned for `tensorId`: per boundary
- * tensor, the summed and distinct bytes read, their ratio, and the fan-out of
- * each producer tile, and the family's `Work`. Each task costs one bounded
- * query, so families with more than `limits.familyTasks` tasks are declined.
- * Fan-out costs one step per dependency and is left unmeasured past
- * `limits.familyDependencies`.
- */
-export function interfaceOf(
-  plan: TilePlan,
-  tensorId: string,
-  options: { limits?: PlanLimits } = {}
-): InterfaceReport {
-  return evaluateFamily(plan, tensorId, planLimitsOf(options)).report;
 }
 
 export type PlanReport = {

@@ -11,10 +11,10 @@ import type { ResolvedGraph } from "../../src/core/graph";
 import { operandReads, type OperandReads } from "../../src/core/multiplicity";
 import { cumsumOp } from "../../src/core/ops/scan";
 import { DEFAULT_LIMITS } from "../../src/core/ops/limits";
-import { tallyAt } from "../../src/core/tally";
+import { tallyAt } from "../corpus/oracle";
 import { Region, box, fromBox } from "../../src/core/region";
 import { compileDSL } from "../../src/parse/compiler";
-import { supplyOf } from "../../src/core/plan/interfaces";
+import { supplyOf } from "../corpus/queries";
 import { tilePlan } from "../../src/core/plan/plan";
 
 const GEMM = "M = 4\nN = 6\nK = 8\nA = Tensor(M, K, dtype=float16)\nB = Tensor(K, N, dtype=float16)\nC = matmul(A, B)\n";

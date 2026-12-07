@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { Box, count, points } from "../../../src/core/region";
+import { Box, count } from "../../../src/core/region";
+import { points } from "../../corpus/oracle";
 import {
   coordinatePage,
   isTile,
@@ -9,7 +10,7 @@ import {
   tileFamily,
   tileOrdinal,
   tiles,
-  tilesMeeting,
+  tileRange,
   tileVolume,
 } from "../../../src/core/plan/tile-family";
 import { randInt, rng } from "../../corpus/harness";
@@ -20,6 +21,8 @@ const randomTile = (r: () => number, shape: number[]) =>
   shape.map((extent) => randInt(r, 1, extent + 3)); // sometimes wider than the axis
 
 const meets = (a: Box, b: Box) => a.every((iv, axis) => iv.lo < b[axis].hi && b[axis].lo < iv.hi);
+const within = (coord: number[], range: Box) =>
+  coord.every((c, axis) => c >= range[axis].lo && c < range[axis].hi);
 
 describe("a tile family covers its tensor", () => {
   it("places every element in exactly one tile, with shortened tails", () => {
@@ -60,7 +63,7 @@ describe("a tile family covers its tensor", () => {
     expect(f.count).toBe(1);
     expect([...tiles(f)]).toEqual([[]]);
     expect(tileBox(f, [])).toEqual([]);
-    expect([...tilesMeeting(f, [])]).toEqual([[]]);
+    expect(tileRange(f, [])).toEqual([]);
   });
 
   it("enumerates row-major, and ordinals round-trip", () => {
@@ -77,7 +80,7 @@ describe("a tile family covers its tensor", () => {
   });
 });
 
-describe("the tiles a box meets", () => {
+describe("the tile range a box meets", () => {
   it("are exactly the tiles sharing an element with it", () => {
     const r = rng(12);
     for (let trial = 0; trial < 300; trial++) {
@@ -88,19 +91,21 @@ describe("the tiles a box meets", () => {
         return { lo, hi: randInt(r, lo + 1, extent + 1) };
       });
       const expected = [...tiles(f)].filter((coord) => meets(tileBox(f, coord), box));
-      expect([...tilesMeeting(f, box)]).toEqual(expected);
+      const range = tileRange(f, box);
+      expect([...tiles(f)].filter((coord) => within(coord, range))).toEqual(expected);
     }
   });
 
   it("are none for an empty box", () => {
     const f = tileFamily("T", [8, 8], [2, 2]);
-    expect([...tilesMeeting(f, [{ lo: 3, hi: 3 }, { lo: 0, hi: 8 }])]).toEqual([]);
+    const range = tileRange(f, [{ lo: 3, hi: 3 }, { lo: 0, hi: 8 }]);
+    expect(range.some(({ lo, hi }) => hi <= lo)).toBe(true);
   });
 
   it("refuses a box outside the tensor", () => {
     const f = tileFamily("T", [8, 8], [2, 2]);
-    expect(() => [...tilesMeeting(f, [{ lo: 0, hi: 9 }, { lo: 0, hi: 1 }])]).toThrow(/outside/);
-    expect(() => [...tilesMeeting(f, [{ lo: 0, hi: 1 }])]).toThrow(/rank/);
+    expect(() => tileRange(f, [{ lo: 0, hi: 9 }, { lo: 0, hi: 1 }])).toThrow(/outside/);
+    expect(() => tileRange(f, [{ lo: 0, hi: 1 }])).toThrow(/rank/);
   });
 });
 

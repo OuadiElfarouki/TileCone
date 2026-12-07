@@ -1,6 +1,5 @@
 import { axis, bool } from "./kinds";
 import { Box, Region, canonicalize, count, fromBox, iv } from "../region";
-import { normAxis } from "./reduce";
 import { DependencyNoteDraft, NoteCtx, OpCtx, OpSpec, uniformDTypeOutputs } from "./types";
 import { sameAxisNames } from "./axis-names";
 import { axisWord } from "./axis-names";
@@ -10,10 +9,7 @@ import { separableTally, type Step } from "../tally";
 
 type ScanAttrs = { axis: number; reverse: boolean };
 
-function cfg(ctx: OpCtx) {
-  const a = ctx.attrs as ScanAttrs;
-  return { axis: normAxis(a.axis, ctx.inShapes[0].length), reverse: a.reverse };
-}
+const cfg = (ctx: OpCtx) => ctx.attrs as ScanAttrs;
 
 function scanFlops(outRegion: Region, ctx: OpCtx): number {
   const { axis, reverse } = cfg(ctx);
@@ -41,8 +37,7 @@ function scanFlops(outRegion: Region, ctx: OpCtx): number {
  */
 function cumsumDependencyNote(ctx: NoteCtx): DependencyNoteDraft | null {
   if (!ctx.inRegions[0]) return null;
-  const rank = ctx.inShapes[0].length;
-  const axis = normAxis(ctx.attrs.axis as number, rank);
+  const axis = ctx.attrs.axis as number;
   const reverse = Boolean(ctx.attrs.reverse);
   const extent = ctx.inShapes[0][axis];
   return {
@@ -75,10 +70,7 @@ export const cumsumOp: OpSpec = {
   inferSymShapes: sameSymShape,
   dependencyNote: cumsumDependencyNote,
   inferDTypes: uniformDTypeOutputs("cumulative_sum"),
-  inferShapes: (inShapes, attrs) => {
-    normAxis(attrs.axis as number, inShapes[0].length);
-    return [inShapes[0].slice()];
-  },
+  inferShapes: (inShapes) => [inShapes[0].slice()],
   backward: (_s, outBox, ctx) => {
     const { axis, reverse } = cfg(ctx);
     const n = ctx.inShapes[0][axis];
@@ -138,6 +130,5 @@ export const cumsumOp: OpSpec = {
     });
     return separableTally(perAxis, budget, exact, exact ? [] : ["multiplicity cap"]);
   },
-  flopsFor: (_s, outBox, ctx) => scanFlops(fromBox(outBox), ctx),
   flopsForRegion: (_s, outRegion, ctx) => scanFlops(outRegion, ctx),
 };

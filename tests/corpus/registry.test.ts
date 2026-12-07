@@ -43,8 +43,8 @@ describe("registry coverage", () => {
   /* An operation that reads no tensor computes nothing from the graph, so a
      zero-input arity is a mistake in every op that describes real semantics.
      `opaque` is the one exception, and it is exempted by name rather than by
-     loosening the rule: a converter meeting a constant-like node has to be able
-     to represent it, and the alternative to representing it is dropping it. */
+     loosening the rule: a constant-like node has to be representable, and the
+     alternative to representing it is dropping it. */
   it("every op declares its attribute kinds and a positive input arity", () => {
     for (const spec of listOps()) {
       expect(spec.attrs, `${spec.name} declares no attribute kinds`).toBeDefined();
@@ -55,7 +55,7 @@ describe("registry coverage", () => {
     }
   });
 
-  it("only the barrier reads nothing, and only because an importer may meet one", () => {
+  it("only the barrier reads nothing", () => {
     const opaque = listOps().find((spec) => spec.name === "opaque")!;
     const inputs = opaque.arity.inputs;
     expect(typeof inputs === "number" ? inputs : inputs.min).toBe(0);

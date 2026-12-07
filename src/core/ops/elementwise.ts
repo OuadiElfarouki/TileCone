@@ -24,7 +24,7 @@ import { uniformTally } from "../tally";
  * Non-associative ones are pinned to exactly two operands, so `div(a, b, c)` is
  * rejected instead of silently meaning something.
  */
-export type ElementwiseFnSpec = {
+type ElementwiseFnSpec = {
   minInputs: number;
   maxInputs: number | null;
   unitCost: number;
@@ -56,7 +56,7 @@ export const ELEMENTWISE_FNS: Record<string, ElementwiseFnSpec> = {
   silu: { minInputs: 1, maxInputs: 1, unitCost: 4, dtype: "real" },
 };
 
-export const ELEMENTWISE_FN_NAMES = Object.keys(ELEMENTWISE_FNS) as [string, ...string[]];
+const ELEMENTWISE_FN_NAMES = Object.keys(ELEMENTWISE_FNS) as [string, ...string[]];
 
 function broadcastShapes(shapes: number[][]): number[] {
   const rank = Math.max(...shapes.map((s) => s.length));
@@ -177,11 +177,6 @@ export const elementwiseOp: OpSpec = {
   oracleTerms: (_slot, outIndex, ctx) => [
     ctx.inShapes.map((sh) => broadcastOracleIndex(outIndex, sh)),
   ],
-  flopsFor: (_slot, outBox, ctx) => {
-    let vol = 1;
-    for (const I of outBox) vol *= Math.max(0, I.hi - I.lo);
-    return vol * elementwiseFlopsPerElement(ctx);
-  },
   flopsPerElement: (_slot, ctx) => elementwiseFlopsPerElement(ctx),
 };
 

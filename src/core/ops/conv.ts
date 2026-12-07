@@ -562,11 +562,6 @@ export const convOp: OpSpec = {
   multiplicity: (_s, outBox, inSlot, ctx) => convMultiplicity(outBox, inSlot, ctx),
   coaccess: convCoaccess,
   oracleTerms: (_s, outIndex, ctx) => convOracleTerms(outIndex, ctx),
-  flopsFor: (_s, outBox, ctx) => {
-    let vol = 1;
-    for (const I of outBox) vol *= Math.max(0, I.hi - I.lo);
-    return vol * convFlopsPerElement(ctx);
-  },
   flopsPerElement: (_slot, ctx) => convFlopsPerElement(ctx),
 };
 
@@ -749,11 +744,6 @@ export const poolOp: OpSpec = {
       perAxis.push(r.steps);
     }
     return separableTally(perAxis, limitsOf(ctx).tallyPieces, exact, exact ? [] : ["strided pool"]);
-  },
-  flopsFor: (_s, outBox, ctx) => {
-    let vol = 1;
-    for (const I of outBox) vol *= Math.max(0, I.hi - I.lo);
-    return vol * poolFlopsPerElement(ctx);
   },
   flopsPerElement: (_slot, ctx) => poolFlopsPerElement(ctx),
 };

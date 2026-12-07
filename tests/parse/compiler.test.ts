@@ -5,9 +5,11 @@ import {
   compileDSL,
   tryCompileDSL,
 } from "../../src/parse/compiler";
-import { parseDSL, toDSL } from "../../src/parse/dsl";
+import { toDSL } from "../../src/parse/dsl";
+import { parseDSL } from "./helpers";
 import { resolveGraph, resolveGraphCollecting } from "../../src/core/graph";
 import { G } from "../corpus/harness";
+import { coneMetrics } from "../corpus/queries";
 
 describe("DSL compiler facade", () => {
   it("rejects concat operands with different ranks", () => {
@@ -101,7 +103,7 @@ C = concat([A, B], axis=1)
     }
   });
 
-  it("produces source, unresolved IR, resolved IR, source map, and executor", () => {
+  it("produces source, unresolved IR, resolved IR, and source map", () => {
     const source = `M = 2
 K = 3
 N = 4
@@ -118,7 +120,6 @@ C = matmul(A, B)
     expect(program.resolved.tensors.C.producer).toEqual({ nodeId: "matmul_C", slot: 0 });
     expect(program.sourceMap.nodes.matmul_C.start.line).toBe(6);
     expect(program.sourceMap.tensors.B.start.line).toBe(5);
-    expect(program.executor.graph).toBe(program.resolved);
   });
 
   it("keeps resolveGraph referentially transparent", () => {
@@ -701,7 +702,7 @@ describe("elementwise function table", () => {
     const cheap = compileDSL("X = Tensor(64)\nY = relu(X)\n");
     const dear = compileDSL("X = Tensor(64)\nY = gelu(X)\n");
     const flopsOf = (p: ReturnType<typeof compileDSL>) =>
-      p.executor.metrics("Y", full(p.resolved.tensors.Y.resolved!)).flops.value!;
+      coneMetrics(p.resolved, "Y", full(p.resolved.tensors.Y.resolved!)).flops.value!;
     expect(flopsOf(dear)).toBeGreaterThan(flopsOf(cheap));
   });
 });

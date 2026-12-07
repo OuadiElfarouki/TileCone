@@ -3,11 +3,12 @@ import { expandNode } from "../../src/core/expand";
 import { resolveGraph } from "../../src/core/graph";
 import { computeMetrics } from "../../src/core/metrics";
 import { propagateBackward, propagateForward } from "../../src/core/propagate";
-import { box, fromBox, points, Region } from "../../src/core/region";
-import { flatIndex } from "../corpus/oracle";
+import { box, fromBox, Region } from "../../src/core/region";
+import { points, flatIndex } from "../corpus/oracle";
 import { G } from "../corpus/harness";
 import { compileDSL } from "../../src/parse/compiler";
-import { parseDSL, toDSL } from "../../src/parse/dsl";
+import { toDSL } from "../../src/parse/dsl";
+import { parseDSL } from "../parse/helpers";
 
 function flat(r: Region | undefined, shape: number[]): Set<number> {
   const out = new Set<number>();

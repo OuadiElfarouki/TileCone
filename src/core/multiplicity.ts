@@ -90,18 +90,13 @@ export type OperandReads = {
   reasons: string[];
 };
 
-/** Elements as bytes, keeping the figure's status; a widened dtype makes a count a bound. */
+/** Elements as bytes, keeping the figure's status. */
 function asBytes(t: Tensor, f: Figure): Figure {
   if (f.value === null) return f;
-  const widened = t.dtypeWidening;
-  const status = widened && f.status === "exact" ? "upper" : f.status;
   const bytes = f.value * DTYPE_BYTES[t.dtype];
   if (!Number.isSafeInteger(bytes))
     return figure(0, "unknown", [...f.reasons, "read multiplicity exceeds safe integer range"]);
-  return figure(bytes, status, [
-    ...f.reasons,
-    ...(widened ? [widened.note] : []),
-  ]);
+  return figure(bytes, f.status, f.reasons);
 }
 
 /** The figures of one tally, under the statuses its exactness earns. */

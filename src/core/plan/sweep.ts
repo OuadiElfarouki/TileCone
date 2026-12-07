@@ -70,7 +70,7 @@
  */
 
 import { graphOutputs, type ResolvedGraph } from "../graph";
-import { type Figure, viewLayouts } from "../metrics";
+import { type Figure, layoutsOf } from "../metrics";
 import type { BoundedCone } from "../propagate";
 import { planReport, taskSupplyFrom, type Work } from "./interfaces";
 import { planLimitsOf, type PlanLimits } from "./limits";
@@ -462,7 +462,7 @@ function measure(
 /** The sets of tiled tensors searched by default, and how many exist. */
 function fusionSets(graph: ResolvedGraph, allFusionsUpTo: number): { sets: string[][]; total: number } {
   const outputs = graphOutputs(graph).map((t) => t.id).sort();
-  const { views } = viewLayouts(graph);
+  const { views } = layoutsOf(graph);
   const candidates = Object.values(graph.tensors)
     .filter((t) => t.producer && !outputs.includes(t.id) && !views.has(t.producer.nodeId))
     .map((t) => t.id)

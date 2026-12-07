@@ -5,6 +5,7 @@ import { propagateBackward, propagateForward, propagateWithin, PropResult } from
 import { box, count, fromBox, Region } from "../../src/core/region";
 import { compileDSL } from "../../src/parse/compiler";
 import { checkGraph, CheckOpts, rng, randInt, randomGraph } from "./harness";
+import { boundedDown, boundedUp, downstreamCone, upstreamCone } from "./queries";
 
 /* The first milestone of NEXT_FEATS, at a size the oracle can enumerate: two
    matmuls, with a consumer after the second so a forward walk has somewhere
@@ -26,9 +27,9 @@ const regionOn = (tensors: Map<string, { region: Region }>, id: string) => tenso
 
 describe("a frontier bounds the cone", () => {
   it("stops a consumer tile's demand at the stage boundary", () => {
-    const { executor } = chain();
+    const { resolved } = chain();
     const tile = fromBox(box([0, 2], [0, 2]));
-    const cone = executor.upstreamWithin("Y", tile, STAGE);
+    const cone = boundedUp(resolved, "Y", tile, STAGE);
 
     expect(ids(cone.tensors)).toEqual(["C", "W", "Y"]);
     expect(cone.stoppedAt).toEqual(["C", "W"]);
@@ -36,59 +37,59 @@ describe("a frontier bounds the cone", () => {
     expect(regionOn(cone.tensors, "W")?.boxes).toEqual([box([0, 8], [0, 2])]);
 
     // The bound removes what lies past the boundary, never demand on it.
-    const open = executor.upstream("Y", tile);
+    const open = upstreamCone(resolved, "Y", tile);
     expect(ids(open.tensors)).toEqual(["A", "B", "C", "W", "Y"]);
     for (const id of cone.stoppedAt)
       expect(regionOn(cone.tensors, id)).toEqual(regionOn(open.tensors, id));
   });
 
   it("serves both directions with one boundary, because the seed is never blocked", () => {
-    const { executor } = chain();
+    const { resolved } = chain();
 
-    const up = executor.upstreamWithin("Y", fromBox(box([0, 2], [0, 2])), STAGE);
+    const up = boundedUp(resolved, "Y", fromBox(box([0, 2], [0, 2])), STAGE);
     expect(up.frontier).toContain("Y");
     expect(up.stoppedAt).not.toContain("Y");
 
-    const down = executor.downstreamWithin("C", fromBox(box([0, 2], [0, 8])), STAGE);
+    const down = boundedDown(resolved, "C", fromBox(box([0, 2], [0, 8])), STAGE);
     expect(down.frontier).toContain("C");
     expect(down.stoppedAt).toEqual(["Y"]);
     expect(ids(down.tensors)).toEqual(["C", "Y"]);
     expect(regionOn(down.tensors, "Y")?.boxes).toEqual([box([0, 2], [0, 4])]);
-    expect(executor.downstream("C", fromBox(box([0, 2], [0, 8]))).tensors.has("Z")).toBe(true);
+    expect(downstreamCone(resolved, "C", fromBox(box([0, 2], [0, 8]))).tensors.has("Z")).toBe(true);
   });
 
   /* The case that separates "stop at these tensors" from "drop these tensors".
      D[0,1] reads A[0,1] directly and A[1,0] through the transpose. Blocking B
      removes the second route only, so A keeps what the direct route supplies. */
   it("cuts paths through the frontier, not tensors reachable around it", () => {
-    const { executor } = compileDSL(`A = Tensor(3, 3)
+    const { resolved } = compileDSL(`A = Tensor(3, 3)
 B = permute_dims(A, [1, 0])
 D = add(B, A)
 `);
-    const up = executor.upstreamWithin("D", fromBox(box([0, 1], [1, 2])), ["B"]);
+    const up = boundedUp(resolved, "D", fromBox(box([0, 1], [1, 2])), ["B"]);
     expect(regionOn(up.tensors, "A")?.boxes).toEqual([box([0, 1], [1, 2])]);
     expect(regionOn(up.tensors, "B")?.boxes).toEqual([box([0, 1], [1, 2])]);
     expect(up.stoppedAt).toEqual(["B"]);
-    expect(count(executor.upstream("D", fromBox(box([0, 1], [1, 2]))).tensors.get("A")!.region)).toBe(2);
+    expect(count(upstreamCone(resolved, "D", fromBox(box([0, 1], [1, 2]))).tensors.get("A")!.region)).toBe(2);
 
-    const down = executor.downstreamWithin("A", fromBox(box([0, 1], [1, 2])), ["B"]);
+    const down = boundedDown(resolved, "A", fromBox(box([0, 1], [1, 2])), ["B"]);
     expect(regionOn(down.tensors, "D")?.boxes).toEqual([box([0, 1], [1, 2])]);
     expect(regionOn(down.tensors, "B")?.boxes).toEqual([box([1, 2], [0, 1])]);
-    expect(count(executor.downstream("A", fromBox(box([0, 1], [1, 2]))).tensors.get("D")!.region)).toBe(2);
+    expect(count(downstreamCone(resolved, "A", fromBox(box([0, 1], [1, 2]))).tensors.get("D")!.region)).toBe(2);
   });
 
   it("reports a tensor read through two operand slots as one stop with two crossings", () => {
-    const { executor } = compileDSL(`A = Tensor(4, 4)
+    const { resolved } = compileDSL(`A = Tensor(4, 4)
 X = relu(A)
 C = matmul(X, X)
 `);
     const tile = fromBox(box([0, 1], [0, 1]));
-    const cone = executor.upstreamWithin("C", tile, ["X"]);
+    const cone = boundedUp(resolved, "C", tile, ["X"]);
     expect(cone.stoppedAt).toEqual(["X"]);
     expect(cone.tensors.has("A")).toBe(false);
     // Both bands, as stored: the row it is read by and the column it is read as.
     expect(count(regionOn(cone.tensors, "X")!)).toBe(7);
-    expect(regionOn(cone.tensors, "X")).toEqual(regionOn(executor.upstream("C", tile).tensors, "X"));
+    expect(regionOn(cone.tensors, "X")).toEqual(regionOn(upstreamCone(resolved, "C", tile).tensors, "X"));
     // One crossing per slot keeps the two bands apart.
     expect(cone.crossings.map(({ node, slot, tensorId, region }) => [node, slot, tensorId, region.boxes]))
       .toEqual([
@@ -153,16 +154,16 @@ describe("the checked boundary", () => {
   const tile = fromBox(box([0, 1], [0, 1]));
 
   it("refuses a frontier naming an unknown tensor rather than stopping nowhere", () => {
-    const { executor } = chain();
-    expect(() => executor.upstreamWithin("Y", tile, ["C", "Q"])).toThrowError(
+    const { resolved } = chain();
+    expect(() => boundedUp(resolved, "Y", tile, ["C", "Q"])).toThrowError(
       expect.objectContaining<Partial<ExecutionError>>({ code: "EXEC_FRONTIER" })
     );
   });
 
   it("refuses a frontier that is not a list", () => {
-    const { executor } = chain();
+    const { resolved } = chain();
     // A bare string is iterable, so a looser check would read "CW" as ["C", "W"].
-    expect(() => executor.upstreamWithin("Y", tile, "CW" as unknown as string[])).toThrowError(
+    expect(() => boundedUp(resolved, "Y", tile, "CW" as unknown as string[])).toThrowError(
       expect.objectContaining<Partial<ExecutionError>>({ code: "EXEC_FRONTIER" })
     );
   });
@@ -180,8 +181,8 @@ describe("the checked boundary", () => {
   });
 
   it("validates the seed like any other query", () => {
-    const { executor } = chain();
-    expect(() => executor.upstreamWithin("Y", fromBox(box([0, 9], [0, 1])), STAGE)).toThrowError(
+    const { resolved } = chain();
+    expect(() => boundedUp(resolved, "Y", fromBox(box([0, 9], [0, 1])), STAGE)).toThrowError(
       expect.objectContaining<Partial<ExecutionError>>({ code: "EXEC_REGION_BOUNDS" })
     );
   });
@@ -189,16 +190,16 @@ describe("the checked boundary", () => {
 
 describe("isolation from transitive cones", () => {
   it("leaves the memoized plan to the queries that share it", () => {
-    const { executor } = chain();
+    const { resolved } = chain();
     const tile = fromBox(box([0, 2], [0, 2]));
-    const before = JSON.stringify([...executor.upstream("Z", tile).tensors]);
-    executor.upstreamWithin("Z", tile, STAGE);
-    expect(JSON.stringify([...executor.upstream("Z", tile).tensors])).toBe(before);
+    const before = JSON.stringify([...upstreamCone(resolved, "Z", tile).tensors]);
+    boundedUp(resolved, "Z", tile, STAGE);
+    expect(JSON.stringify([...upstreamCone(resolved, "Z", tile).tensors])).toBe(before);
   });
 
   it("cannot be handed to a consumer that assumes the whole cone", () => {
-    const { resolved, executor } = chain();
-    const cone = executor.upstreamWithin("Y", fromBox(box([0, 1], [0, 1])), STAGE);
+    const { resolved } = chain();
+    const cone = boundedUp(resolved, "Y", fromBox(box([0, 1], [0, 1])), STAGE);
     // Metrics would count C as an intermediate and miss A and B entirely,
     // understating input bytes. The compiler refuses it; this line fails the
     // build if a later change lets it through.
