@@ -1,7 +1,7 @@
 /**
  * Entanglement, against brute-force truth.
  *
- * The relation is "combined in the same term", which `oracleTerms` states
+ * The relation is "combined in the same term", which the oracle's terms state
  * directly, so the check has the same shape as every other correctness test
  * here: exact means equal to the enumerated truth, inexact means a superset of
  * it. What makes this one worth writing carefully is that it is easy to compute
@@ -10,12 +10,12 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { resolveGraph } from "../../src/core/graph";
+import { resolveGraph, shapesOf } from "../../src/core/graph";
 import { coaccessWithin, entangledWith } from "../../src/core/entangle";
-import { getOp } from "../../src/core/ops/index";
 import { box, count, fromBox } from "../../src/core/region";
 import { compileDSL } from "../../src/parse/compiler";
 import { G, randInt, rng } from "../corpus/harness";
+import { oracleDeps } from "../corpus/op-oracles";
 import { regionToFlatSet, truthEntangled } from "../corpus/oracle";
 import { downstreamCone, entangledAt, upstreamCone } from "../corpus/queries";
 
@@ -23,7 +23,7 @@ import { downstreamCone, entangledAt, upstreamCone } from "../corpus/queries";
 function checkEntanglement(graph: ReturnType<typeof G>, nodeId = "n", trials = 12) {
   const g = resolveGraph(graph);
   const node = g.topo.find((n) => n.id === nodeId)!;
-  const shapes = g.shapesOf(node.inputs);
+  const shapes = shapesOf(g, node.inputs);
   const r = rng(99);
   let asserted = 0;
 
@@ -95,25 +95,25 @@ describe("einsum entanglement matches brute force", () => {
 describe("elementwise entanglement matches brute force", () => {
   it("equal shapes", () =>
     checkEntanglement(
-      G({ A: [4, 5], B: [4, 5] }, [["n", "elementwise", ["A", "B"], ["C"], { fn: "add", nary: 2 }]])
+      G({ A: [4, 5], B: [4, 5] }, [["n", "elementwise", ["A", "B"], ["C"], { fn: "add" }]])
     ));
 
   it("a broadcast axis", () =>
     checkEntanglement(
-      G({ A: [4, 5], B: [4, 1] }, [["n", "elementwise", ["A", "B"], ["C"], { fn: "multiply", nary: 2 }]])
+      G({ A: [4, 5], B: [4, 1] }, [["n", "elementwise", ["A", "B"], ["C"], { fn: "multiply" }]])
     ));
 
   it("unequal ranks", () =>
     checkEntanglement(
       G({ A: [2, 3, 4], B: [3, 4] }, [
-        ["n", "elementwise", ["A", "B"], ["C"], { fn: "add", nary: 2 }],
+        ["n", "elementwise", ["A", "B"], ["C"], { fn: "add" }],
       ])
     ));
 
   it("three operands", () =>
     checkEntanglement(
       G({ A: [3, 4], B: [3, 4], C: [3, 4] }, [
-        ["n", "elementwise", ["A", "B", "C"], ["D"], { fn: "add", nary: 3 }],
+        ["n", "elementwise", ["A", "B", "C"], ["D"], { fn: "add" }],
       ])
     ));
 });
@@ -303,17 +303,19 @@ describe("operations without the hook fall back, and say so", () => {
   });
 
   it("the fallback is still a superset of the truth", () => {
-    // conv has no oracleTerms, so truth comes from oracleDeps instead: every
-    // weight element some reached output reads is at least in the bound.
+    // The selection is the whole of X, so every weight element some output
+    // reads is combined with it and must be in the result; the oracle's
+    // dependencies enumerate those reads. conv implements coaccess, so this
+    // checks that answer rather than the composed fallback.
     const g = resolveGraph(
       G({ X: [1, 2, 6], W: [3, 2, 3] }, [
         ["n", "conv", ["X", "W"], ["Y"], { stride: [1], pads: [[0, 0]], dilation: [1], groups: 1 }],
       ])
     );
-    const spec = getOp("conv")!;
+    const deps = oracleDeps("conv");
     const ctx = {
-      inShapes: g.shapesOf(g.topo[0].inputs),
-      outShapes: g.shapesOf(g.topo[0].outputs),
+      inShapes: shapesOf(g, g.topo[0].inputs),
+      outShapes: shapesOf(g, g.topo[0].outputs),
       attrs: g.topo[0].attrs,
     };
     const sel = fromBox(box([0, 1], [0, 2], [0, 6]));
@@ -327,7 +329,7 @@ describe("operations without the hook fall back, and say so", () => {
         Math.floor(f / outShape[2]) % outShape[1],
         f % outShape[2],
       ];
-      for (const w of spec.oracleDeps(0, idx, ctx)[1]) {
+      for (const w of deps(0, idx, ctx)[1]) {
         const flat = (w[0] * ctx.inShapes[1][1] + w[1]) * ctx.inShapes[1][2] + w[2];
         expect(got.has(flat), `weight ${w} missing from the bound`).toBe(true);
       }
@@ -340,7 +342,7 @@ describe("operations without the hook fall back, and say so", () => {
 function checkWithin(graph: ReturnType<typeof G>, expectExact: boolean, trials = 24) {
   const g = resolveGraph(graph);
   const node = g.topo.find((n) => n.id === "n")!;
-  const shapes = g.shapesOf(node.inputs);
+  const shapes = shapesOf(g, node.inputs);
   const outShape = g.tensors[node.outputs[0]].resolved!;
   const r = rng(7);
   const randomBox = (shape: number[]) => fromBox(shape.map((e) => {
@@ -382,5 +384,5 @@ describe("entanglement within one task's outputs matches brute force", () => {
     checkWithin(G({ X: [1, 2, 6, 6], W: [3, 2, 3, 3] }, [["n", "conv", ["X", "W"], ["Y"],
       { stride: [1, 1], pads: [[1, 1], [1, 1]], dilation: [1, 1], groups: 1 }]]), false, 8));
   it("a broadcast elementwise, exactly", () =>
-    checkWithin(G({ X: [4, 5], Y: [1, 5] }, [["n", "elementwise", ["X", "Y"], ["Z"], { fn: "add", nary: 2 }]]), true));
+    checkWithin(G({ X: [4, 5], Y: [1, 5] }, [["n", "elementwise", ["X", "Y"], ["Z"], { fn: "add" }]]), true));
 });

@@ -87,18 +87,6 @@ export const cumsumOp: OpSpec = {
     );
     return [fromBox(b)];
   },
-  oracleDeps: (_s, outIndex, ctx) => {
-    const { axis, reverse } = cfg(ctx);
-    const n = ctx.inShapes[0][axis];
-    const deps: number[][] = [];
-    const [lo, hi] = reverse ? [outIndex[axis], n] : [0, outIndex[axis] + 1];
-    for (let v = lo; v < hi; v++) {
-      const idx = outIndex.slice();
-      idx[axis] = v;
-      deps.push(idx);
-    }
-    return [deps];
-  },
   /* Triangular in counts as well as in extent: output i reads the prefix up to
      i, so an earlier element is read by every output of the box at or after it
      and the count falls by one per step through the box. Build disjoint steps

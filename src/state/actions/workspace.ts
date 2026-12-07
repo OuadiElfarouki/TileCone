@@ -1,5 +1,5 @@
 import { expandNode } from "../../core/expand";
-import { Graph, hydrateResolvedGraph, ResolvedGraph } from "../../core/graph";
+import { Graph, ResolvedGraph } from "../../core/graph";
 import { planRestoreArtifact } from "../../worker/analysis-jobs";
 import { compileDSL, tryCompileDSL, type CompilerDiagnostic } from "../../parse/compiler";
 import { toDSL } from "../../parse/dsl";
@@ -112,8 +112,7 @@ export const workspaceActions = (set: SetState, get: GetState): Pick<
         });
         return false;
       }
-      const resolved = hydrateResolvedGraph(result.artifact.resolved);
-      const installed = installedDSLState(text, result.artifact.graph, resolved, {
+      const installed = installedDSLState(text, result.artifact.graph, result.artifact.resolved, {
         graphId: result.graphId,
         layout: result.artifact.layout,
         graphPx: result.artifact.graphPx,
@@ -175,8 +174,7 @@ export const workspaceActions = (set: SetState, get: GetState): Pick<
         set({ compiling: false });
         return false;
       }
-      const resolved = hydrateResolvedGraph(result.artifact.resolved);
-      const restored = restoredWorkspaceState(workspace, result.artifact.graph, resolved, {
+      const restored = restoredWorkspaceState(workspace, result.artifact.graph, result.artifact.resolved, {
         graphId: result.graphId,
         layout: result.artifact.layout,
         graphPx: result.artifact.graphPx,
@@ -329,7 +327,7 @@ export const workspaceActions = (set: SetState, get: GetState): Pick<
           });
           return;
         }
-        install(result.artifact.graph, hydrateResolvedGraph(result.artifact.resolved), {
+        install(result.artifact.graph, result.artifact.resolved, {
           graphId: result.graphId,
           layout: result.artifact.layout,
           graphPx: result.artifact.graphPx,

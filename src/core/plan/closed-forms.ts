@@ -2,8 +2,7 @@
 import { compareDims } from "../dim-algebra";
 import { DTYPE_BYTES } from "../dtypes";
 import { nodeById } from "../graph";
-import { ELEMENTWISE_FNS } from "../ops/elementwise";
-import { getOp } from "../ops";
+import { nodeContext } from "../propagate";
 import { GraphError, resolveInteger, type Sym } from "../shapes";
 import { stagingOf } from "./steps";
 import type { TilePlan } from "./plan";
@@ -110,11 +109,13 @@ export function closedFormsOf(plan: TilePlan, tensorId: string): ClosedForms {
     const consumers = plan.graph.consumers[chain] ?? [];
     if (consumers.length !== 1 || consumers[0].nodeId !== op.id)
       return unavailable("epilogue chain has a shared intermediate");
-    const fn = op.attrs.fn as string;
-    const unary = op.op === "elementwise" && ELEMENTWISE_FNS[fn]?.minInputs === 1 && ELEMENTWISE_FNS[fn]?.maxInputs === 1;
-    const add = op.op === "elementwise" && fn === "add" && op.inputs.length === 2;
-    const passthrough = ["identity", "contiguous", "astype"].includes(op.op);
-    if ((!unary && !add && !passthrough) || op.outputs.length !== 1 || op.inputs.filter((id) => id === chain).length !== 1 || (!add && op.inputs.length !== 1))
+    const { spec, ctx } = nodeContext(plan.graph, op.id);
+    const add = op.op === "elementwise" && op.attrs.fn === "add" && op.inputs.length === 2;
+    // A pointwise operation with one input: a copy, a cast, or a unary
+    // function, since no elementwise function takes fewer than its minimum.
+    // Pointwise operations with more inputs, other than the addition, are
+    // refused by the input count below.
+    if ((!add && !spec.pointwise) || op.outputs.length !== 1 || op.inputs.filter((id) => id === chain).length !== 1 || (!add && op.inputs.length !== 1))
       return unavailable("unsupported epilogue operation or chain");
     const output = op.outputs[0];
     const shape = plan.graph.tensors[output].symShape;
@@ -139,9 +140,8 @@ export function closedFormsOf(plan: TilePlan, tensorId: string): ClosedForms {
       sides.push({ id: side, carried });
       used.add(side);
     }
-    const spec = getOp(op.op)!;
     if (!spec.flopsPerElement) return unavailable("epilogue cost is unavailable");
-    epilogueCost += spec.flopsPerElement(0, { inShapes: plan.graph.shapesOf(op.inputs), outShapes: plan.graph.shapesOf(op.outputs), attrs: op.attrs });
+    epilogueCost += spec.flopsPerElement(0, ctx);
     chain = output;
   }
   if (chain !== tensorId) return unavailable("epilogue chain does not reach output");

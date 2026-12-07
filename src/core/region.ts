@@ -111,13 +111,15 @@ export function isEmpty(r: Region): boolean {
   return r.boxes.length === 0;
 }
 
-function boxVolume(b: Box): number {
+/** The number of elements in a box; 0 when it is empty on any axis. */
+export function boxVolume(b: Box): number {
   let v = 1;
   for (const i of b) v *= Math.max(0, i.hi - i.lo);
   return v;
 }
 
-function intersectBoxes(a: Box, b: Box): Box | null {
+/** The elements two boxes share, or null when they share none. */
+export function intersectBoxes(a: Box, b: Box): Box | null {
   const out: MutableBox = [];
   for (let i = 0; i < a.length; i++) {
     const lo = Math.max(a[i].lo, b[i].lo);
@@ -267,10 +269,7 @@ function hull(a: Box, b: Box): Box {
  * pair, and the ranking barely changes - overlapping pairs are cheap either way.
  */
 function mergeWaste(a: Box, b: Box): number {
-  let hullVolume = 1;
-  const h = hull(a, b);
-  for (const i of h) hullVolume *= i.hi - i.lo;
-  return hullVolume - boxVolume(a) - boxVolume(b);
+  return boxVolume(hull(a, b)) - boxVolume(a) - boxVolume(b);
 }
 
 /** Minimal binary heap over (cost, entry), enough for the coarsener. */
@@ -706,22 +705,44 @@ function hasFullyCoveredLine(
 ): boolean {
   if (boxes.length === 0) return false;
   if (axes.length === 0) return intervalsCoverExtent(boxes, targetAxis, extent);
+  return sweepSlabs(boxes, (b) => b, axes, (active, remaining) =>
+    hasFullyCoveredLine(active, remaining, targetAxis, extent)
+  );
+}
 
+/**
+ * One level of the recursive dimensional sweep behind `count`, `coversAxisFully`
+ * and the tally measures: choose the axis among `axes` with the fewest distinct
+ * endpoints, and visit each slab between consecutive endpoints with the items
+ * active over it and the axes still to sweep. Within a slab the active set is
+ * constant, so a caller measures or searches it over `remaining` alone.
+ *
+ * Visiting stops when `visit` returns true, and the sweep then returns true.
+ * An item empty along the swept axis is never active. Slabs come in increasing
+ * order, each with its active items in the order they entered.
+ */
+export function sweepSlabs<T>(
+  items: readonly T[],
+  boxOf: (item: T) => Box,
+  axes: readonly number[],
+  visit: (active: T[], remaining: number[], axis: number, lo: number, hi: number) => boolean | void
+): boolean {
   let sweepAxis = axes[0];
   let fewestEndpoints = Infinity;
-  for (const candidate of axes) {
+  for (const axis of axes) {
     const endpoints = new Set<number>();
-    for (const b of boxes) {
-      endpoints.add(b[candidate].lo);
-      endpoints.add(b[candidate].hi);
+    for (const item of items) {
+      const b = boxOf(item);
+      endpoints.add(b[axis].lo);
+      endpoints.add(b[axis].hi);
     }
     if (endpoints.size < fewestEndpoints) {
       fewestEndpoints = endpoints.size;
-      sweepAxis = candidate;
+      sweepAxis = axis;
     }
   }
 
-  type Events = { add: Box[]; remove: Box[] };
+  type Events = { add: T[]; remove: T[] };
   const events = new Map<number, Events>();
   const at = (coordinate: number): Events => {
     let event = events.get(coordinate);
@@ -731,21 +752,24 @@ function hasFullyCoveredLine(
     }
     return event;
   };
-  for (const b of boxes) {
-    at(b[sweepAxis].lo).add.push(b);
-    at(b[sweepAxis].hi).remove.push(b);
+  for (const item of items) {
+    const I = boxOf(item)[sweepAxis];
+    // Added and removed at one coordinate, an empty item would stay active.
+    if (I.hi <= I.lo) continue;
+    at(I.lo).add.push(item);
+    at(I.hi).remove.push(item);
   }
 
   const coordinates = [...events.keys()].sort((a, b) => a - b);
-  const active = new Set<Box>();
-  const remaining = axes.filter((candidate) => candidate !== sweepAxis);
+  const active = new Set<T>();
+  const remaining = axes.filter((axis) => axis !== sweepAxis);
   let previous = coordinates[0];
   for (const coordinate of coordinates) {
     if (coordinate > previous && active.size &&
-        hasFullyCoveredLine([...active], remaining, targetAxis, extent)) return true;
+        visit([...active], remaining, sweepAxis, previous, coordinate) === true) return true;
     const event = events.get(coordinate)!;
-    for (const b of event.remove) active.delete(b);
-    for (const b of event.add) active.add(b);
+    for (const item of event.remove) active.delete(item);
+    for (const item of event.add) active.add(item);
     previous = coordinate;
   }
   return false;
@@ -796,48 +820,10 @@ function unionVolume(boxes: Box[], axes: number[]): number {
     return total + hi - lo;
   }
 
-  let sweepAxis = axes[0];
-  let fewestEndpoints = Infinity;
-  for (const axis of axes) {
-    const endpoints = new Set<number>();
-    for (const b of boxes) {
-      endpoints.add(b[axis].lo);
-      endpoints.add(b[axis].hi);
-    }
-    if (endpoints.size < fewestEndpoints) {
-      fewestEndpoints = endpoints.size;
-      sweepAxis = axis;
-    }
-  }
-
-  type Events = { add: Box[]; remove: Box[] };
-  const events = new Map<number, Events>();
-  const at = (coordinate: number): Events => {
-    let event = events.get(coordinate);
-    if (!event) {
-      event = { add: [], remove: [] };
-      events.set(coordinate, event);
-    }
-    return event;
-  };
-  for (const b of boxes) {
-    at(b[sweepAxis].lo).add.push(b);
-    at(b[sweepAxis].hi).remove.push(b);
-  }
-
-  const coordinates = [...events.keys()].sort((a, b) => a - b);
-  const active = new Set<Box>();
-  const remaining = axes.filter((axis) => axis !== sweepAxis);
   let total = 0;
-  let previous = coordinates[0];
-  for (const coordinate of coordinates) {
-    if (coordinate > previous && active.size)
-      total += (coordinate - previous) * unionVolume([...active], remaining);
-    const event = events.get(coordinate)!;
-    for (const b of event.remove) active.delete(b);
-    for (const b of event.add) active.add(b);
-    previous = coordinate;
-  }
+  sweepSlabs(boxes, (b) => b, axes, (active, remaining, _axis, lo, hi) => {
+    total += (hi - lo) * unionVolume(active, remaining);
+  });
   return total;
 }
 

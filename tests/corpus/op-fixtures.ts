@@ -98,7 +98,7 @@ export const OP_FIXTURES: OpFixture[] = [
     { A: f([2, 3, 4]), B: f([3, 1]) },
     ["A", "B"],
     ["C"],
-    { fn: "add", nary: 2 },
+    { fn: "add" },
     "unequal ranks and a broadcast axis, so the trailing alignment is exercised"
   ),
   one(
@@ -194,7 +194,7 @@ export const OP_FIXTURES: OpFixture[] = [
     { X: f([2, 3]), W: f([3, 2]), C: i32([2]) },
     ["X", "W", "C"],
     ["V", "I"],
-    { op: "Loop", domain: "", opset: 17, shapes: [[2, 2], [2]], dtypes: [null, "i64"] },
+    { op: "Loop", shapes: [[2, 2], [2]], dtypes: [null, "i64"] },
     "a barrier the way an importer builds one: several outputs with different " +
       "element types, and a third input that is a captured value rather than one " +
       "of the source operation's own - the oracle is what confirms every output " +

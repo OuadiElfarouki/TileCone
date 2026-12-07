@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { hydrateResolvedGraph, resolvedGraphData } from "../../src/core/graph";
 import { compileDSL } from "../../src/parse/compiler";
 
 const GEMM = `M = 256
@@ -44,8 +43,6 @@ describe("parameters used by shape resolution", () => {
 
   it("carries parameter usage across the worker serialization boundary", () => {
     const { resolved } = compileDSL(GEMM);
-    const data = structuredClone(resolvedGraphData(resolved));
-    expect(data.shapeParameters).toEqual(["M", "N", "K"]);
-    expect(hydrateResolvedGraph(data).shapeParameters).toEqual(["M", "N", "K"]);
+    expect(structuredClone(resolved).shapeParameters).toEqual(["M", "N", "K"]);
   });
 });

@@ -122,7 +122,7 @@ C = matmul(X, X)
 describe("bounded cones against the oracle", () => {
   /* Each graph gets its own random frontier and every tensor in it is a seed,
      so seeds land on the frontier, inside it and beyond it. The oracle cuts at
-     the same frontier pointwise, from `oracleDeps` alone. */
+     the same frontier pointwise, from the op oracles alone. */
   const corpus = (seed: number, limits?: CheckOpts["limits"]) => {
     const r = rng(seed);
     let walks = 0;

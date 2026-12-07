@@ -25,8 +25,8 @@
  */
 
 import { ResolvedGraph } from "./graph";
-import { getOp } from "./ops/index";
-import { OpCtx } from "./ops/types";
+import { OpCtx, OpSpec } from "./ops/types";
+import { nodeContext } from "./propagate";
 import { Region, canonicalize, intersect, isEmpty, markInexact, sortRegion, union } from "./region";
 
 export type Entanglement = {
@@ -60,13 +60,8 @@ export function entangledWith(
   if (isEmpty(region)) return out;
 
   for (const node of graph.topo) {
-    const spec = getOp(node.op)!;
     if (node.inputs.length < 2) continue;
-    const ctx: OpCtx = {
-      inShapes: graph.shapesOf(node.inputs),
-      outShapes: graph.shapesOf(node.outputs),
-      attrs: node.attrs,
-    };
+    const { spec, ctx } = nodeContext(graph, node.id);
 
     node.inputs.forEach((id, fromSlot) => {
       if (id !== tensorId) return;
@@ -83,7 +78,7 @@ export function entangledWith(
           // Inexactness in the selection carries into what it is entangled with.
           if (result && !region.exact) result = markInexact(result, ...region.reasons);
         } else {
-          result = fallbackCoaccess(graph, node.id, fromSlot, slot, region, ctx);
+          result = fallbackCoaccess(spec, ctx, fromSlot, slot, region);
         }
         if (!result || isEmpty(result)) return;
         out.push({
@@ -110,15 +105,12 @@ export function entangledWith(
  * output - so a reader is told this is a bound rather than the set.
  */
 function fallbackCoaccess(
-  graph: ResolvedGraph,
-  nodeId: string,
+  spec: OpSpec,
+  ctx: OpCtx,
   fromSlot: number,
   slot: number,
-  region: Region,
-  ctx: OpCtx
+  region: Region
 ): Region | null {
-  const node = graph.topo.find((n) => n.id === nodeId)!;
-  const spec = getOp(node.op)!;
   let result: Region | null = null;
   for (const b of region.boxes) {
     const outputs = spec.forward(fromSlot, b, ctx);
@@ -158,8 +150,7 @@ export function coaccessWithin(
 ): Region | null {
   const node = graph.topo.find((n) => n.id === nodeId);
   if (!node || isEmpty(block) || isEmpty(outputs)) return null;
-  const spec = getOp(node.op)!;
-  const ctx: OpCtx = { inShapes: graph.shapesOf(node.inputs), outShapes: graph.shapesOf(node.outputs), attrs: node.attrs };
+  const { spec, ctx } = nodeContext(graph, nodeId);
   // Each box of the block is paired on its own, then the pairings are joined:
   // meeting one box and being read by outputs another box reaches is not a
   // pairing, and intersecting the two unions would claim it was.

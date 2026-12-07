@@ -4,8 +4,8 @@
  *
  * Three are checked here:
  *
- * 1. Coverage - the fixture table names every registered op, so a new op cannot
- *    ship untested.
+ * 1. Coverage - the fixture and oracle tables name every registered op, so a
+ *    new op cannot ship untested.
  * 2. Adjointness - `forward` and `backward` are two implementations of one
  *    relation, and nothing else in the suite makes them agree directly. The
  *    oracle checks each against truth, but only where the oracle runs; this law
@@ -18,12 +18,13 @@
 import { describe, expect, it } from "vitest";
 import { listOps, opLabel } from "../../src/core/ops/index";
 import { OpCtx } from "../../src/core/ops/types";
-import { resolveGraph } from "../../src/core/graph";
+import { resolveGraph, shapesOf } from "../../src/core/graph";
 import { Box, Region, full, intersect, isEmpty, iv } from "../../src/core/region";
 import { propagateBackward } from "../../src/core/propagate";
 import { toDSL } from "../../src/parse/dsl";
 import { compileDSL } from "../../src/parse/compiler";
 import { OP_FIXTURES } from "./op-fixtures";
+import { ORACLE_OPS, oracleTerms } from "./op-oracles";
 import { checkGraph, rng, randInt } from "./harness";
 
 describe("registry coverage", () => {
@@ -33,6 +34,25 @@ describe("registry coverage", () => {
     // Reported as a set difference rather than a length check, so the failure
     // names the op you just registered instead of a number.
     expect(registered.filter((name) => !covered.includes(name))).toEqual([]);
+  });
+
+  it("every registered op has an oracle", () => {
+    const registered = listOps().map((spec) => spec.name).sort();
+    expect(registered.filter((name) => !ORACLE_OPS.includes(name))).toEqual([]);
+  });
+
+  it("no oracle names an op that is not registered", () => {
+    const registered = listOps().map((spec) => spec.name);
+    expect(ORACLE_OPS.filter((op) => !registered.includes(op))).toEqual([]);
+  });
+
+  /* The type requires exactly one FLOP hook, but a spec built by a spread or a
+     cast slips past it, and metrics would then throw on first use. */
+  it("every op states its work through exactly one FLOP hook", () => {
+    const wrong = listOps()
+      .filter((spec) => ("flopsPerElement" in spec) === ("flopsForRegion" in spec))
+      .map((spec) => spec.name);
+    expect(wrong).toEqual([]);
   });
 
   it("no fixture names an op that is not registered", () => {
@@ -66,7 +86,7 @@ describe("registry coverage", () => {
    they wrote, or - for a barrier - the name of the operation it stands for. */
 describe("what an operation is called on screen", () => {
   it("prefers the written name to the implementation's", () => {
-    expect(opLabel({ op: "elementwise", attrs: { fn: "relu", nary: 1 } })).toBe("relu");
+    expect(opLabel({ op: "elementwise", attrs: { fn: "relu" } })).toBe("relu");
     expect(opLabel({ op: "reduce", attrs: { fn: "max", axes: [0] } })).toBe("max");
     expect(opLabel({ op: "normalize", attrs: { kind: "layer_norm" } })).toBe("layer_norm");
     expect(opLabel({ op: "conv", attrs: { spatialRank: 2 } })).toBe("conv2d");
@@ -125,8 +145,8 @@ describe("adjointness: forward and backward describe one relation", () => {
       const node = g.nodes.find((n) => n.id === fixture.nodeId)!;
       const spec = listOps().find((s) => s.name === node.op)!;
       const ctx: OpCtx = {
-        inShapes: g.shapesOf(node.inputs),
-        outShapes: g.shapesOf(node.outputs),
+        inShapes: shapesOf(g, node.inputs),
+        outShapes: shapesOf(g, node.outputs),
         attrs: node.attrs,
       };
       const r = rng(1234);
@@ -175,43 +195,17 @@ describe("adjointness: forward and backward describe one relation", () => {
 });
 
 /**
- * The entanglement hooks come in a pair. `coaccess` without `oracleTerms` is an
+ * The entanglement hooks come in a pair. `coaccess` without oracle terms is an
  * analytic claim nothing can check, which is precisely the situation the rest
- * of this file exists to prevent.
+ * of this file exists to prevent. An oracle with terms derives its
+ * dependencies from them, so the two need no separate agreement check.
  */
 describe("entanglement hooks", () => {
-  it("an op implementing coaccess also states its terms", () => {
+  it("an op implementing coaccess also has oracle terms", () => {
     const unchecked = listOps()
-      .filter((spec) => spec.coaccess && !spec.oracleTerms)
+      .filter((spec) => spec.coaccess && !oracleTerms(spec.name))
       .map((spec) => spec.name);
     expect(unchecked).toEqual([]);
-  });
-
-  it("terms agree with deps: every term's element is one the output reads", () => {
-    // oracleTerms is finer than oracleDeps - it keeps which elements were
-    // combined - so flattening it must land inside what oracleDeps reports.
-    for (const fixture of OP_FIXTURES) {
-      const g = resolveGraph(fixture.graph);
-      const node = g.topo.find((n) => n.id === fixture.nodeId)!;
-      const spec = listOps().find((s) => s.name === node.op)!;
-      if (!spec.oracleTerms) continue;
-      const ctx: OpCtx = {
-        inShapes: g.shapesOf(node.inputs),
-        outShapes: g.shapesOf(node.outputs),
-        attrs: node.attrs,
-      };
-      const outShape = ctx.outShapes[0];
-      const first = outShape.map(() => 0);
-      const deps = spec.oracleDeps(0, first, ctx);
-      for (const term of spec.oracleTerms(0, first, ctx))
-        term.forEach((tuple, slot) => {
-          if (!tuple) return;
-          const known = deps[slot].some((d) => d.join() === tuple.join());
-          expect(known, `${fixture.op}: term reads ${tuple} on slot ${slot}, deps do not`).toBe(
-            true
-          );
-        });
-    }
   });
 });
 

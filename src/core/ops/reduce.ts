@@ -114,42 +114,6 @@ export const reduceOp: OpSpec = {
     }
     return [fromBox(b)];
   },
-  oracleDeps: (_s, outIndex, ctx) => {
-    const { axes, keepdim } = attrs(ctx);
-    const inShape = ctx.inShapes[0];
-    // Map output coords back to non-reduced input coords.
-    const fixed: (number | null)[] = [];
-    let o = 0;
-    for (let ax = 0; ax < inShape.length; ax++) {
-      if (axes.includes(ax)) {
-        fixed.push(null);
-        if (keepdim) o++;
-      } else {
-        fixed.push(outIndex[o]);
-        o++;
-      }
-    }
-    const deps: number[][] = [];
-    const rec = (ax: number, idx: number[]) => {
-      if (ax === inShape.length) {
-        deps.push(idx.slice());
-        return;
-      }
-      if (fixed[ax] !== null) {
-        idx.push(fixed[ax]!);
-        rec(ax + 1, idx);
-        idx.pop();
-      } else {
-        for (let v = 0; v < inShape[ax]; v++) {
-          idx.push(v);
-          rec(ax + 1, idx);
-          idx.pop();
-        }
-      }
-    };
-    rec(0, []);
-    return [deps];
-  },
   readsOnce: true,
   flopsPerElement: (_slot, ctx) => reduceFlopsPerElement(ctx),
 };

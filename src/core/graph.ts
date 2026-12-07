@@ -76,24 +76,7 @@ export type ResolvedGraph = Omit<Graph, "tensors"> & {
   warnings: readonly GraphWarning[];
   topo: Node[]; // topological order
   consumers: Record<string, { nodeId: string; slot: number }[]>;
-  shapesOf: (ids: string[]) => number[][];
 };
-
-/** Structured-cloneable form used at Worker boundaries. Operation behavior
- * remains registry-owned, so the only non-data field a resolved graph loses in
- * transit is the small `shapesOf` convenience function. */
-export type ResolvedGraphData = Omit<ResolvedGraph, "shapesOf">;
-
-export function resolvedGraphData(graph: ResolvedGraph): ResolvedGraphData {
-  const { shapesOf: _shapesOf, ...data } = graph;
-  return data;
-}
-
-/** Reattach the one executable field stripped by `resolvedGraphData`.
- * Validation and inference have already happened in the originating realm. */
-export function hydrateResolvedGraph(data: ResolvedGraphData): ResolvedGraph {
-  return { ...data, shapesOf: (ids) => ids.map((id) => data.tensors[id].resolved) };
-}
 
 function validateCardinality(
   node: Node,
@@ -178,6 +161,13 @@ export function nodeById(graph: ResolvedGraph, id: string): Node | undefined {
     nodeIndex.set(graph, index);
   }
   return index.get(id);
+}
+
+/** The resolved shapes of some tensors, in the order given. A free function
+ *  rather than a method so that a resolved graph stays plain data and crosses
+ *  the Worker boundary by structured clone as it is. */
+export function shapesOf(graph: ResolvedGraph, ids: readonly string[]): number[][] {
+  return ids.map((id) => graph.tensors[id].resolved);
 }
 
 /** The node that computes a tensor, or undefined for a graph input. */
@@ -986,6 +976,5 @@ export function resolveGraph(source: Graph): ResolvedGraph {
     warnings,
     topo,
     consumers,
-    shapesOf: (ids: string[]) => ids.map((id) => tensors[id].resolved),
   };
 }

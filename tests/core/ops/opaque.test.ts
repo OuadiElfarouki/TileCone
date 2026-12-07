@@ -115,33 +115,18 @@ V, I = opaque(X, op="MaxPool", shapes=[[M, 3], [M, 3]], dtypes=[null, int64])
     expect(bad.diagnostics[0].message).toContain("2 output dtype(s) for 1 output");
   });
 
-  it("qualifies a vendor operation by its domain, everywhere it is named", () => {
-    const source = chain(
-      'opaque(X, S, op="Attention", domain="com.microsoft", opset=1, shapes=[[M, K]])'
-    );
+  it("names the operation the same way on the card and in the approximation reason", () => {
+    const source = chain('opaque(X, S, op="Attention", shapes=[[M, K]])');
     const { resolved } = compileDSL(source);
-    expect(opLabel(resolved.nodes[0])).toBe("com.microsoft.Attention");
-
-    // The same words on the approximation reason as on the card, so a reader
-    // can trace a hatched region back to the operation that widened it.
+    expect(opLabel(resolved.nodes[0])).toBe("Attention");
+    // The same words on the reason as on the card, so a reader can trace a
+    // hatched region back to the operation that widened it.
     const res = cone(source, "Y", fromBox(box([0, 1], [0, 1])));
-    expect(res.tensors.get("X")!.region.reasons).toEqual([
-      'opaque op "com.microsoft.Attention"',
-    ]);
+    expect(res.tensors.get("X")!.region.reasons).toEqual(['opaque op "Attention"']);
   });
 
-  it("leaves an operation in the default domain unqualified", () => {
-    for (const domain of ['domain=""', 'domain="ai.onnx"', ""]) {
-      const attrs = ['op="Resize"', domain, "shapes=[[M, K]]"].filter(Boolean).join(", ");
-      const { resolved } = compileDSL(chain(`opaque(X, S, ${attrs})`));
-      expect(opLabel(resolved.nodes[0])).toBe("Resize");
-    }
-  });
-
-  /* Unusual, and representable on purpose: a converter meeting a constant-like
-     node needs somewhere to put it, and the alternative to representing it is
-     dropping it - which shortens the graph, which is the failure this op
-     exists to prevent. */
+  /* Unusual, and representable on purpose: a constant-like node is usually
+     better written as a declared tensor, but the arity admits it. */
   it("carries a node that reads nothing, given a dtype it cannot promote", () => {
     const source = `M = 4
 K = 6
@@ -173,23 +158,19 @@ C = opaque(op="ConstantOfShape", shapes=[[M, K]])
      a per-output dtype list came back out in canonical spellings that the
      grammar does not accept. A round trip is the only thing that catches it:
      both halves look right on their own. */
-  it("round-trips per-output dtypes and provenance", () => {
+  it("round-trips per-output dtypes", () => {
     const source = `M = 4
 K = 6
 X = Tensor(rows=M, cols=K, dtype=float16)
-V, I = opaque(X, op="TopK", domain="com.microsoft", opset=17, source_name="/head/TopK", shapes=[[M, 3], [M, 3]], dtypes=[null, int64])
+V, I = opaque(X, op="TopK", shapes=[[M, 3], [M, 3]], dtypes=[null, int64])
 `;
     const printed = toDSL(compileDSL(source).graph);
     expect(printed).toContain("dtypes=[null, int64]");
-    expect(printed).toContain('source_name="/head/TopK"');
 
     const again = compileDSL(printed).resolved;
     expect(again.tensors.V.dtype).toBe("f16");
     expect(again.tensors.I.dtype).toBe("i64");
     expect(again.nodes[0].attrs).toMatchObject({
-      domain: "com.microsoft",
-      opset: 17,
-      sourceName: "/head/TopK",
       dtypes: [null, "i64"],
     });
   });

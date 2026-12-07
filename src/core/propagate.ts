@@ -1,4 +1,4 @@
-import { ResolvedGraph } from "./graph";
+import { ResolvedGraph, shapesOf } from "./graph";
 import { getOp } from "./ops/index";
 import { OpCtx, OpSpec } from "./ops/types";
 import type { Limits } from "./ops/limits";
@@ -35,9 +35,12 @@ type PropagationStep = {
   toIds: string[];
 };
 
+type NodeContext = { spec: OpSpec; ctx: OpCtx };
+
 type PropagationPlan = {
   backward: PropagationStep[];
   forward: PropagationStep[];
+  context: ReadonlyMap<string, NodeContext>;
 };
 
 /** Resolve operation dispatch and shape context once per compiled graph.
@@ -53,13 +56,13 @@ function propagationPlan(graph: ResolvedGraph, limits?: Limits): PropagationPlan
   // built for someone else's thresholds.
   const cached = limits ? undefined : planMemo.get(graph);
   if (cached) return cached;
-  const context = new Map<string, { spec: OpSpec; ctx: OpCtx }>();
+  const context = new Map<string, NodeContext>();
   for (const node of graph.topo) {
     context.set(node.id, {
       spec: getOp(node.op)!,
       ctx: {
-        inShapes: graph.shapesOf(node.inputs),
-        outShapes: graph.shapesOf(node.outputs),
+        inShapes: shapesOf(graph, node.inputs),
+        outShapes: shapesOf(graph, node.outputs),
         attrs: node.attrs,
         ...(limits ? { limits } : {}),
       },
@@ -74,9 +77,20 @@ function propagationPlan(graph: ResolvedGraph, limits?: Limits): PropagationPlan
       toIds: direction === "backward" ? node.inputs : node.outputs,
     }));
   };
-  const plan = { backward: steps("backward"), forward: steps("forward") };
+  const plan = { backward: steps("backward"), forward: steps("forward"), context };
   if (!limits) planMemo.set(graph, plan);
   return plan;
+}
+
+/**
+ * A node's operation and shape context under the default limits, from the
+ * same per-graph memo propagation uses. Sharing it keeps the shape arrays one
+ * object per node, which is what the operations' own caches key on.
+ */
+export function nodeContext(graph: ResolvedGraph, nodeId: string): NodeContext {
+  const found = propagationPlan(graph).context.get(nodeId);
+  if (!found) throw new Error(`unknown node "${nodeId}"`);
+  return found;
 }
 
 /**

@@ -1,11 +1,10 @@
 import { text } from "./kinds";
-import { Box, Region, coversAxisFully, empty, fromBox } from "../region";
+import { Box, Region, boxVolume, coversAxisFully, empty, fromBox } from "../region";
 import {
   type IterationDomain,
   fibreOf,
   iterationBoxOfInput,
   iterationBoxOfOutput,
-  iterationVolume,
   projectInput,
   projectOutput,
   spansReduced,
@@ -149,8 +148,9 @@ function einsumInferShapes(eq: string, inShapes: number[][]): number[][] {
  * The equation as an iteration domain: one loop axis per label, in the order
  * the labels first appear across the operands. `backward`, `forward`,
  * `coaccess`, `multiplicity` and the FLOP count below are all read off it, so
- * they cannot disagree about what a label means. The oracles are not: they are
- * derived from the definition, and are what the domain is checked against.
+ * they cannot disagree about what a label means. The test oracles are not:
+ * they are derived from the definition, and are what the domain is checked
+ * against.
  *
  * Cached like the extents, on the parsed equation and the shapes array.
  */
@@ -246,74 +246,12 @@ function einsumCoaccess(
   return projectInput(d, otherSlot, iterBox, limitsOf(ctx).diagEnum);
 }
 
-/**
- * Ground truth for entanglement: one entry per term of the contraction, each
- * naming the element every operand contributes to that term.
- *
- * Derived from the definition rather than from `coaccess`, for the same reason
- * `oracleDeps` is derived from the definition rather than from `backward`.
- */
-function einsumOracleTerms(eq: string, outIndex: number[], ctx: OpCtx): (number[] | null)[][] {
-  const pe = parseEquation(eq, ctx.inShapes.length);
-  const ext = labelExtents(pe, ctx.inShapes);
-  const assign = new Map<string, number>();
-  pe.output.forEach((L, ax) => assign.set(L, outIndex[ax]));
-  const contracted = [...ext.keys()].filter((L) => !assign.has(L));
-  const terms: (number[] | null)[][] = [];
-  const rec = (ci: number) => {
-    if (ci === contracted.length) {
-      terms.push(pe.operands.map((labs) => labs.map((L) => assign.get(L)!)));
-      return;
-    }
-    const L = contracted[ci];
-    for (let v = 0; v < ext.get(L)!; v++) {
-      assign.set(L, v);
-      rec(ci + 1);
-    }
-    assign.delete(L);
-  };
-  rec(0);
-  return terms;
-}
-
 function einsumForward(eq: string, inSlot: number, inBox: Box, ctx: OpCtx): Region[] {
   const d = einsumDomain(eq, ctx);
   // Elements off the diagonal of a repeated label are never read, so they
   // influence nothing.
   const iterBox = iterationBoxOfInput(d, inSlot, inBox);
   return [iterBox ? fromBox(projectOutput(d, iterBox)) : empty(d.output.length)];
-}
-
-function einsumOracleDeps(eq: string, outIndex: number[], ctx: OpCtx): number[][][] {
-  const pe = parseEquation(eq, ctx.inShapes.length);
-  const ext = labelExtents(pe, ctx.inShapes);
-  const assign = new Map<string, number>();
-  pe.output.forEach((L, ax) => assign.set(L, outIndex[ax]));
-  const contracted = [...ext.keys()].filter((L) => !assign.has(L));
-  const deps: number[][][] = pe.operands.map(() => []);
-  const rec = (ci: number) => {
-    if (ci === contracted.length) {
-      pe.operands.forEach((labs, i) => deps[i].push(labs.map((L) => assign.get(L)!)));
-      return;
-    }
-    const L = contracted[ci];
-    for (let v = 0; v < ext.get(L)!; v++) {
-      assign.set(L, v);
-      rec(ci + 1);
-    }
-    assign.delete(L);
-  };
-  rec(0);
-  // Deduplicate (repeated contracted labels can produce duplicate tuples).
-  return deps.map((list) => {
-    const seen = new Set<string>();
-    return list.filter((t) => {
-      const k = t.join(",");
-      if (seen.has(k)) return false;
-      seen.add(k);
-      return true;
-    });
-  });
 }
 
 function einsumFlops(eq: string, outBox: Box, ctx: OpCtx): number {
@@ -339,7 +277,7 @@ function einsumIterationFlops(eq: string, iterBox: Box, ctx: OpCtx): number {
   let positions = 1;
   for (const axis of d.axes) if (axis.role === "reduced") positions *= axis.extent;
   const perTerm = d.inputs.length - 1 + (positions > 1 ? 1 : 0);
-  return iterationVolume(iterBox) * perTerm;
+  return boxVolume(iterBox) * perTerm;
 }
 
 /**
@@ -555,12 +493,10 @@ export const einsumOp: OpSpec = {
   inferShapes: (inShapes, attrs) => einsumInferShapes(eqOf(attrs), inShapes),
   backward: (_slot, outBox, ctx) => einsumBackward(eqOf(ctx.attrs), outBox, ctx),
   forward: (inSlot, inBox, ctx) => einsumForward(eqOf(ctx.attrs), inSlot, inBox, ctx),
-  oracleDeps: (_slot, outIndex, ctx) => einsumOracleDeps(eqOf(ctx.attrs), outIndex, ctx),
   multiplicity: (_s, outBox, inSlot, ctx) => einsumMultiplicity(eqOf(ctx.attrs), outBox, inSlot, ctx),
   coaccess: (slot, box, otherSlot, ctx) =>
     einsumCoaccess(eqOf(ctx.attrs), slot, box, otherSlot, ctx),
   coaccessSeparable: true,
-  oracleTerms: (_slot, outIndex, ctx) => einsumOracleTerms(eqOf(ctx.attrs), outIndex, ctx),
   flopsPerElement: (_slot, ctx) => einsumFlopsPerElement(eqOf(ctx.attrs), ctx),
   iteration: (ctx) => einsumDomain(eqOf(ctx.attrs), ctx),
   flopsForIteration: (iterBox, ctx) => einsumIterationFlops(eqOf(ctx.attrs), iterBox, ctx),
@@ -622,11 +558,9 @@ function einsumSugar(
     },
     backward: (_s, outBox, ctx) => einsumBackward(eqFor(ctx), outBox, ctx),
     forward: (inSlot, inBox, ctx) => einsumForward(eqFor(ctx), inSlot, inBox, ctx),
-    oracleDeps: (_s, outIndex, ctx) => einsumOracleDeps(eqFor(ctx), outIndex, ctx),
     multiplicity: (_s, outBox, inSlot, ctx) => einsumMultiplicity(eqFor(ctx), outBox, inSlot, ctx),
     coaccess: (slot, box, otherSlot, ctx) => einsumCoaccess(eqFor(ctx), slot, box, otherSlot, ctx),
     coaccessSeparable: true,
-    oracleTerms: (_s, outIndex, ctx) => einsumOracleTerms(eqFor(ctx), outIndex, ctx),
     flopsPerElement: (_slot, ctx) => einsumFlopsPerElement(eqFor(ctx), ctx),
     iteration: (ctx) => einsumDomain(eqFor(ctx), ctx),
     flopsForIteration: (iterBox, ctx) => einsumIterationFlops(eqFor(ctx), iterBox, ctx),

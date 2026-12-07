@@ -624,14 +624,9 @@ C = matmul(A, B, transposeB=true)
 describe("operation invariants below the DSL", () => {
   const firstError = (graph: ReturnType<typeof G>) => resolveGraphCollecting(graph).errors[0];
 
-  it("checks elementwise nary against its actual input count", () => {
-    const error = firstError(G({ X: [4] }, [["n", "elementwise", ["X"], ["Y"], { fn: "relu", nary: 2 }]]));
-    expect(error.code).toBe("GRAPH_ARITY");
-    expect(error.message).toMatch(/nary=2 does not match 1 input/);
-  });
-
   it("checks a function's own arity", () => {
-    const error = firstError(G({ A: [4], B: [4] }, [["n", "elementwise", ["A", "B"], ["Y"], { fn: "relu", nary: 2 }]]));
+    const error = firstError(G({ A: [4], B: [4] }, [["n", "elementwise", ["A", "B"], ["Y"], { fn: "relu" }]]));
+    expect(error.code).toBe("GRAPH_ARITY");
     expect(error.message).toMatch(/relu takes exactly 1 input/);
   });
 

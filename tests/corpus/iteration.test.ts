@@ -5,7 +5,7 @@
  * and that every relation it reports is a projection of a box of that nest.
  * Two things are checked for each declaring operation:
  *
- * 1. Against truth. `oracleTerms` lists every term of every output element,
+ * 1. Against truth. The oracle's terms list every term of every output element,
  *    from the operation's definition. The terms inside an iteration box read a
  *    set of operand elements, and `projectInput` must equal that set when exact
  *    and contain it when not. This holds for boxes narrower than a reduced
@@ -21,19 +21,19 @@
 
 import { describe, expect, it } from "vitest";
 import { getOp, listOps } from "../../src/core/ops/index";
-import { boxElements, type OpCtx, type OpSpec } from "../../src/core/ops/types";
+import { type OpCtx, type OpSpec } from "../../src/core/ops/types";
 import {
   type IterationDomain,
   fibreOf,
   iterationBoxOfInput,
   iterationBoxOfOutput,
-  iterationVolume,
   projectInput,
   projectOutput,
   spansReduced,
 } from "../../src/core/iteration";
-import { Box, empty, fromBox, isEmpty, iv } from "../../src/core/region";
+import { Box, boxVolume, empty, fromBox, isEmpty, iv } from "../../src/core/region";
 import { points } from "./oracle";
+import { oracleTerms } from "./op-oracles";
 import { measureTally } from "../../src/core/tally";
 import { DEFAULT_LIMITS, limitsOf } from "../../src/core/ops/limits";
 import { rng, randInt } from "./harness";
@@ -95,7 +95,7 @@ const fullOf = (shape: readonly number[]): Box => shape.map((e) => iv(0, e));
 /** Every term of the operation. */
 const fullIterationBox = (d: IterationDomain): Box => d.axes.map((axis) => iv(0, axis.extent));
 /** The FLOPs metrics charge for an output box: per-element work times its volume. */
-const outputFlops = (c: Case, outBox: Box) => boxElements(outBox) * c.spec.flopsPerElement!(0, c.ctx);
+const outputFlops = (c: Case, outBox: Box) => boxVolume(outBox) * c.spec.flopsPerElement!(0, c.ctx);
 
 /**
  * Every term of the operation, as the element each operand contributes and the
@@ -107,7 +107,7 @@ const outputFlops = (c: Case, outBox: Box) => boxElements(outBox) * c.spec.flops
 function termsOf(c: Case): { out: number[]; reads: number[][] }[] {
   const terms: { out: number[]; reads: number[][] }[] = [];
   for (const out of points(fromBox(fullOf(c.ctx.outShapes[0]))))
-    for (const term of c.spec.oracleTerms!(0, out, c.ctx))
+    for (const term of oracleTerms(c.spec.name)!(0, out, c.ctx))
       terms.push({ out, reads: term.map((t) => t!) });
   return terms;
 }
@@ -124,7 +124,7 @@ describe("the operations that declare a domain", () => {
     expect(declaring).toEqual(["einsum", "linear", "matmul"]);
     for (const spec of listOps().filter((s) => s.iteration)) {
       expect(spec.flopsForIteration, `${spec.name}: iteration without flopsForIteration`).toBeDefined();
-      expect(spec.oracleTerms, `${spec.name}: iteration without oracleTerms`).toBeDefined();
+      expect(oracleTerms(spec.name), `${spec.name}: iteration without oracle terms`).toBeDefined();
     }
   });
 });
@@ -152,14 +152,14 @@ describe("iteration boxes against the terms", () => {
       let inexact = 0;
 
       // One point of the domain is one term.
-      expect(iterationVolume(fullIterationBox(d))).toBe(terms.length);
+      expect(boxVolume(fullIterationBox(d))).toBe(terms.length);
 
       const boxes = [fullIterationBox(d)];
       for (let k = 0; k < 40; k++) boxes.push(randomBox(d.axes.map((a) => a.extent), r));
 
       for (const box of boxes) {
         const inside = terms.filter((t) => inIterBox(d, t, box));
-        expect(iterationVolume(box), `terms in ${JSON.stringify(box)}`).toBe(inside.length);
+        expect(boxVolume(box), `terms in ${JSON.stringify(box)}`).toBe(inside.length);
 
         // The output elements the box contributes to.
         const outs = new Set(inside.map((t) => t.out.join()));
@@ -199,7 +199,7 @@ describe("iteration boxes against the terms", () => {
 
       // No terms: nothing is read, by a plain operand or along a diagonal.
       const none = d.axes.map(() => iv(0, 0));
-      expect(iterationVolume(none)).toBe(0);
+      expect(boxVolume(none)).toBe(0);
       expect(c.spec.flopsForIteration!(none, c.ctx)).toBe(0);
       d.inputs.forEach((access, slot) => {
         if (access.length) expect(isEmpty(projectInput(d, slot, none, diagEnum))).toBe(true);

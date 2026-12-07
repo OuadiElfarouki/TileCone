@@ -74,16 +74,6 @@ export const softmaxOp: OpSpec = {
     const b: Box = inBox.map((I, i) => (i === ax ? iv(0, ctx.outShapes[0][ax]) : { ...I }));
     return [fromBox(b)];
   },
-  oracleDeps: (_s, outIndex, ctx) => {
-    const ax = axisOf(ctx);
-    const deps: number[][] = [];
-    for (let v = 0; v < ctx.inShapes[0][ax]; v++) {
-      const idx = outIndex.slice();
-      idx[ax] = v;
-      deps.push(idx);
-    }
-    return [deps];
-  },
   /* Every output in the box reads its whole row, so each element of a row is
      read by as many outputs as the box holds along the axis. */
   multiplicity: (s, outBox, inSlot, ctx) => {

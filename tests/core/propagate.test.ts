@@ -30,7 +30,7 @@ describe("diamond merging (tensor-level union before further propagation)", () =
     const g = resolveGraph(
       G({ X: [4, 6] }, [
         ["n0", "normalize", ["X"], ["H"], { kind: "layer_norm", axes: [-1], hasWeight: false, hasBias: false }],
-        ["n1", "elementwise", ["H", "X"], ["Y"], { fn: "add", nary: 2 }],
+        ["n1", "elementwise", ["H", "X"], ["Y"], { fn: "add" }],
       ])
     );
     const res = propagateBackward(g, { tensorId: "Y", region: fromBox(box([1, 2], [2, 3])) });
@@ -43,7 +43,7 @@ describe("diamond merging (tensor-level union before further propagation)", () =
     checkGraph(
       G({ X: [3, 4] }, [
         ["n0", "normalize", ["X"], ["H"], { kind: "layer_norm", axes: [-1], hasWeight: false, hasBias: false }],
-        ["n1", "elementwise", ["H", "X"], ["Y"], { fn: "add", nary: 2 }],
+        ["n1", "elementwise", ["H", "X"], ["Y"], { fn: "add" }],
       ])
     );
   });
@@ -91,7 +91,7 @@ describe("performance", () => {
       nodes.push([`sm${l}`, "softmax", [`S${l}`], [`P${l}`], { axis: -1 }]);
       nodes.push([`av${l}`, "einsum", [`P${l}`, `V${l}`], [`Z${l}`], { equation: "qk,ke->qe" }]);
       nodes.push([`o${l}`, "einsum", [`Z${l}`, `Wo${l}`], [`O${l}`], { equation: "se,ef->sf" }]);
-      nodes.push([`r${l}`, "elementwise", [`O${l}`, cur], [`X${l + 1}`], { fn: "add", nary: 2 }]);
+      nodes.push([`r${l}`, "elementwise", [`O${l}`, cur], [`X${l + 1}`], { fn: "add" }]);
       cur = `X${l + 1}`;
     }
     const g = resolveGraph(G(inputs, nodes));

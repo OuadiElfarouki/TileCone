@@ -1,4 +1,4 @@
-import type { Graph, ResolvedGraphData } from "../core/graph";
+import type { Graph, ResolvedGraph } from "../core/graph";
 import type { PlanReport, TaskSupply } from "../core/plan/interfaces";
 import type { TaskRef } from "../core/plan/plan";
 import type { FamilyReplay } from "../core/plan/replay";
@@ -9,7 +9,7 @@ import type { CardShapeView } from "../view/tensor/card-size";
 
 export type CompileArtifact = {
   graph: Graph;
-  resolved: ResolvedGraphData;
+  resolved: ResolvedGraph;
   graphPx: number;
   layout: BaseGraphLayout;
   /** The program's warnings, with their source spans. */
@@ -34,12 +34,12 @@ export type RestoreJobResult =
 export type AnalysisRequest =
   | { id: number; kind: "compile"; source: string }
   | { id: number; kind: "restore"; source: string; plan: PlanRestoreRequest }
-  | { id: number; kind: "register"; graphId: number; graph: ResolvedGraphData }
+  | { id: number; kind: "register"; graphId: number; graph: ResolvedGraph }
   | {
       id: number;
       kind: "layout";
       graphId: number | null;
-      graph?: ResolvedGraphData;
+      graph?: ResolvedGraph;
       graphPx: number;
       views: Record<string, CardShapeView>;
     }
@@ -47,14 +47,14 @@ export type AnalysisRequest =
       id: number;
       kind: "plan";
       graphId: number | null;
-      graph?: ResolvedGraphData;
+      graph?: ResolvedGraph;
       tiles: Record<string, number[]>;
     }
   | {
       id: number;
       kind: "replay";
       graphId: number | null;
-      graph?: ResolvedGraphData;
+      graph?: ResolvedGraph;
       tiles: Record<string, number[]>;
       task: TaskRef;
       /** Levels of the plan's tasks to follow upstream; see `familyReplay`. */
@@ -64,7 +64,7 @@ export type AnalysisRequest =
       id: number;
       kind: "sweep";
       graphId: number | null;
-      graph?: ResolvedGraphData;
+      graph?: ResolvedGraph;
       options: SweepOptions;
     };
 

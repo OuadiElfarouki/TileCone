@@ -1,9 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { DTYPE_BYTES } from "../../../src/core/dtypes";
-import { resolveGraph } from "../../../src/core/graph";
+import { resolveGraph, shapesOf } from "../../../src/core/graph";
 import { figure } from "../../../src/core/metrics";
 import { DEFAULT_LIMITS, Limits } from "../../../src/core/ops/limits";
-import { getOp } from "../../../src/core/ops/index";
 import { propagateWithin } from "../../../src/core/propagate";
 import { InterfaceReport, taskSupplyOf, producerPage, planReport, Work } from "../../../src/core/plan/interfaces";
 import { familyReport, supplyFrom, supplyOf, Supply } from "../../corpus/queries";
@@ -12,6 +11,7 @@ import { TaskRef, taskDemand, tilePlan, TilePlan } from "../../../src/core/plan/
 import { PlanError, tileBox, tileOrdinal, tiles } from "../../../src/core/plan/tile-family";
 import { Box, fromBox, Region } from "../../../src/core/region";
 import { points, flatIndex, regionToFlatSet, unflatIndex } from "../../corpus/oracle";
+import { oracleDeps } from "../../corpus/op-oracles";
 import { compileDSL } from "../../../src/parse/compiler";
 import { randInt, randomGraph, rng } from "../../corpus/harness";
 
@@ -410,7 +410,7 @@ describe("plan and task validation", () => {
 /* ------------------------------------------------------------------------ */
 
 /**
- * Ground truth for one task from `oracleDeps` alone: walk back from every
+ * Ground truth for one task from the oracle's dependencies alone: walk back from every
  * element of the tile, element by element, through every untiled tensor, and
  * stop at tiled tensors and graph inputs. What the walk stops on is read, per
  * operation and operand slot; what it passes through is computed by the task.
@@ -432,8 +432,8 @@ function truthTask(plan: TilePlan, tensorId: string, box: Box): TaskTruth {
     const [id, index] = queue.pop()!;
     const producer = g.tensors[id].producer!;
     const node = g.nodes.find((n) => n.id === producer.nodeId)!;
-    const ctx = { inShapes: g.shapesOf(node.inputs), outShapes: g.shapesOf(node.outputs), attrs: node.attrs };
-    getOp(node.op)!.oracleDeps(producer.slot, index, ctx).forEach((tuples, slot) => {
+    const ctx = { inShapes: shapesOf(g, node.inputs), outShapes: shapesOf(g, node.outputs), attrs: node.attrs };
+    oracleDeps(node.op)(producer.slot, index, ctx).forEach((tuples, slot) => {
       const inId = node.inputs[slot];
       for (const tuple of tuples) {
         const flat = flatIndex(tuple, ctx.inShapes[slot]);
@@ -622,7 +622,7 @@ describe("plans against a task oracle", () => {
   /* Random graphs with most produced tensors tiled at random extents, some
      wider than their axis; the rest are computed by the tasks that read them.
      Tasks are checked one at a time, and small families as a whole, against
-     truth taken from `oracleDeps` alone. */
+     truth taken from the oracle's dependencies alone. */
   it("agrees on random graphs and random tilings", () => {
     const r = rng(21);
     let tasks = 0;

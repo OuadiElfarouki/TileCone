@@ -24,9 +24,10 @@
 import { DTYPE_BYTES } from "./dtypes";
 import { ResolvedGraph, Tensor } from "./graph";
 import { Figure, figure, ratioFigure } from "./metrics";
-import { getOp, opLabel } from "./ops/index";
-import { boxElements, OpCtx, OpSpec } from "./ops/types";
-import { Region, disjointify } from "./region";
+import { opLabel } from "./ops/index";
+import { nodeContext } from "./propagate";
+import { OpCtx, OpSpec } from "./ops/types";
+import { Region, boxVolume, disjointify } from "./region";
 import { Tally, addTallies, markTallyInexact, measureTally, uniformTally } from "./tally";
 
 /**
@@ -51,7 +52,7 @@ export function operandTally(
       const read = spec.backward(outSlot, b, ctx)[inSlot];
       if (spec.readsOnce) return uniformTally(read, 1);
       // No element is read by more outputs than the box holds.
-      const outputs = boxElements(b);
+      const outputs = boxVolume(b);
       const bound = uniformTally(read, outputs);
       return outputs === 1 ? bound : markTallyInexact(bound, `${opLabel({ op: spec.name })} reads not counted`);
     })
@@ -137,12 +138,7 @@ function operationTallies(
     return region ? [{ slot, region }] : [];
   });
   if (!needed.length) return null;
-  const spec = getOp(node.op)!;
-  const ctx: OpCtx = {
-    inShapes: graph.shapesOf(node.inputs),
-    outShapes: graph.shapesOf(node.outputs),
-    attrs: node.attrs,
-  };
+  const { spec, ctx } = nodeContext(graph, node.id);
   const collected = new Map<string, { slots: number[]; tallies: Tally[] }>();
   node.inputs.forEach((tensorId, inSlot) => {
     const entry = collected.get(tensorId) ?? { slots: [], tallies: [] };

@@ -1,7 +1,7 @@
 /**
  * Read multiplicity against brute-force truth, for every registered operation.
  *
- * The truth is counted from `oracleDeps` alone: for each output element of the
+ * The truth is counted from the op's oracle dependencies alone: for each output element of the
  * box, every input element it lists is read once more. That is the relation the
  * `multiplicity` hook claims to count, derived from the definition rather than
  * from the hook or from `backward`. An exact count must equal it at every
@@ -13,7 +13,7 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { Graph, resolveGraph } from "../../src/core/graph";
+import { Graph, resolveGraph, shapesOf } from "../../src/core/graph";
 import { operandTally } from "../../src/core/multiplicity";
 import { getOp } from "../../src/core/ops/index";
 import { DEFAULT_LIMITS, type Limits } from "../../src/core/ops/limits";
@@ -21,14 +21,16 @@ import { OpCtx, OpSpec } from "../../src/core/ops/types";
 import { Box, Region, fromBox, iv } from "../../src/core/region";
 import { points, tallyAt, flatIndex, regionToFlatSet, unflatIndex } from "./oracle";
 import { OP_FIXTURES } from "./op-fixtures";
+import { oracleDeps } from "./op-oracles";
 import { G, randInt, rng } from "./harness";
 
 /** How many outputs of `region` read each element of input `inSlot`, by enumeration. */
-function truthCounts(spec: OpSpec, outSlot: number, region: Region, inSlot: number, ctx: OpCtx): Map<number, number> {
+function truthCounts(op: string, outSlot: number, region: Region, inSlot: number, ctx: OpCtx): Map<number, number> {
   const inShape = ctx.inShapes[inSlot];
   const counts = new Map<number, number>();
+  const deps = oracleDeps(op);
   for (const o of points(region)) {
-    const read = new Set(spec.oracleDeps(outSlot, o, ctx)[inSlot].map((idx) => flatIndex(idx, inShape)));
+    const read = new Set(deps(outSlot, o, ctx)[inSlot].map((idx) => flatIndex(idx, inShape)));
     for (const f of read) counts.set(f, (counts.get(f) ?? 0) + 1);
   }
   return counts;
@@ -60,8 +62,8 @@ function checkNode(
   const base = getOp(node.op)!;
   const spec = edit ? edit(base) : base;
   const ctx: OpCtx = {
-    inShapes: g.shapesOf(node.inputs),
-    outShapes: g.shapesOf(node.outputs),
+    inShapes: shapesOf(g, node.inputs),
+    outShapes: shapesOf(g, node.outputs),
     attrs: node.attrs,
     limits,
   };
@@ -81,7 +83,7 @@ function checkNode(
     for (const region of regions)
       for (let inSlot = 0; inSlot < ctx.inShapes.length; inSlot++) {
         const tally = operandTally(spec, outSlot, region, inSlot, ctx);
-        const truth = truthCounts(base, outSlot, region, inSlot, truthCtx);
+        const truth = truthCounts(node.op, outSlot, region, inSlot, truthCtx);
         const inShape = ctx.inShapes[inSlot];
         const n = inShape.reduce((x, y) => x * y, 1);
         for (let f = 0; f < n; f++) {
@@ -124,8 +126,8 @@ const VARIANTS: [string, Graph][] = [
   ],
   ["einsum outer product", G({ a: [3], b: [4] }, [["n", "einsum", ["a", "b"], ["Y"], { equation: "i,j->ij" }]])],
   ["matmul of a tensor with itself", G({ A: [4, 4] }, [["n", "matmul", ["A", "A"], ["Y"]]])],
-  ["elementwise of a tensor with itself", G({ X: [3, 4] }, [["n", "elementwise", ["X", "X"], ["Y"], { fn: "multiply", nary: 2 }]])],
-  ["elementwise rank-0 operand", G({ X: [3, 4], s: [] }, [["n", "elementwise", ["X", "s"], ["Y"], { fn: "multiply", nary: 2 }]])],
+  ["elementwise of a tensor with itself", G({ X: [3, 4] }, [["n", "elementwise", ["X", "X"], ["Y"], { fn: "multiply" }]])],
+  ["elementwise rank-0 operand", G({ X: [3, 4], s: [] }, [["n", "elementwise", ["X", "s"], ["Y"], { fn: "multiply" }]])],
   ["pad replicate", G({ X: [4, 3] }, [["n", "pad", ["X"], ["Y"], { pads: [[2, 3], [1, 0]], mode: "edge" }]])],
   ["pad constant", G({ X: [4, 3] }, [["n", "pad", ["X"], ["Y"], { pads: [[2, 1], [0, 2]], mode: "constant" }]])],
   [
@@ -202,7 +204,7 @@ describe("read multiplicity: conservative branches", () => {
       const g = resolveGraph(fixture.graph);
       const node = g.topo.find((n) => n.id === fixture.nodeId)!;
       const spec = getOp(node.op)!;
-      const ctx: OpCtx = { inShapes: g.shapesOf(node.inputs), outShapes: g.shapesOf(node.outputs), attrs: node.attrs };
+      const ctx: OpCtx = { inShapes: shapesOf(g, node.inputs), outShapes: shapesOf(g, node.outputs), attrs: node.attrs };
       const r = rng(7);
       for (let k = 0; k < 12; k++) {
         const box = randomBox(ctx.outShapes[0], r);

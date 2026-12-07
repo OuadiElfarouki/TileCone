@@ -170,29 +170,6 @@ export const normalizeOp: OpSpec = {
     });
     return [fromBox(b)];
   },
-  oracleDeps: (_s, outIndex, ctx) => {
-    const { axes, hasWeight, hasBias } = cfg(ctx);
-    const inShape = ctx.inShapes[0];
-    const dataDeps: number[][] = [];
-    const rec = (i: number, idx: number[]) => {
-      if (i === axes.length) {
-        dataDeps.push(idx.slice());
-        return;
-      }
-      const ax = axes[i];
-      for (let v = 0; v < inShape[ax]; v++) {
-        idx[ax] = v;
-        rec(i + 1, idx);
-      }
-      idx[ax] = outIndex[ax];
-    };
-    rec(0, outIndex.slice());
-    const paramIdx = [axes.map((ax) => outIndex[ax])];
-    const deps: number[][][] = [dataDeps];
-    if (hasWeight) deps.push(paramIdx.map((p) => p.slice()));
-    if (hasBias) deps.push(paramIdx.map((p) => p.slice()));
-    return deps;
-  },
   /* The data is read by every output of its group, so by the box's extent over
      the normalized axes. A weight or bias element is read by every output at
      its position, so by the box's extent over the axes it does not span. */

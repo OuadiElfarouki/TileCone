@@ -64,7 +64,7 @@ describe("composite expansion equivalence", () => {
   it("allocates generated tensor ids without capturing authored tensors", () => {
     const graph = G({ A: [2, 3], "sm$max": [2, 1] }, [
       ["sm", "softmax", ["A"], ["Y"], { axis: 1 }],
-      ["post", "elementwise", ["sm$max"], ["Z"], { fn: "relu", nary: 1 }],
+      ["post", "elementwise", ["sm$max"], ["Z"], { fn: "relu" }],
     ]);
     const expanded = resolveGraph(expandNode(graph, "sm"));
 
@@ -90,7 +90,7 @@ describe("composite expansion equivalence", () => {
   it("softmax", () => {
     const graph = G({ X: [3, 5] }, [
       ["sm", "softmax", ["X"], ["Y"], { axis: -1 }],
-      ["post", "elementwise", ["Y"], ["Z"], { fn: "relu", nary: 1 }],
+      ["post", "elementwise", ["Y"], ["Z"], { fn: "relu" }],
     ]);
     assertEquivalent(graph, "sm", "Z");
   });

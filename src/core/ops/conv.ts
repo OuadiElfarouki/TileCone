@@ -35,19 +35,6 @@ function validateSpatialActivationRank(op: "conv" | "pool", rank: number): void 
     );
 }
 
-function validateSpatialAttrs(
-  op: "conv" | "pool",
-  spatialRank: number,
-  attrs: Record<string, readonly unknown[] | undefined>
-): void {
-  for (const [name, values] of Object.entries(attrs)) {
-    if (values !== undefined && values.length !== spatialRank)
-      throw new Error(
-        `${op}: ${name} has length ${values.length}, expected spatial rank ${spatialRank}`
-      );
-  }
-}
-
 /**
  * Preimage of output interval [o0,o1) on one spatial axis.
  * Exact single interval when dilation == 1 && stride <= kernel (windows union
@@ -201,11 +188,10 @@ function convDependencyNote(ctx: NoteCtx): DependencyNoteDraft | null {
   const a = ctx.attrs as ConvAttrs;
   const kernel = ctx.inShapes[1].slice(2);
   if (!kernel.length) return null;
-  const stride = a.stride ?? [];
-  const dilation = a.dilation ?? [];
+  const { stride, dilation } = a;
   // effective window per spatial axis, accounting for dilation
-  const reach = kernel.map((k, i) => (k - 1) * (dilation[i] ?? 1) + 1);
-  const slack = reach.map((r, i) => r - (stride[i] ?? 1));
+  const reach = kernel.map((k, i) => (k - 1) * dilation[i] + 1);
+  const slack = reach.map((r, i) => r - stride[i]);
   // stride >= reach tiles cleanly; there is no halo to warn about
   if (!slack.some((v) => v > 0)) return null;
   const halo = slack.map((v) => Math.max(0, v)).join("×");
@@ -369,35 +355,6 @@ function convCoaccess(slot: number, box: Box, otherSlot: number, ctx: OpCtx): Re
   return canonicalize({ boxes, exact, reasons: exact ? [] : ["strided conv"] });
 }
 
-/** One term per (input channel within the group, kernel position). */
-function convOracleTerms(outIndex: number[], ctx: OpCtx): (number[] | null)[][] {
-  const c = convCfg(ctx);
-  const [n, co, ...osp] = outIndex;
-  const g = Math.floor(co / c.cpgOut);
-  const terms: (number[] | null)[][] = [];
-  const kIdx = new Array(c.nSp).fill(0);
-  const rec = (i: number, ciL: number): void => {
-    if (i === c.nSp) {
-      const pos = osp.map((o, j) => o * c.stride[j] - c.pads[j][0] + kIdx[j] * c.dilation[j]);
-      const inRange = pos.every((p, j) => p >= 0 && p < c.spatialIn[j]);
-      // The weight tap is read whichever way the window falls; the activation
-      // is only there when the tap lands inside the tensor. A padded tap is a
-      // term that reads one operand and not the other.
-      terms.push([
-        inRange ? [n, g * c.cpgIn + ciL, ...pos] : null,
-        [co, ciL, ...kIdx],
-      ]);
-      return;
-    }
-    for (let k = 0; k < c.kernel[i]; k++) {
-      kIdx[i] = k;
-      rec(i + 1, ciL);
-    }
-  };
-  for (let ciL = 0; ciL < c.cpgIn; ciL++) rec(0, ciL);
-  return terms;
-}
-
 /** `conv2d` for two spatial axes, as the author wrote it; `conv` before the
  * operands have told resolution how many there are. */
 const spatialName = (base: string, attrs: Attrs) =>
@@ -453,11 +410,6 @@ export const convOp: OpSpec = {
     const a = attrs as ConvAttrs;
     const [xSh, wSh] = inShapes;
     validateSpatialActivationRank("conv", xSh.length);
-    validateSpatialAttrs("conv", xSh.length - 2, {
-      stride: a.stride,
-      pads: a.pads,
-      dilation: a.dilation,
-    });
     if (wSh.length !== xSh.length)
       throw new Error(
         `conv: weight rank ${wSh.length} must match activation rank ${xSh.length}`
@@ -532,36 +484,8 @@ export const convOp: OpSpec = {
     const b: Box = [iv(0, c.N), { ...inBox[0] }, ...c.spatialOut.map((e) => iv(0, e))];
     return [fromBox(b)];
   },
-  oracleDeps: (_s, outIndex, ctx) => {
-    const c = convCfg(ctx);
-    const [n, co, ...osp] = outIndex;
-    const g = Math.floor(co / c.cpgOut);
-    const xDeps: number[][] = [];
-    const wDeps: number[][] = [];
-    const kIdx = new Array(c.nSp).fill(0);
-    const walkKernel = (cb: (k: number[]) => void) => {
-      const rec = (i: number): void => {
-        if (i === c.nSp) return cb(kIdx.slice());
-        for (let k = 0; k < c.kernel[i]; k++) {
-          kIdx[i] = k;
-          rec(i + 1);
-        }
-      };
-      rec(0);
-    };
-    for (let ciL = 0; ciL < c.cpgIn; ciL++) {
-      const ci = g * c.cpgIn + ciL;
-      walkKernel((k) => {
-        const pos = osp.map((o, i) => o * c.stride[i] - c.pads[i][0] + k[i] * c.dilation[i]);
-        if (pos.every((p, i) => p >= 0 && p < c.spatialIn[i])) xDeps.push([n, ci, ...pos]);
-      });
-      walkKernel((k) => wDeps.push([co, ciL, ...k]));
-    }
-    return [xDeps, wDeps];
-  },
   multiplicity: (_s, outBox, inSlot, ctx) => convMultiplicity(outBox, inSlot, ctx),
   coaccess: convCoaccess,
-  oracleTerms: (_s, outIndex, ctx) => convOracleTerms(outIndex, ctx),
   flopsPerElement: (_slot, ctx) => convFlopsPerElement(ctx),
 };
 
@@ -569,7 +493,7 @@ export const convOp: OpSpec = {
  * Activations: each position by the outputs whose window covers it, and each
  * channel by the output channels of its own group in the box. Weights: every
  * batch and spatial position of the box reads the whole filter of its output
- * channel, padded taps included, as `oracleDeps` states.
+ * channel, padded taps included.
  */
 function convMultiplicity(outBox: Box, inSlot: number, ctx: OpCtx): Tally {
   const c = convCfg(ctx);
@@ -642,20 +566,14 @@ export const poolOp: OpSpec = {
     const a = attrs as PoolAttrs;
     const sh = inShapes[0];
     validateSpatialActivationRank("pool", sh.length);
-    validateSpatialAttrs("pool", sh.length - 2, {
-      kernelShape: a.kernelShape,
-      stride: a.stride,
-      pads: a.pads,
-      dilation: a.dilation,
-    });
-    const d = a.dilation ?? a.kernelShape.map(() => 1);
+    const d = a.dilation;
     const sp = sh.slice(2).map((n, i) => outSpatial(n, a.kernelShape[i], a.stride[i], d[i], a.pads[i]));
     if (sp.some((e) => e <= 0)) throw new Error("pool: non-positive output spatial extent");
     return [[sh[0], sh[1], ...sp]];
   },
   backward: (_s, outBox, ctx) => {
     const a = ctx.attrs as PoolAttrs;
-    const d = a.dilation ?? a.kernelShape.map(() => 1);
+    const d = a.dilation;
     const inSh = ctx.inShapes[0];
     let exact = true;
     const perAxis: Interval[][] = [[{ ...outBox[0] }], [{ ...outBox[1] }]];
@@ -677,7 +595,7 @@ export const poolOp: OpSpec = {
   },
   forward: (_s, inBox, ctx) => {
     const a = ctx.attrs as PoolAttrs;
-    const d = a.dilation ?? a.kernelShape.map(() => 1);
+    const d = a.dilation;
     const outSh = ctx.outShapes[0];
     let exact = true;
     const perAxis: Interval[][] = [[{ ...inBox[0] }], [{ ...inBox[1] }]];
@@ -697,32 +615,10 @@ export const poolOp: OpSpec = {
     }
     return [regionFromPerAxis(perAxis, exact, "strided pool")];
   },
-  oracleDeps: (_s, outIndex, ctx) => {
-    const a = ctx.attrs as PoolAttrs;
-    const d = a.dilation ?? a.kernelShape.map(() => 1);
-    const inSh = ctx.inShapes[0];
-    const [n, c, ...osp] = outIndex;
-    const deps: number[][] = [];
-    const nSp = osp.length;
-    const kIdx = new Array(nSp).fill(0);
-    const rec = (i: number): void => {
-      if (i === nSp) {
-        const pos = osp.map((o, j) => o * a.stride[j] - a.pads[j][0] + kIdx[j] * d[j]);
-        if (pos.every((p, j) => p >= 0 && p < inSh[2 + j])) deps.push([n, c, ...pos]);
-        return;
-      }
-      for (let k = 0; k < a.kernelShape[i]; k++) {
-        kIdx[i] = k;
-        rec(i + 1);
-      }
-    };
-    rec(0);
-    return [deps];
-  },
   /* The activation half of conv's count, without the channel mixing. */
   multiplicity: (_s, outBox, _inSlot, ctx) => {
     const a = ctx.attrs as PoolAttrs;
-    const d = a.dilation ?? a.kernelShape.map(() => 1);
+    const d = a.dilation;
     const inSh = ctx.inShapes[0];
     let exact = true;
     const perAxis: Step[][] = [

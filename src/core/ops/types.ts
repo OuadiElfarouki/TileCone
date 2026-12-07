@@ -212,8 +212,8 @@ interface OpSpecHooks {
    *
    * Several operations are one implementation behind many names: `relu` and
    * `gelu` are both `elementwise`, `sum` and `amax` are both `reduce`, and a
-   * barrier is `opaque` standing in for something with a name of its own. The registry name is the right identity for dispatch and the wrong one
-   * for a card, which was reading "elementwise" over a node whose source line
+   * barrier is `opaque` standing in for something with a name of its own. The
+   * registry name is the right identity for dispatch and the wrong one for a card, which was reading "elementwise" over a node whose source line
    * said `relu`. Derived from the attributes rather than stored beside them, so
    * an edit to the attributes cannot leave a stale label behind.
    */
@@ -227,13 +227,6 @@ interface OpSpecHooks {
 
   /** Which parts of each output does this single input box influence? One Region per output. */
   forward(inSlot: number, inBox: Box, ctx: OpCtx): Region[];
-
-  /**
-   * Ground-truth pointwise semantics for the brute-force oracle: the exact input
-   * elements (per input slot) that one output element reads. Must be derived from
-   * the op's mathematical definition, not from `backward`.
-   */
-  oracleDeps(outSlot: number, outIndex: number[], ctx: OpCtx): number[][][];
 
   /**
    * Which elements of input `otherSlot` are combined with this box of input
@@ -271,29 +264,15 @@ interface OpSpecHooks {
   coaccessSeparable?: true;
 
   /**
-   * Ground truth for entanglement: one entry per term the operation evaluates
-   * for this output element, each naming the element every input contributes.
-   *
-   * `null` for a slot means that term reads nothing from it, which padding
-   * makes real. Derived from the definition, never from `coaccess`, on the same
-   * principle as `oracleDeps`.
-   *
-   * Distinct from `oracleDeps` because that flattens terms away: it says a
-   * whole row of `A` and a whole column of `B` reach one output, not which
-   * element of each was multiplied by which.
-   */
-  oracleTerms?(outSlot: number, outIndex: number[], ctx: OpCtx): (number[] | null)[][];
-
-  /**
    * How many elements of this output box read each element of input `inSlot`:
-   * the relation `oracleDeps` states, counted per input element instead of
-   * unioned. `backward` says which elements are read; this says how many
+   * the dependency relation, counted per input element instead of unioned.
+   * `backward` says which elements are read; this says how many
    * outputs read each one, which is the difference between an element used
    * once and one a tile reuses.
    *
    * Counted over output elements, not over terms: an output reading an element
-   * through several terms of its own computation counts it once, as
-   * `oracleDeps` lists it once. Its support must be `backward`'s region.
+   * through several terms of its own computation counts it once. Its support
+   * must be `backward`'s region.
    *
    * An operation that declares `readsOnce` needs no hook. Omitting both falls
    * back to the box's element count on every element of `backward`'s region,
@@ -428,13 +407,6 @@ type FlopsHook =
     };
 
 export type OpSpec = OpSpecHooks & FlopsHook;
-
-/** The number of elements in a box. */
-export function boxElements(b: Box): number {
-  let n = 1;
-  for (const I of b) n *= Math.max(0, I.hi - I.lo);
-  return n;
-}
 
 /**
  * Require all inputs to share one dtype and apply it to every inferred output.

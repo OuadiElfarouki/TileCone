@@ -1,8 +1,8 @@
 import { ResolvedGraph, Tensor } from "./graph";
 import { DTYPE_BYTES } from "./dtypes";
-import { getOp, opLabel } from "./ops/index";
-import { Layout, OpCtx, rowMajor } from "./ops/types";
-import { PropResult } from "./propagate";
+import { opLabel } from "./ops/index";
+import { Layout, rowMajor } from "./ops/types";
+import { nodeContext, PropResult } from "./propagate";
 import { Region, count, formatBoxIndices, regionOverlap } from "./region";
 import { elementCount } from "./shapes";
 
@@ -239,11 +239,10 @@ function viewLayouts(graph: ResolvedGraph): {
   const layouts = new Map<string, Layout>();
   const views = new Set<string>();
   for (const node of graph.topo) {
-    const spec = getOp(node.op)!;
-    const inShapes = graph.shapesOf(node.inputs);
-    const input = layouts.get(node.inputs[0]) ?? rowMajor(inShapes[0]?.length ?? 0);
+    const { spec, ctx } = nodeContext(graph, node.id);
+    const input = layouts.get(node.inputs[0]) ?? rowMajor(ctx.inShapes[0]?.length ?? 0);
     const result = spec.layout && node.inputs.length === 1 && node.outputs.length === 1
-      ? spec.layout({ inShapes, outShapes: graph.shapesOf(node.outputs), attrs: node.attrs }, input)
+      ? spec.layout(ctx, input)
       : "copy";
     if (result !== "copy") views.add(node.id);
     for (const out of node.outputs)
@@ -295,12 +294,7 @@ export function flopsOver(
   const { views } = layoutsOf(graph);
   for (const node of graph.topo) {
     if (views.has(node.id)) continue;
-    const spec = getOp(node.op)!;
-    const ctx: OpCtx = {
-      inShapes: graph.shapesOf(node.inputs),
-      outShapes: graph.shapesOf(node.outputs),
-      attrs: node.attrs,
-    };
+    const { spec, ctx } = nodeContext(graph, node.id);
     node.outputs.forEach((tid, slot) => {
       const region = regions.get(tid)?.region;
       if (!region) return;

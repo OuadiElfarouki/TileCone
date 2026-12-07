@@ -1,4 +1,4 @@
-import { dtypeList, int, optional, shapeList, text } from "./kinds";
+import { dtypeList, optional, shapeList, text } from "./kinds";
 import { fromBox, Region } from "../region";
 import { resolveShape, Shape } from "../shapes";
 import { promoteDTypes, DType } from "../dtypes";
@@ -58,32 +58,13 @@ type OpaqueAttrs = {
    * inferred safely from its inputs.
    */
   dtypes?: (DType | null)[];
-  /**
-   * Where the operation came from, kept because the name alone is ambiguous.
-   *
-   * `domain` distinguishes a vendor's `Attention` from anyone else's, `opset`
-   * says which version of the operation was meant - the same name means
-   * different things across versions, and what is a barrier at one opset may be
-   * mappable at another - and `sourceName` is the operation's own name in the
-   * model it came from, which can differ from the node id. None of it changes what the barrier claims; all of it is what a
-   * reader needs to decide whether implementing this operation is worth it.
-   */
-  domain?: string;
-  opset?: number;
-  sourceName?: string;
 };
 
 const attrs = {
   op: text({ nonEmpty: true }),
   shapes: shapeList(),
   dtypes: optional(dtypeList()),
-  domain: optional(text()),
-  opset: optional(int({ min: 1 })),
-  sourceName: optional(text()),
 };
-
-/** ONNX's default domain, written either way, where an operation needs no qualifier. */
-const DEFAULT_DOMAINS = ["", "ai.onnx"];
 
 const attrsOf = (attrs: Attrs) => attrs as unknown as OpaqueAttrs;
 
@@ -94,19 +75,9 @@ const whole = (shape: number[], reason: string): Region => ({
   reasons: [reason],
 });
 
-/**
- * The operation's name, qualified by its domain only where that says something.
- *
- * One helper for the card, the approximation reason and the note, so a reader
- * who sees `com.microsoft.Attention` on a tensor's reasons finds the same words
- * on the operation that put it there.
- */
-const qualifiedName = (attrs: Attrs): string => {
-  const { op, domain } = attrsOf(attrs);
-  return domain && !DEFAULT_DOMAINS.includes(domain) ? `${domain}.${op}` : op;
-};
+const opName = (attrs: Attrs): string => attrsOf(attrs).op;
 
-const reasonFor = (attrs: Attrs) => `opaque op "${qualifiedName(attrs)}"`;
+const reasonFor = (attrs: Attrs) => `opaque op "${opName(attrs)}"`;
 
 export const opaqueOp: OpSpec = {
   name: "opaque",
@@ -117,10 +88,7 @@ export const opaqueOp: OpSpec = {
      it does not. The arity still admits it, so such a node has a
      representation rather than being dropped. */
   arity: { inputs: { min: 0 }, outputs: { min: 1 } },
-  // Qualified only where the qualifier carries information. Every ordinary
-  // operation is in the default domain, and prefixing all of them would cost
-  // card width to say nothing.
-  displayName: qualifiedName,
+  displayName: opName,
 
   validateArity(_inputCount, outputCount, attrs) {
     const { shapes, dtypes } = attrsOf(attrs);
@@ -160,22 +128,6 @@ export const opaqueOp: OpSpec = {
   forward: (_inSlot, _inBox, ctx) =>
     ctx.outShapes.map((shape) => whole(shape, reasonFor(ctx.attrs))),
 
-  /* The oracle's ground truth is the definition this op is given, not a guess
-     at the operation it stands for: every output element reads every input
-     element. The regions above equal that set rather than exceeding it, and are
-     still marked inexact - they bound an unknown operation, and saying "exact"
-     would assert that a real batch norm genuinely reads its whole input. */
-  oracleDeps: (_outSlot, _outIndex, ctx) =>
-    ctx.inShapes.map((shape) => {
-      const deps: number[][] = [];
-      const walk = (axis: number, index: number[]) => {
-        if (axis === shape.length) return void deps.push(index.slice());
-        for (let v = 0; v < shape[axis]; v++) walk(axis + 1, [...index, v]);
-      };
-      walk(0, []);
-      return deps;
-    }),
-
   /* Unknown work, reported as none - and declared as unknown, so that "none"
      is never summed into a total as if it were a measurement. See the note in
      the header. */
@@ -183,8 +135,7 @@ export const opaqueOp: OpSpec = {
   flopsPerElement: () => 0,
 
   dependencyNote: (ctx) => {
-    const attrs = attrsOf(ctx.attrs);
-    const op = qualifiedName(ctx.attrs);
+    const op = opName(ctx.attrs);
     // A barrier that reads nothing bounds nothing: there are no inputs to widen
     // to, so the claim is not an over-approximation and saying "read in full"
     // would describe operands it does not have. What a reader needs to know is
@@ -204,8 +155,7 @@ export const opaqueOp: OpSpec = {
       text:
         ` ${op} is carried as a barrier: its semantics are not modelled, so one output element` +
         ` is assumed to read every input element in full. Everything through it is a bound, and` +
-        ` its own arithmetic is not counted.` +
-        (attrs.opset !== undefined ? ` Source opset ${attrs.opset}.` : ""),
+        ` its own arithmetic is not counted.`,
       key: `opaque:${op}`,
       subject: ctx.outIds[0] ?? ctx.inIds[0],
       severity: 3,

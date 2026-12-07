@@ -1,4 +1,4 @@
-import { int, oneOf } from "./kinds";
+import { oneOf } from "./kinds";
 import { Box, empty, fromBox, iv } from "../region";
 import { OpCtx, OpSpec } from "./types";
 import { DType, dtypeFamily, promoteDTypes } from "../dtypes";
@@ -105,16 +105,11 @@ export function broadcastFanOut(outBox: Box, inShape: number[]): number {
   return readers;
 }
 
-export function broadcastOracleIndex(outIndex: number[], inShape: number[]): number[] {
-  const off = outIndex.length - inShape.length;
-  return inShape.map((e, ax) => (e === 1 ? 0 : outIndex[ax + off]));
-}
-
 export const elementwiseOp: OpSpec = {
   name: "elementwise",
   pointwise: true,
   displayName: (attrs) => attrs.fn as string,
-  attrs: { fn: oneOf(ELEMENTWISE_FN_NAMES), nary: int({ min: 1 }) },
+  attrs: { fn: oneOf(ELEMENTWISE_FN_NAMES) },
   arity: { inputs: { min: 1 }, outputs: 1 },
   inferAxisNames: (inNames, ctx) => [
     broadcastAxisNames(inNames, ctx.inShapes, ctx.outShapes[0]),
@@ -122,12 +117,9 @@ export const elementwiseOp: OpSpec = {
   inferSymShapes: (inSyms, ctx, comparison) => [broadcastSymShape(inSyms, ctx, comparison)],
   symEqualities: broadcastSymEqualities,
   validateArity: (inputCount, _outputCount, attrs) => {
-    const nary = attrs.nary as number;
-    if (nary !== inputCount)
-      throw new Error(`nary=${nary} does not match ${inputCount} input${inputCount === 1 ? "" : "s"}`);
-    // The function's own arity, which `nary` alone never checked: `relu(a, b)`
-    // and `div(a, b, c)` both used to resolve and quietly compute something the
-    // author did not write.
+    // The function's own arity: without this check `relu(a, b)` and
+    // `div(a, b, c)` would resolve and compute something the author did not
+    // write.
     const fn = attrs.fn as string;
     const shape = ELEMENTWISE_FNS[fn];
     if (!shape) return; // unknown fn is already an attribute error
@@ -158,8 +150,6 @@ export const elementwiseOp: OpSpec = {
   forward: (inSlot, inBox, ctx) => [
     fromBox(broadcastForwardBox(inBox, ctx.inShapes[inSlot], ctx.outShapes[0])),
   ],
-  oracleDeps: (_slot, outIndex, ctx) =>
-    ctx.inShapes.map((sh) => [broadcastOracleIndex(outIndex, sh)]),
   multiplicity: (_slot, outBox, inSlot, ctx) => {
     const sh = ctx.inShapes[inSlot];
     return uniformTally(fromBox(broadcastBackwardBox(outBox, sh)), broadcastFanOut(outBox, sh));
@@ -174,9 +164,6 @@ export const elementwiseOp: OpSpec = {
     return fromBox(broadcastBackwardBox(out, other));
   },
   coaccessSeparable: true,
-  oracleTerms: (_slot, outIndex, ctx) => [
-    ctx.inShapes.map((sh) => broadcastOracleIndex(outIndex, sh)),
-  ],
   flopsPerElement: (_slot, ctx) => elementwiseFlopsPerElement(ctx),
 };
 

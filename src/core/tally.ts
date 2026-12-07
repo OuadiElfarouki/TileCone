@@ -25,7 +25,7 @@
  * a region has, stated per element.
  */
 
-import { Box, Region, disjointify, isEmpty, iv } from "./region";
+import { Box, Region, boxVolume, disjointify, isEmpty, iv, sweepSlabs } from "./region";
 
 export type Piece = Readonly<{ box: Box; count: number }>;
 
@@ -40,12 +40,6 @@ export type Step = Readonly<{ lo: number; hi: number; count: number }>;
 
 const mergeReasons = (...lists: (readonly string[])[]): string[] =>
   [...new Set(lists.flat())].sort();
-
-function boxVolume(b: Box): number {
-  let v = 1;
-  for (const i of b) v *= Math.max(0, i.hi - i.lo);
-  return v;
-}
 
 export function emptyTally(): Tally {
   return { pieces: [], exact: true, reasons: [] };
@@ -225,41 +219,9 @@ function levelVolumes(pieces: readonly Piece[], axes: number[], scale: number, o
     return;
   }
 
-  let sweepAxis = axes[0];
-  let fewest = Infinity;
-  for (const axis of axes) {
-    const endpoints = new Set<number>();
-    for (const p of pieces) {
-      endpoints.add(p.box[axis].lo);
-      endpoints.add(p.box[axis].hi);
-    }
-    if (endpoints.size < fewest) {
-      fewest = endpoints.size;
-      sweepAxis = axis;
-    }
-  }
-  const events = new Map<number, { add: Piece[]; remove: Piece[] }>();
-  const at = (c: number) => {
-    let e = events.get(c);
-    if (!e) events.set(c, (e = { add: [], remove: [] }));
-    return e;
-  };
-  for (const p of pieces) {
-    if (p.box[sweepAxis].hi <= p.box[sweepAxis].lo) continue;
-    at(p.box[sweepAxis].lo).add.push(p);
-    at(p.box[sweepAxis].hi).remove.push(p);
-  }
-  const coordinates = [...events.keys()].sort((a, b) => a - b);
-  const remaining = axes.filter((axis) => axis !== sweepAxis);
-  const active = new Set<Piece>();
-  let previous = coordinates[0];
-  for (const c of coordinates) {
-    if (c > previous && active.size) levelVolumes([...active], remaining, scale * (c - previous), out);
-    const e = events.get(c)!;
-    for (const p of e.remove) active.delete(p);
-    for (const p of e.add) active.add(p);
-    previous = c;
-  }
+  sweepSlabs(pieces, (p) => p.box, axes, (active, remaining, _axis, lo, hi) =>
+    levelVolumes(active, remaining, scale * (hi - lo), out)
+  );
 }
 
 /** How a tally's counts are distributed over the elements it covers. */
@@ -323,44 +285,11 @@ export function tallyLevels(t: Tally, maxPieces = 16384): { pieces: Piece[]; com
     if (active.length === 0) return;
     if (axes.length === 0) return emit(active.reduce((n, p) => n + p.count, 0), null);
     if (active.length === 1) return emit(active[0].count, active[0].box);
-    let sweepAxis = axes[0];
-    let fewest = Infinity;
-    for (const axis of axes) {
-      const endpoints = new Set<number>();
-      for (const p of active) {
-        endpoints.add(p.box[axis].lo);
-        endpoints.add(p.box[axis].hi);
-      }
-      if (endpoints.size < fewest) {
-        fewest = endpoints.size;
-        sweepAxis = axis;
-      }
-    }
-    const events = new Map<number, { add: Piece[]; remove: Piece[] }>();
-    const at = (c: number) => {
-      let e = events.get(c);
-      if (!e) events.set(c, (e = { add: [], remove: [] }));
-      return e;
-    };
-    for (const p of active) {
-      at(p.box[sweepAxis].lo).add.push(p);
-      at(p.box[sweepAxis].hi).remove.push(p);
-    }
-    const coordinates = [...events.keys()].sort((a, b) => a - b);
-    const remaining = axes.filter((axis) => axis !== sweepAxis);
-    const live = new Set<Piece>();
-    let previous = coordinates[0];
-    for (const c of coordinates) {
-      if (c > previous && live.size) {
-        prefix[sweepAxis] = iv(previous, c);
-        build([...live], remaining);
-        prefix[sweepAxis] = undefined;
-      }
-      const e = events.get(c)!;
-      for (const p of e.remove) live.delete(p);
-      for (const p of e.add) live.add(p);
-      previous = c;
-    }
+    sweepSlabs(active, (p) => p.box, axes, (live, remaining, axis, lo, hi) => {
+      prefix[axis] = iv(lo, hi);
+      build(live, remaining);
+      prefix[axis] = undefined;
+    });
   };
   try {
     build(pieces, Array.from({ length: rank }, (_, axis) => axis));

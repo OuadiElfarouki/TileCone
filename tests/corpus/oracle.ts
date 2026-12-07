@@ -1,7 +1,8 @@
 /**
  * Brute-force ground truth (IDEA.md §8): every element of EVERY tensor gets a
  * fresh global id; id-sets are propagated forward through the graph using each
- * op's pointwise `oracleDeps` semantics (never its box-level backward rule).
+ * op's pointwise dependencies from `op-oracles.ts` (never its box-level
+ * backward rule).
  * An element's id-set = its own id + all transitive upstream ids, so the true
  * dependency region of a selection on any tensor falls out by membership tests.
  *
@@ -12,11 +13,11 @@
  * rather than derived from the propagator.
  */
 
-import { ResolvedGraph } from "../../src/core/graph";
-import { getOp } from "../../src/core/ops/index";
+import { ResolvedGraph, shapesOf } from "../../src/core/graph";
 import { OpCtx } from "../../src/core/ops/types";
 import { disjointify, Region } from "../../src/core/region";
 import { Tally } from "../../src/core/tally";
+import { oracleDeps, oracleTerms } from "./op-oracles";
 
 /** Every element of a region, once each. Exhaustive: test-sized regions only. */
 export function* points(r: Region): Generator<number[]> {
@@ -90,10 +91,10 @@ export function computeOracle(
     sets.set(t.id, arr);
   }
   for (const node of g.topo) {
-    const spec = getOp(node.op)!;
+    const deps = oracleDeps(node.op);
     const ctx: OpCtx = {
-      inShapes: g.shapesOf(node.inputs),
-      outShapes: g.shapesOf(node.outputs),
+      inShapes: shapesOf(g, node.inputs),
+      outShapes: shapesOf(g, node.outputs),
       attrs: node.attrs,
     };
     node.outputs.forEach((outId, slot) => {
@@ -102,8 +103,7 @@ export function computeOracle(
       const outSets = sets.get(outId)!;
       for (let f = 0; f < outN; f++) {
         const outIdx = unflatIndex(f, outShape);
-        const deps = spec.oracleDeps(slot, outIdx, ctx);
-        deps.forEach((tuples, inSlot) => {
+        deps(slot, outIdx, ctx).forEach((tuples, inSlot) => {
           const inId = node.inputs[inSlot];
           const inShape = g.tensors[inId].resolved!;
           const inSets = sets.get(inId)!;
@@ -177,9 +177,9 @@ export function regionToFlatSet(r: Region, shape: number[]): Set<number> {
  * Brute-force entanglement: which elements of `otherSlot` are combined with
  * `selRegion` on `fromSlot`, at one node.
  *
- * Built from `oracleTerms`, the operation's own statement of what each term
- * combines, and never from `coaccess` - the same separation that keeps
- * `oracleDeps` independent of `backward`. Enumerating every output element and
+ * Built from the operation's oracle terms, its own statement of what each term
+ * combines, and never from `coaccess` - the same separation that keeps the
+ * oracle's dependencies independent of `backward`. Enumerating every output element and
  * every term is exactly what makes this ground truth and exactly what makes it
  * unusable outside a test.
  */
@@ -193,11 +193,11 @@ export function truthEntangled(
   outputs?: Region
 ): Set<number> {
   const node = g.topo.find((n) => n.id === nodeId)!;
-  const spec = getOp(node.op)!;
-  if (!spec.oracleTerms) throw new Error(`${node.op}: no oracleTerms to check against`);
+  const terms = oracleTerms(node.op);
+  if (!terms) throw new Error(`${node.op}: no oracle terms to check against`);
   const ctx: OpCtx = {
-    inShapes: g.shapesOf(node.inputs),
-    outShapes: g.shapesOf(node.outputs),
+    inShapes: shapesOf(g, node.inputs),
+    outShapes: shapesOf(g, node.outputs),
     attrs: node.attrs,
   };
   const fromShape = ctx.inShapes[fromSlot];
@@ -211,7 +211,7 @@ export function truthEntangled(
     const within = outputs && slot === 0 ? regionToFlatSet(outputs, outShape) : null;
     for (let f = 0; f < n; f++) {
       if (within && !within.has(f)) continue;
-      for (const term of spec.oracleTerms!(slot, unflatIndex(f, outShape), ctx)) {
+      for (const term of terms(slot, unflatIndex(f, outShape), ctx)) {
         const mine = term[fromSlot];
         const theirs = term[otherSlot];
         if (!mine || !theirs) continue;

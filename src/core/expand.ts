@@ -73,10 +73,10 @@ export function expandNode(g: Graph, nodeId: string): Graph {
     const e = mk("exp", [], x);
     const s = mk("sum", [], x);
     op("n0", "reduce", [x.id], [m.id], { fn: "max", axes: [axis], keepdim: true });
-    op("n1", "elementwise", [x.id, m.id], [xm.id], { fn: "subtract", nary: 2 });
-    op("n2", "elementwise", [xm.id], [e.id], { fn: "exp", nary: 1 });
+    op("n1", "elementwise", [x.id, m.id], [xm.id], { fn: "subtract" });
+    op("n2", "elementwise", [xm.id], [e.id], { fn: "exp" });
     op("n3", "reduce", [e.id], [s.id], { fn: "sum", axes: [axis], keepdim: true });
-    op("n4", "elementwise", [e.id, s.id], [y], { fn: "divide", nary: 2 });
+    op("n4", "elementwise", [e.id, s.id], [y], { fn: "divide" });
   } else if (node.op === "normalize") {
     const kind = attrs.kind as string;
     const axes = attrs.axes as number[];
@@ -97,29 +97,29 @@ export function expandNode(g: Graph, nodeId: string): Graph {
       const rstd = mk("rstd", [], x);
       xn = mk("xn", [], x);
       op("n0", "reduce", [x.id], [mean.id], { fn: "mean", axes, keepdim: true });
-      op("n1", "elementwise", [x.id, mean.id], [xc.id], { fn: "subtract", nary: 2 });
-      op("n2", "elementwise", [xc.id, xc.id], [sq.id], { fn: "multiply", nary: 2 });
+      op("n1", "elementwise", [x.id, mean.id], [xc.id], { fn: "subtract" });
+      op("n2", "elementwise", [xc.id, xc.id], [sq.id], { fn: "multiply" });
       op("n3", "reduce", [sq.id], [vr.id], { fn: "mean", axes, keepdim: true });
-      op("n4", "elementwise", [vr.id], [rstd.id], { fn: "rsqrt", nary: 1 });
-      op("n5", "elementwise", [xc.id, rstd.id], [xn.id], { fn: "multiply", nary: 2 });
+      op("n4", "elementwise", [vr.id], [rstd.id], { fn: "rsqrt" });
+      op("n5", "elementwise", [xc.id, rstd.id], [xn.id], { fn: "multiply" });
     } else {
       const sq = mk("sq", [], x);
       const ms = mk("ms", [], x);
       const rstd = mk("rstd", [], x);
       xn = mk("xn", [], x);
-      op("n0", "elementwise", [x.id, x.id], [sq.id], { fn: "multiply", nary: 2 });
+      op("n0", "elementwise", [x.id, x.id], [sq.id], { fn: "multiply" });
       op("n1", "reduce", [sq.id], [ms.id], { fn: "mean", axes, keepdim: true });
-      op("n2", "elementwise", [ms.id], [rstd.id], { fn: "rsqrt", nary: 1 });
-      op("n3", "elementwise", [x.id, rstd.id], [xn.id], { fn: "multiply", nary: 2 });
+      op("n2", "elementwise", [ms.id], [rstd.id], { fn: "rsqrt" });
+      op("n3", "elementwise", [x.id, rstd.id], [xn.id], { fn: "multiply" });
     }
     let cur = xn.id;
     if (wid) {
       const scaled = hasBias ? mk("scaled", [], x) : undefined;
       const target = scaled ? scaled.id : y;
-      op("n6", "elementwise", [cur, wid], [target], { fn: "multiply", nary: 2 });
+      op("n6", "elementwise", [cur, wid], [target], { fn: "multiply" });
       cur = target;
     }
-    if (bid) op("n7", "elementwise", [cur, bid], [y], { fn: "add", nary: 2 });
+    if (bid) op("n7", "elementwise", [cur, bid], [y], { fn: "add" });
     if (!wid && !bid) op("n8", "identity", [cur], [y], {});
   } else {
     throw new Error(`op "${node.op}" is not expandable`);

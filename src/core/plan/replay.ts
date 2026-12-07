@@ -27,8 +27,7 @@
 import { linearRangeToBoxes } from "../ops/reshape";
 import { coaccessWithin } from "../entangle";
 import { nodeById, producerNode, type Node } from "../graph";
-import type { BoundedCone } from "../propagate";
-import { getOp } from "../ops/index";
+import { type BoundedCone, nodeContext } from "../propagate";
 import { canonicalize, count, fromBox, intersect, isEmpty, markInexact, Region } from "../region";
 import { readOrder } from "./interfaces";
 import { planLimitsOf, type PlanLimits } from "./limits";
@@ -496,8 +495,7 @@ function steppedReplay(
           return carried.get(input) ?? null;
         });
         if (blocks.every((b) => !b)) continue;
-        const spec = getOp(node.op)!;
-        const ctx = { inShapes: graph.shapesOf(node.inputs), outShapes: graph.shapesOf(node.outputs), attrs: node.attrs };
+        const { spec, ctx } = nodeContext(graph, node.id);
         for (const [outSlot, out] of node.outputs.entries()) {
           const outputs = cone.tensors.get(out)?.region;
           // Each output can independently be fused, tiled, or outside this task.

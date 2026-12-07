@@ -187,9 +187,3 @@ export function spansReduced(d: IterationDomain, iterBox: Box): boolean {
   );
 }
 
-/** The number of terms in an iteration box. */
-export function iterationVolume(iterBox: Box): number {
-  let n = 1;
-  for (const I of iterBox) n *= Math.max(0, I.hi - I.lo);
-  return n;
-}

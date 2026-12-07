@@ -6,7 +6,6 @@ import {
   broadcastBackwardBox,
   broadcastFanOut,
   broadcastForwardBox,
-  broadcastOracleIndex,
 } from "./elementwise";
 import { OpCtx, OpSpec, SymEquality, uniformDTypeOutputs } from "./types";
 import { limitsOf } from "./limits";
@@ -53,13 +52,8 @@ export const transposeOp: OpSpec = {
     (ctx.attrs as { perm: number[] }).perm.map((axis) => inSyms[0][axis]),
   ],
   inferDTypes: uniformDTypeOutputs("permute_dims"),
-  inferShapes: (inShapes, attrs) => {
-    const perm = attrs.perm as number[];
-    const sh = inShapes[0];
-    if (perm.length !== sh.length || [...perm].sort((x, y) => x - y).some((v, i) => v !== i))
-      throw new Error(`permute_dims: bad perm [${perm}] for rank ${sh.length}`);
-    return [perm.map((p) => sh[p])];
-  },
+  // The permutation kind has already checked that `perm` names every axis once.
+  inferShapes: (inShapes, attrs) => [(attrs.perm as number[]).map((p) => inShapes[0][p])],
   backward: (_s, outBox, ctx) => {
     const perm = ctx.attrs.perm as number[];
     const inBox: { lo: number; hi: number }[] = new Array(perm.length);
@@ -69,12 +63,6 @@ export const transposeOp: OpSpec = {
   forward: (_s, inBox, ctx) => {
     const perm = ctx.attrs.perm as number[];
     return [fromBox(perm.map((p) => ({ ...inBox[p] })))];
-  },
-  oracleDeps: (_s, outIndex, ctx) => {
-    const perm = ctx.attrs.perm as number[];
-    const inIdx: number[] = new Array(perm.length);
-    perm.forEach((p, i) => (inIdx[p] = outIndex[i]));
-    return [[inIdx]];
   },
   readsOnce: true,
   boxToBox: true,
@@ -166,10 +154,6 @@ export const sliceOp: OpSpec = {
     }
     return [fromBox(b)];
   },
-  oracleDeps: (_s, outIndex, ctx) => {
-    const { starts, steps } = ctx.attrs as SliceAttrs;
-    return [[outIndex.map((o, ax) => starts[ax] + o * steps[ax])]];
-  },
   readsOnce: true,
   // A stride above one reads separate elements, not a box.
   boxToBox: (ctx) => (ctx.attrs as SliceAttrs).steps.every((step) => step === 1),
@@ -181,15 +165,6 @@ export const sliceOp: OpSpec = {
 // ---------------------------------------------------------------------- pad
 
 type PadAttrs = { pads: [number, number][]; mode: "constant" | "reflect" | "edge" };
-
-/** Per-axis input indices an output index depends on; null => padding constant (no dep). */
-function padAxisPreimage(o: number, lo: number, n: number, mode: PadAttrs["mode"]): number | null {
-  const j = o - lo;
-  if (j >= 0 && j < n) return j;
-  if (mode === "constant") return null;
-  if (mode === "edge") return j < 0 ? 0 : n - 1;
-  return j < 0 ? -j : 2 * n - 2 - j; // reflect
-}
 
 export const padOp: OpSpec = {
   name: "pad",
@@ -273,17 +248,6 @@ export const padOp: OpSpec = {
       perAxis.push(mergeIntervalList(list));
     }
     return [canonicalize({ boxes: productBoxes(perAxis), exact: true, reasons: [] })];
-  },
-  oracleDeps: (_s, outIndex, ctx) => {
-    const { pads, mode } = ctx.attrs as PadAttrs;
-    const inShape = ctx.inShapes[0];
-    const idx: number[] = [];
-    for (let ax = 0; ax < inShape.length; ax++) {
-      const v = padAxisPreimage(outIndex[ax], pads[ax][0], inShape[ax], mode);
-      if (v === null) return [[]]; // constant padding: no dependency
-      idx.push(v);
-    }
-    return [[idx]];
   },
   /* Per axis, the interior reads each element once and a padded segment reads
      according to the mode: edge reads the edge element once per padded
@@ -401,42 +365,12 @@ export const concatOp: OpSpec = {
     const b = inBox.map((I, i) => (i === ax ? iv(I.lo + ofs, I.hi + ofs) : { ...I }));
     return [fromBox(b)];
   },
-  oracleDeps: (_s, outIndex, ctx) => {
-    const ax = ctx.attrs.axis as number;
-    const deps: number[][][] = ctx.inShapes.map(() => []);
-    let ofs = 0;
-    for (let k = 0; k < ctx.inShapes.length; k++) {
-      const e = ctx.inShapes[k][ax];
-      if (outIndex[ax] >= ofs && outIndex[ax] < ofs + e) {
-        const idx = outIndex.slice();
-        idx[ax] -= ofs;
-        deps[k].push(idx);
-        break;
-      }
-      ofs += e;
-    }
-    return deps;
-  },
   readsOnce: true,
   /* Nothing is ever combined: each output element comes from exactly one
      operand, so a concat places its inputs side by side rather than mixing
      them. Empty is the answer, and a useful one - it says a kernel can write
      the pieces independently. */
   coaccess: (_slot, _box, otherSlot, ctx) => empty(ctx.inShapes[otherSlot].length),
-  oracleTerms: (_s, outIndex, ctx) => {
-    const ax = ctx.attrs.axis as number;
-    let ofs = 0;
-    for (let k = 0; k < ctx.inShapes.length; k++) {
-      const e = ctx.inShapes[k][ax];
-      if (outIndex[ax] >= ofs && outIndex[ax] < ofs + e) {
-        const idx = outIndex.slice();
-        idx[ax] -= ofs;
-        return [ctx.inShapes.map((_sh, slot) => (slot === k ? idx : null))];
-      }
-      ofs += e;
-    }
-    return [];
-  },
   flopsPerElement: zero,
 };
 
@@ -513,13 +447,6 @@ export const splitOp: OpSpec = {
     }
     return out;
   },
-  oracleDeps: (outSlot, outIndex, ctx) => {
-    const ax = ctx.attrs.axis as number;
-    const ofs = splitSizes(ctx, ax).slice(0, outSlot).reduce((a, b) => a + b, 0);
-    const idx = outIndex.slice();
-    idx[ax] += ofs;
-    return [[idx]];
-  },
   readsOnce: true,
   flopsPerElement: zero,
 };
@@ -566,7 +493,6 @@ export const expandOp: OpSpec = {
   forward: (_s, inBox, ctx) => [
     fromBox(broadcastForwardBox(inBox, ctx.inShapes[0], ctx.outShapes[0])),
   ],
-  oracleDeps: (_s, outIndex, ctx) => [[broadcastOracleIndex(outIndex, ctx.inShapes[0])]],
   multiplicity: (_s, outBox, _inSlot, ctx) => {
     const sh = ctx.inShapes[0];
     return uniformTally(fromBox(broadcastBackwardBox(outBox, sh)), broadcastFanOut(outBox, sh));
@@ -590,7 +516,6 @@ export function identityLike(name: string): OpSpec {
     inferShapes: (inShapes) => [inShapes[0].slice()],
     backward: (_s, outBox) => [fromBox(outBox.map((I) => ({ ...I })))],
     forward: (_s, inBox) => [fromBox(inBox.map((I) => ({ ...I })))],
-    oracleDeps: (_s, outIndex) => [[outIndex.slice()]],
     readsOnce: true,
     pointwise: true,
     flopsPerElement: zero,

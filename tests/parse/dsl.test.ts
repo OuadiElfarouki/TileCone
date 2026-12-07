@@ -456,9 +456,9 @@ describe("numeric literals", () => {
 
 describe("toDSL keeps what the call does not already say", () => {
   it("refuses to print a node with an attribute no parameter writes", () => {
-    // `fn` and `nary` are recovered from the call itself; anything else must
+    // `fn` is recovered from the call itself; anything else must
     // have a parameter, or expanding a composite and recompiling would lose it.
-    const graph = G({ X: [4] }, [["n", "elementwise", ["X"], ["Y"], { fn: "relu", nary: 1, alpha: 0.2 }]]);
+    const graph = G({ X: [4] }, [["n", "elementwise", ["X"], ["Y"], { fn: "relu", alpha: 0.2 }]]);
     expect(() => toDSL(graph)).toThrow('relu() has no parameter for the elementwise attribute "alpha"');
   });
 });

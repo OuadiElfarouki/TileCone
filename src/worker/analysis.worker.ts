@@ -1,4 +1,4 @@
-import { hydrateResolvedGraph, type ResolvedGraph } from "../core/graph";
+import type { ResolvedGraph } from "../core/graph";
 import { compileArtifact, layoutArtifact, planArtifact, planRestoreArtifact, replayArtifact, sweepArtifact } from "./analysis-jobs";
 import type { AnalysisRequest, AnalysisResponse } from "./analysis-protocol";
 
@@ -14,7 +14,7 @@ host.onmessage = ({ data }) => {
   try {
     if (data.kind === "register") {
       graphs.clear();
-      graphs.set(data.graphId, hydrateResolvedGraph(data.graph));
+      graphs.set(data.graphId, data.graph);
       host.postMessage({ id: data.id, kind: "registered", graphId: data.graphId });
       return;
     }
@@ -36,7 +36,7 @@ host.onmessage = ({ data }) => {
 
     let graph = data.graphId === null ? undefined : graphs.get(data.graphId);
     if (!graph && data.graph) {
-      graph = hydrateResolvedGraph(data.graph);
+      graph = data.graph;
       if (data.graphId !== null) {
         graphs.clear();
         graphs.set(data.graphId, graph);

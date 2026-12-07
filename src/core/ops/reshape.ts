@@ -305,19 +305,6 @@ export const reshapeOp: OpSpec = {
   forward: (_s, inBox, ctx) => [
     reshapeMapBox(inBox, ctx.inShapes[0], ctx.outShapes[0], limitsOf(ctx).reshapeRuns, limitsOf(ctx).maxBoxes),
   ],
-  oracleDeps: (_s, outIndex, ctx) => {
-    const outSt = strides(ctx.outShapes[0]);
-    const inSt = strides(ctx.inShapes[0]);
-    let lin = 0;
-    outIndex.forEach((v, ax) => (lin += v * outSt[ax]));
-    const idx = inSt.map((s, ax) => {
-      const v = Math.floor(lin / s);
-      lin -= v * s;
-      void ax;
-      return v;
-    });
-    return [[idx]];
-  },
   readsOnce: true,
   // Row-major order is unchanged by a reshape, so a row-major input needs no
   // data movement. Anything else is charged as a copy: merging axes that a

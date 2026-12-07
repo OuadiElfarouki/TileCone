@@ -95,11 +95,7 @@ const elementwise = Object.entries(ELEMENTWISE_FNS).map(([fn, spec]) =>
         ? [input("x1"), input("x2")]
         : // Associative: more operands than two mean the same as a chain.
           [input("x1"), input("x2"), variadic("more")],
-    {
-      implied: { fn },
-      fromInputs: ({ count }) => ({ nary: count }),
-      inputAttrs: ["nary"],
-    }
+    { implied: { fn } }
   )
 );
 
@@ -190,9 +186,6 @@ export const SIGNATURES: readonly Signature[] = [
     attr("op"),
     attr("shapes"),
     attr("dtypes"),
-    attr("domain"),
-    attr("opset"),
-    attr("source_name", "sourceName"),
   ]),
 ];
 
@@ -303,6 +296,5 @@ export const FOREIGN_KEYWORDS: Readonly<Record<string, readonly string[]>> = {
   pads: ["padding", "pad_width"],
   padding: ["pad_width"],
   indexValues: ["index_values"],
-  sourceName: ["source_name"],
   equation: ["subscripts"],
 };

@@ -125,22 +125,6 @@ export const gatherOp: OpSpec = {
       reasons: [],
     });
   },
-  oracleTerms: (_s, outIndex, ctx) => {
-    const { axis, indexValues } = cfg(ctx);
-    if (!indexValues) throw new Error("gather oracleTerms requires indexValues");
-    const p = outIndex[axis];
-    const dataIdx = outIndex.slice();
-    dataIdx[axis] = indexValues[p];
-    return [[dataIdx, [p]]];
-  },
-  oracleDeps: (_s, outIndex, ctx) => {
-    const { axis, indexValues } = cfg(ctx);
-    if (!indexValues) throw new Error("gather oracle requires indexValues");
-    const p = outIndex[axis];
-    const dataIdx = outIndex.slice();
-    dataIdx[axis] = indexValues[p];
-    return [[dataIdx], [[p]]];
-  },
   /* A data row is read once per position of the box whose index names it, so a
      repeated index is a row read twice. Without the values the row is not
      known, and the box's extent along the axis bounds every row's count. An

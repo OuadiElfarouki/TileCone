@@ -43,10 +43,10 @@ import {
   projectInput,
 } from "../iteration";
 import { byteFigure, figure, type Figure, sumFigures } from "../metrics";
-import { getOp, opLabel } from "../ops/index";
+import { opLabel } from "../ops/index";
 import { limitsOf } from "../ops/limits";
 import type { OpCtx, OpSpec } from "../ops/types";
-import type { BoundedCone, Crossing } from "../propagate";
+import { type BoundedCone, type Crossing, nodeContext } from "../propagate";
 import { type Box, canonicalize, count, isEmpty, iv, type Region, sameBox, sortRegion, unionOf } from "../region";
 import { planLimitsOf, type PlanLimits } from "./limits";
 import { familyOf, type StepSpec, type TaskRef, taskDemand, type TilePlan } from "./plan";
@@ -120,8 +120,7 @@ function findContraction(
   let tensor = tensorId;
   for (;;) {
     const node = producerNode(graph, tensor)!;
-    const spec = getOp(node.op)!;
-    const ctx = { inShapes: graph.shapesOf(node.inputs), outShapes: graph.shapesOf(node.outputs), attrs: node.attrs };
+    const { spec, ctx } = nodeContext(graph, node.id);
     if (spec.iteration) {
       const domain = spec.iteration(ctx);
       if (domain.axes.some((axis) => axis.role === "reduced")) return { node: node.id, output: tensor, epilogue };
@@ -173,12 +172,7 @@ function buildStaging(plan: TilePlan, tensorId: string): Internal {
   }
 
   const node = nodeById(graph, found.node)!;
-  const spec = getOp(node.op)!;
-  const ctx: OpCtx = {
-    inShapes: graph.shapesOf(node.inputs),
-    outShapes: graph.shapesOf(node.outputs),
-    attrs: node.attrs,
-  };
+  const { spec, ctx } = nodeContext(graph, node.id);
   const domain = spec.iteration!(ctx);
   const reducedLabels = domain.axes.filter((a) => a.role === "reduced").map((a) => a.label);
   const listed = reducedLabels.length ? reducedLabels.join(", ") : "none";

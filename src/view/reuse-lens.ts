@@ -15,7 +15,7 @@
 
 import type { ResolvedGraph } from "../core/graph";
 import { operandTallyOf } from "../core/multiplicity";
-import type { Box, Region } from "../core/region";
+import { boxVolume, intersectBoxes, type Box, type Region } from "../core/region";
 import { measureTally, tallyLevels, type Piece } from "../core/tally";
 import type { RGB } from "./palette";
 import { analysisTarget, groupPropResult, type BoxProp, type InspectorTab, type SelPart } from "./workspace";
@@ -129,23 +129,18 @@ export function lensColor(count: number, max: number, dark: boolean): RGB {
  */
 export function lensReading(paint: LensPaint, window: Box): { lo: number; hi: number } | null {
   if (!paint.complete) return null;
-  const volume = (box: Box) => box.reduce((n, I) => n * Math.max(0, I.hi - I.lo), 1);
   let covered = 0;
   let lo = Infinity;
   let hi = 0;
   for (const piece of paint.pieces) {
-    const overlap = piece.box.map((I, axis) => ({
-      lo: Math.max(I.lo, window[axis].lo),
-      hi: Math.min(I.hi, window[axis].hi),
-    }));
-    const v = volume(overlap);
-    if (v <= 0) continue;
-    covered += v;
+    const overlap = intersectBoxes(piece.box, window);
+    if (!overlap) continue;
+    covered += boxVolume(overlap);
     lo = Math.min(lo, piece.count);
     hi = Math.max(hi, piece.count);
   }
   if (!hi) return null;
-  return { lo: covered < volume(window) ? 0 : lo, hi };
+  return { lo: covered < boxVolume(window) ? 0 : lo, hi };
 }
 
 /** A reading as the card's tooltip states it. */

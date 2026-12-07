@@ -5,7 +5,7 @@
  * test. This checks what the inspector shows: `operandReads` over a merged
  * backward cone of several tiles, on random composed graphs. The outputs each
  * operation must compute are taken from the oracle's own cone rather than the
- * propagator's, and counted from `oracleDeps`, so a count taken over the wrong
+ * propagator's, and counted from the oracle's dependencies, so a count taken over the wrong
  * region fails here even when every operation's hook is right.
  *
  * Two properties are asserted. No row is lost: every operation and operand the
@@ -14,14 +14,14 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { ResolvedGraph, resolveGraph } from "../../src/core/graph";
+import { ResolvedGraph, resolveGraph, shapesOf } from "../../src/core/graph";
 import { operandReads } from "../../src/core/multiplicity";
-import { getOp } from "../../src/core/ops/index";
 import type { Limits } from "../../src/core/ops/limits";
 import { OpCtx } from "../../src/core/ops/types";
 import { mergeProps, propagateBackward } from "../../src/core/propagate";
 import { Box, Region, iv } from "../../src/core/region";
 import { G, randInt, randomGraph, rng } from "./harness";
+import { oracleDeps } from "./op-oracles";
 import { Oracle, computeOracle, flatIndex, truthBackward, unflatIndex } from "./oracle";
 
 type Truth = { reads: number; elements: number; once: number; reused: number; min: number; max: number };
@@ -30,13 +30,13 @@ type Truth = { reads: number; elements: number; once: number; reused: number; mi
 function trueReads(g: ResolvedGraph, oracle: Oracle, seed: string, region: Region): Map<string, Truth> {
   const out = new Map<string, Truth>();
   for (const node of g.topo) {
-    const spec = getOp(node.op)!;
-    const ctx: OpCtx = { inShapes: g.shapesOf(node.inputs), outShapes: g.shapesOf(node.outputs), attrs: node.attrs };
+    const depsOf = oracleDeps(node.op);
+    const ctx: OpCtx = { inShapes: shapesOf(g, node.inputs), outShapes: shapesOf(g, node.outputs), attrs: node.attrs };
     const counts = new Map<string, Map<number, number>>();
     node.outputs.forEach((outId, outSlot) => {
       const shape = g.tensors[outId].resolved!;
       for (const flat of truthBackward(g, oracle, seed, region, outId)) {
-        const deps = spec.oracleDeps(outSlot, unflatIndex(flat, shape), ctx);
+        const deps = depsOf(outSlot, unflatIndex(flat, shape), ctx);
         node.inputs.forEach((inId, inSlot) => {
           const byElement = counts.get(inId) ?? new Map<number, number>();
           counts.set(inId, byElement);
@@ -140,7 +140,7 @@ describe("read multiplicity over merged cones on random graphs", () => {
     const g = resolveGraph(G({ X: [4, 4] }, [
       ["r", "reshape", ["X"], ["R"], { shape: [2, 8] }],
       ["s", "reshape", ["R"], ["S"], { shape: [4, 4] }],
-      ["t", "elementwise", ["S"], ["T"], { fn: "relu", nary: 1 }],
+      ["t", "elementwise", ["S"], ["T"], { fn: "relu" }],
     ]));
     const region: Region = { boxes: [[iv(1, 3), iv(1, 3)]], exact: true, reasons: [] };
     const back = propagateBackward(g, { tensorId: "T", region }, { stridedEnum: 2, diagEnum: 2, reshapeRuns: 1, maxBoxes: 2, tallyPieces: 2 });

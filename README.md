@@ -144,6 +144,7 @@ library:
 
 ```ts
 import { compileDSL } from "./src/parse/compiler";
+import { executeQuery } from "./src/core/executor";
 import { box, fromBox } from "./src/core/region";
 import { tilePlan } from "./src/core/plan/plan";
 import { planReport } from "./src/core/plan/interfaces";
@@ -153,7 +154,8 @@ const gemm = compileDSL(`
   B = Tensor(512, 256, dtype=float16)
   C = matmul(A, B)
 `);
-gemm.executor.upstream("C", fromBox(box([64, 128], [0, 64]))).tensors.get("A"); // 64:128, 0:512, exact
+executeQuery(gemm.resolved, { tensorId: "C", region: fromBox(box([64, 128], [0, 64])) })
+  .backward!.tensors.get("A"); // 64:128, 0:512, exact
 
 const mlp = compileDSL(`
   X  = Tensor(256, 128, dtype=float16)

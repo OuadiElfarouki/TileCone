@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { hydrateResolvedGraph } from "../../src/core/graph";
+import { shapesOf } from "../../src/core/graph";
 import { compileArtifact, layoutArtifact, planArtifact, planRestoreArtifact, replayArtifact, sweepArtifact } from "../../src/worker/analysis-jobs";
 import { box } from "../../src/core/region";
 
@@ -29,7 +29,6 @@ describe("analysis worker jobs", () => {
     const result = compileArtifact(CHAIN);
     if (!result.ok) throw new Error(result.diagnostics[0].message);
 
-    expect("shapesOf" in result.artifact.resolved).toBe(false);
     expect(() => structuredClone(result.artifact)).not.toThrow();
     expect(result.artifact.layout.nodes).toHaveLength(
       Object.keys(result.artifact.resolved.tensors).length + result.artifact.resolved.nodes.length
@@ -38,8 +37,8 @@ describe("analysis worker jobs", () => {
       [node.x, node.y, node.w, node.h].every(Number.isFinite)
     )).toBe(true);
 
-    const hydrated = hydrateResolvedGraph(structuredClone(result.artifact.resolved));
-    expect(hydrated.shapesOf(["C", "Y"])).toEqual([[256, 256], [256, 128]]);
+    const cloned = structuredClone(result.artifact.resolved);
+    expect(shapesOf(cloned, ["C", "Y"])).toEqual([[256, 256], [256, 128]]);
   });
 
   it("preserves compiler diagnostics across the worker boundary", () => {

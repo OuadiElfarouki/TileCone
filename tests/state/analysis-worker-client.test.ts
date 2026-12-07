@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { hydrateResolvedGraph } from "../../src/core/graph";
 import { compileArtifact, layoutArtifact, planArtifact, replayArtifact } from "../../src/worker/analysis-jobs";
 import { FakeWorker } from "./fake-worker";
 
@@ -87,7 +86,7 @@ describe("analysis worker client", () => {
     const client = await import("../../src/state/analysis-worker-client");
     const compiled = compileArtifact(CHAIN);
     if (!compiled.ok) throw new Error(compiled.diagnostics[0].message);
-    const graph = hydrateResolvedGraph(structuredClone(compiled.artifact.resolved));
+    const graph = structuredClone(compiled.artifact.resolved);
 
     const family = client.planInWorker({
       graphId: null,
@@ -125,7 +124,7 @@ describe("analysis worker client", () => {
     const client = await import("../../src/state/analysis-worker-client");
     const compiled = compileArtifact(CHAIN);
     if (!compiled.ok) throw new Error(compiled.diagnostics[0].message);
-    const graph = hydrateResolvedGraph(structuredClone(compiled.artifact.resolved));
+    const graph = structuredClone(compiled.artifact.resolved);
 
     const family = client.planInWorker({
       graphId: null,

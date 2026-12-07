@@ -219,7 +219,7 @@ export function randomGraph(r: () => number, nNodes: number) {
       emit("permute_dims", [t], perm.map((p) => sh[p]), { perm });
     } else if (choice === 1) {
       // diamond: t + t
-      emit("elementwise", [t, t], sh.slice(), { fn: "add", nary: 2 });
+      emit("elementwise", [t, t], sh.slice(), { fn: "add" });
     } else if (choice === 2 && sh.length >= 1) {
       const axis = randInt(r, 0, sh.length);
       emit("softmax", [t], sh.slice(), { axis });
@@ -277,7 +277,7 @@ export function randomGraph(r: () => number, nNodes: number) {
     } else if (choice === 10 && sh.length >= 1) {
       const axis = randInt(r, 0, sh.length);
       if (sh[axis] < 2) {
-        emit("elementwise", [t], sh.slice(), { fn: "relu", nary: 1 });
+        emit("elementwise", [t], sh.slice(), { fn: "relu" });
       } else {
         const cut = randInt(r, 1, sh[axis]);
         const sizes = [cut, sh[axis] - cut];
@@ -310,9 +310,9 @@ export function randomGraph(r: () => number, nNodes: number) {
           hasWeight: true,
           hasBias: false,
         });
-      } else emit("elementwise", [t], sh.slice(), { fn: "relu", nary: 1 });
+      } else emit("elementwise", [t], sh.slice(), { fn: "relu" });
     } else {
-      emit("elementwise", [t], sh.slice(), { fn: "relu", nary: 1 });
+      emit("elementwise", [t], sh.slice(), { fn: "relu" });
     }
   }
   const graph = G(inputs, nodes);

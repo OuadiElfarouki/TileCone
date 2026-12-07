@@ -184,7 +184,7 @@ describe("cost figures over a real cone", () => {
   it("names the operation whose arithmetic is missing", () => {
     const m = metricsOf(
       `X = Tensor(8, dtype=float32)
-H = opaque(X, op="Attention", domain="com.microsoft", shapes=[[8]])
+H = opaque(X, op="Attention", shapes=[[8]])
 Z = relu(H)
 `,
       "Z",
@@ -192,7 +192,7 @@ Z = relu(H)
     );
     // The same words the card and the region's reasons use, so the figure can
     // be traced to the node responsible for it.
-    expect(m.flops.reasons).toEqual(["unknown work in com.microsoft.Attention"]);
+    expect(m.flops.reasons).toEqual(["unknown work in Attention"]);
   });
 
   it("counts unknown nodes independently even when their labels are identical", () => {

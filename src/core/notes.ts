@@ -1,7 +1,7 @@
 import { ResolvedGraph } from "./graph";
 import { getOp } from "./ops/index";
 import { DependencyNoteDraft, NoteCtx, NoteFlag } from "./ops/types";
-import { PropResult } from "./propagate";
+import { nodeContext, PropResult } from "./propagate";
 
 export type DependencyNote = {
   nodeId: string;
@@ -191,9 +191,7 @@ function noteCtx(
   node: ResolvedGraph["topo"][number]
 ): NoteCtx {
   return {
-    inShapes: graph.shapesOf(node.inputs),
-    outShapes: graph.shapesOf(node.outputs),
-    attrs: node.attrs,
+    ...nodeContext(graph, node.id).ctx,
     inIds: node.inputs,
     outIds: node.outputs,
     inNames: node.inputs.map((id) => graph.tensors[id].name),

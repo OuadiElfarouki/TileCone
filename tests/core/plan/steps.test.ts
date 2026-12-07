@@ -14,11 +14,11 @@
 
 import { describe, expect, it } from "vitest";
 import { compileDSL } from "../../../src/parse/compiler";
-import { getOp } from "../../../src/core/ops/index";
-import { nodeById } from "../../../src/core/graph";
+import { nodeById, shapesOf } from "../../../src/core/graph";
 import { flopsOver } from "../../../src/core/metrics";
 import { box, count, fromBox, canonicalize, unionOf, type Region } from "../../../src/core/region";
 import { points, computeOracle, flatIndex } from "../../corpus/oracle";
+import { oracleTerms } from "../../corpus/op-oracles";
 import { tilePlan, taskDemand, type TilePlan, type TaskRef, type StepSpec } from "../../../src/core/plan/plan";
 import { supplyOf } from "../../corpus/queries";
 import { DEFAULT_PLAN_LIMITS } from "../../../src/core/plan/limits";
@@ -311,8 +311,8 @@ describe("steps against the task they divide", () => {
       const frontier = new Set(plan.frontier);
       const oracle = computeOracle(g, frontier);
       const node = nodeById(g, steps.staging.node)!;
-      const spec = getOp(node.op)!;
-      const ctx = { inShapes: g.shapesOf(node.inputs), outShapes: g.shapesOf(node.outputs), attrs: node.attrs };
+      const terms = oracleTerms(node.op)!;
+      const ctx = { inShapes: shapesOf(g, node.inputs), outShapes: shapesOf(g, node.outputs), attrs: node.attrs };
       const d = steps.staging.domain;
       const inBox = (index: number[], access: readonly number[], b: (typeof all)[0]["box"]) =>
         index.every((v, ax) => b[access[ax]].lo <= v && v < b[access[ax]].hi);
@@ -324,7 +324,7 @@ describe("steps against the task they divide", () => {
           truth.get(tensorId)!.add(key);
         };
         for (const out of points(fromBox(steps.outBox)))
-          for (const term of spec.oracleTerms!(0, out, ctx)) {
+          for (const term of terms(0, out, ctx)) {
             if (!term.every((index, slot) => inBox(index!, d.inputs[slot], step.box))) continue;
             term.forEach((index, slot) => {
               const tensorId = node.inputs[slot];

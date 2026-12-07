@@ -1,8 +1,4 @@
-import {
-  resolvedGraphData,
-  type ResolvedGraph,
-  type ResolvedGraphData,
-} from "../core/graph";
+import type { ResolvedGraph } from "../core/graph";
 import type { PlanReport } from "../core/plan/interfaces";
 import type { TaskRef } from "../core/plan/plan";
 import type { FamilyReplay } from "../core/plan/replay";
@@ -133,7 +129,7 @@ function cancelPending(lane: WorkerLane, task: string): void {
  * edited, or a restore no longer matches the workspace - must leave the
  * graph the user is inspecting, and its plan, layout and sweep jobs, alone.
  */
-export function adoptCompiledGraph(graphId: number, graph: ResolvedGraphData): void {
+export function adoptCompiledGraph(graphId: number, graph: ResolvedGraph): void {
   discardLane(layoutLane, new AnalysisCancelledError("the compiled graph changed"));
   discardLane(queryLane, new AnalysisCancelledError("the compiled graph changed"));
   discardLane(sweepLane, new AnalysisCancelledError("the compiled graph changed"));
@@ -167,14 +163,14 @@ function graphForLane(
   lane: WorkerLane,
   graphId: number | null,
   graph: ResolvedGraph,
-): { graphId: number | null; graph?: ReturnType<typeof resolvedGraphData> } {
+): { graphId: number | null; graph?: ResolvedGraph } {
   if (graphId !== null && lane.graphIds.has(graphId)) return { graphId };
   if (graphId !== null) {
     // The worker replaces its single cached graph when it receives graph data.
     lane.graphIds.clear();
     lane.graphIds.add(graphId);
   }
-  return { graphId, graph: resolvedGraphData(graph) };
+  return { graphId, graph };
 }
 
 export async function layoutInWorker(args: {
@@ -203,7 +199,7 @@ export function cancelLayout(): void {
 function takeQueryLane(
   graphId: number | null,
   graph: ResolvedGraph,
-): { graphId: number | null; graph?: ReturnType<typeof resolvedGraphData> } {
+): { graphId: number | null; graph?: ResolvedGraph } {
   cancelPending(queryLane, "graph analysis");
   return graphForLane(queryLane, graphId, graph);
 }

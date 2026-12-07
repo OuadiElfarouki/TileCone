@@ -192,7 +192,7 @@ describe("the AST is produced before anything interprets it", () => {
     // Lowering is what turns it into an elementwise node.
     expect(lowerProgram(program).graph.nodes[0]).toMatchObject({
       op: "elementwise",
-      attrs: { fn: "relu", nary: 1 },
+      attrs: { fn: "relu" },
     });
   });
 
