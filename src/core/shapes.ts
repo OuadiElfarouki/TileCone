@@ -18,11 +18,8 @@ export type GraphErrorSubject = {
   kind: "node" | "tensor" | "parameter";
   id: string;
   /**
-   * The written attribute this error is about, when it is about one.
-   *
-   * Carried structurally rather than left to be recovered from the message: a
-   * consumer that wanted to underline the offending attribute would otherwise
-   * have to parse prose that was itself built from this exact value.
+   * The written attribute this error is about, when it is about one; carried
+   * structurally so a consumer underlining it need not parse the message.
    */
   attribute?: string;
   /** The input slot this error is about, when it is about one operand. */
@@ -51,8 +48,9 @@ export class GraphError extends Error {
     public subject?: GraphErrorSubject,
     /**
      * For an error about a node: the message without the node's id and
-     * operation, which a front end replaces with what the author wrote. Absent
-     * where the error is about the operation's own implementation.
+     * operation, which a front end replaces with what the author wrote. Set on
+     * every error phrased as `node "id" (op): ...`, including those about the
+     * operation's own implementation.
      */
     public detail?: string
   ) {
@@ -68,9 +66,8 @@ export class GraphError extends Error {
  * `S+1` : so a relationship the author relies on is stated where it is used
  * instead of being precomputed into a literal that silently stops agreeing.
  *
- * `Sym` stays `string | number`: the string simply holds the expression, a bare
- * parameter being the one-symbol case. Nothing downstream had to learn a new
- * shape type, and the text a reader wrote is what `notes.ts` and `toDSL` see.
+ * `Sym` is `string | number`: the string holds the expression, a bare parameter
+ * being the one-symbol case, and is the text `notes.ts` and `toDSL` show.
  */
 export type DimNode =
   | { kind: "num"; value: number }
@@ -263,11 +260,8 @@ export function resolveShape(shape: Shape, params: Record<string, number>): numb
 export const elementCount = (shape: readonly number[]): number => shape.reduce((n, e) => n * e, 1);
 
 /**
- * The parameter names one dimension is written in terms of.
- *
- * Here rather than in the caller, and reading the same tree `resolveDim`
- * evaluates, so the answer to "which symbols does this need" cannot drift from
- * the answer to "what does this evaluate to".
+ * The parameter names one dimension is written in terms of, read off the same
+ * tree `resolveDim` evaluates so the two cannot drift.
  *
  * A dimension that does not parse has no symbols to report; resolution says so
  * in its own words, and guessing here would produce a second, worse message.

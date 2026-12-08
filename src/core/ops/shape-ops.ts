@@ -1,6 +1,6 @@
 import { axis, dtype, oneOf, padWidth, permutation, shape, sliceBounds, splitSizes as splitSizesKind } from "./kinds";
 import { DType } from "../dtypes";
-import { Box, Interval, Region, canonicalize, empty, fromBox, iv } from "../region";
+import { Interval, Region, canonicalize, empty, fromBox, iv, productBoxes } from "../region";
 import { resolveShape, Shape } from "../shapes";
 import {
   broadcastBackwardBox,
@@ -16,17 +16,6 @@ import { symSum } from "../dim-algebra";
 import { separableTally, type Step, uniformTally } from "../tally";
 
 const zero = () => 0;
-
-/** Cartesian product of per-axis interval lists into boxes. */
-export function productBoxes(perAxis: Interval[][]): Box[] {
-  let boxes: Box[] = [[]];
-  for (const list of perAxis) {
-    const next: Box[] = [];
-    for (const b of boxes) for (const I of list) next.push([...b, { ...I }]);
-    boxes = next;
-  }
-  return boxes;
-}
 
 function mergeIntervalList(list: Interval[]): Interval[] {
   const s = list.filter((I) => I.hi > I.lo).sort((a, b) => a.lo - b.lo);
@@ -366,10 +355,8 @@ export const concatOp: OpSpec = {
     return [fromBox(b)];
   },
   readsOnce: true,
-  /* Nothing is ever combined: each output element comes from exactly one
-     operand, so a concat places its inputs side by side rather than mixing
-     them. Empty is the answer, and a useful one - it says a kernel can write
-     the pieces independently. */
+  /* Each output element comes from exactly one operand, so nothing is combined
+     and a kernel can write the pieces independently. */
   coaccess: (_slot, _box, otherSlot, ctx) => empty(ctx.inShapes[otherSlot].length),
   flopsPerElement: zero,
 };

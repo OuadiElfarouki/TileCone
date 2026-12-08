@@ -3,11 +3,9 @@
  * written in.
  *
  * An operation declares each attribute as one of these, and the kind is the one
- * place that says which forms a value may take and what it means. `stride=2`
- * on a 2-D convolution is `[2, 2]` because `spatial` says so, for every
- * operation with a spatial attribute; `axis=seq` is an index because `axis`
- * says so, for every operation that takes an axis. No operation reads a written
- * form, and no front end converts one: both see the same kinds.
+ * place that says which forms a value may take and what it means: `stride=2` on
+ * a 2-D convolution is `[2, 2]` because `spatial` says so. No operation reads a
+ * written form.
  *
  * A kind works in two steps, because the second needs the operands:
  *

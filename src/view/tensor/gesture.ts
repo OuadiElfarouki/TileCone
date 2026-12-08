@@ -4,7 +4,7 @@
  * does. Pure, so the card, the hover preview and tests share one definition.
  */
 
-import { Box, iv, Region } from "../../core/region";
+import { Box, iv, mergeReasons, Region } from "../../core/region";
 import { CardCell, GridGeom, snapSpan } from "./grid";
 import { viewAxes, ViewCfg } from "./tensor-view";
 import { gestureTile, seedTile, tileSpanAt } from "./tile-spec";
@@ -100,7 +100,7 @@ export function visibleApproximation(...regions: (Region | undefined)[]): {
   const inexact = regions.filter((region): region is Region => !!region && !region.exact);
   return {
     approximate: inexact.length > 0,
-    reasons: [...new Set(inexact.flatMap((region) => region.reasons))],
+    reasons: mergeReasons(...inexact.map((region) => region.reasons)),
   };
 }
 

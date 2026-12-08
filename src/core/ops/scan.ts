@@ -30,7 +30,6 @@ function scanFlops(outRegion: Region, ctx: OpCtx): number {
   return count(prefix);
 }
 
-/** Triangular dependency cone: output o depends on inputs [0, o] (or [o, n) reversed). */
 /**
  * A scan is neither pointwise nor a clean reduction: the dependency is
  * triangular, so tiles along the scan axis are ordered rather than independent.
@@ -62,6 +61,7 @@ function cumsumDependencyNote(ctx: NoteCtx): DependencyNoteDraft | null {
   };
 }
 
+/** Triangular dependency cone: output o depends on inputs [0, o] (or [o, n) reversed). */
 export const cumsumOp: OpSpec = {
   name: "cumulative_sum",
   attrs: { axis: axis(), reverse: bool({ default: false }) },

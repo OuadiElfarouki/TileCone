@@ -5,28 +5,14 @@ import { promoteDTypes, DType } from "../dtypes";
 import { OpSpec, Attrs } from "./types";
 
 /**
- * An operation whose shapes are known and whose semantics are not.
+ * An operation whose shapes are known and whose semantics are not (SYSTEM.md
+ * §Barriers). Every output element is assumed to read every input element and
+ * every input element to reach every output: a superset by construction, marked
+ * inexact with the original name as its reason, so a graph with an unknown
+ * operation keeps its downstream cone instead of losing it to pruning.
  *
- * It lets a graph state an operation the registry does not implement. Without
- * it a graph containing one such operation cannot be resolved: `resolveGraphCollecting`
- * prunes the failing node and everything downstream of it, which is right for a
- * line of hand-written DSL - one error, no invented cascade - and wrong for a
- * four-hundred-node graph, where it silently answers a question about a
- * different, shorter model. A cone that stops early is a *subset* of the truth,
- * and a subset is the one thing this engine must never produce.
- *
- * So an unknown operation becomes a barrier rather than a wall: every output
- * element is assumed to read every input element, and every input element to
- * reach every output. That is the weakest true statement about an operation
- * nobody has described, it is a superset by construction, and it is marked
- * inexact with the original name as its reason, so the paint hatches it and the
- * figures above it read as bounds. Narrowing it is then just implementing the
- * operation for real; nothing downstream has to change when that happens.
- *
- * What it cannot do is invent work. `flopsPerElement` is zero because the arithmetic
- * of an undescribed operation is unknown, so FLOPs under a barrier are a floor,
- * not the bound the other figures are. The dependency note says so where a
- * reader will see it.
+ * Its arithmetic is unknown: `flopsPerElement` is zero and `unknownWork` makes
+ * any FLOP total spanning it `unknown`.
  */
 
 type OpaqueAttrs = {
@@ -35,27 +21,10 @@ type OpaqueAttrs = {
   /** One shape per output: the shapes are known even when nothing else is. */
   shapes: Shape[];
   /**
-   * One dtype per output, where they are not the promotion of the inputs.
-   *
-   * Per output, not one for all of them, because real operations do not have a
-   * single output type: `TopK` returns f32 values beside i64 indices, `MaxPool`
-   * an optional i64 index tensor beside its values, `LayerNormalization` a mean
-   * and an inverse standard deviation beside the normalised result. One dtype
-   * for all outputs could describe none of those, and byte estimates are
-   * measured per tensor from that tensor's own dtype, so getting it wrong
-   * misreports the footprint of every one of them.
-   *
-   * Parallel to `shapes` rather than a list of `{ shape, dtype }` records,
-   * which is what this wants to be: the DSL has no record literal, and adding
-   * one to the grammar to serve a single attribute is not worth it. The lengths
-   * are checked against the output count instead, so the pairing cannot come
-   * apart unnoticed.
-   *
-   * A hole is an output that takes the promotion of the inputs. That is a
-   * convenience for a hand-authored barrier, where the author knows the result
-   * type is ordinary. Where the result type is not known to be ordinary, state
-   * one dtype per output: an unknown operation's result type cannot be
-   * inferred safely from its inputs.
+   * One dtype per output, parallel to `shapes` (the DSL has no record literal),
+   * since real operations mix output types (`TopK`: f32 values, i64 indices).
+   * A hole takes the promotion of the inputs, a convenience for a hand-authored
+   * barrier whose result type is known to be ordinary.
    */
   dtypes?: (DType | null)[];
 };
@@ -82,11 +51,8 @@ const reasonFor = (attrs: Attrs) => `opaque op "${opName(attrs)}"`;
 export const opaqueOp: OpSpec = {
   name: "opaque",
   attrs,
-  /* Zero inputs is allowed, not encouraged. A node that reads nothing and
-     produces a value is constant-like, and is nearly always better written as a
-     declared tensor - a thing the graph understands, rather than an operation
-     it does not. The arity still admits it, so such a node has a
-     representation rather than being dropped. */
+  /* Zero inputs is allowed so a constant-like node has a representation
+     rather than being dropped, though a declared tensor is usually better. */
   arity: { inputs: { min: 0 }, outputs: { min: 1 } },
   displayName: opName,
 
@@ -94,8 +60,6 @@ export const opaqueOp: OpSpec = {
     const { shapes, dtypes } = attrsOf(attrs);
     if (shapes.length !== outputCount)
       throw new Error(`declares ${shapes.length} output shape(s) for ${outputCount} output(s)`);
-    // Checked here rather than trusted, because the two lists are what a record
-    // would have paired structurally.
     if (dtypes && dtypes.length !== outputCount)
       throw new Error(`declares ${dtypes.length} output dtype(s) for ${outputCount} output(s)`);
   },
@@ -128,9 +92,6 @@ export const opaqueOp: OpSpec = {
   forward: (_inSlot, _inBox, ctx) =>
     ctx.outShapes.map((shape) => whole(shape, reasonFor(ctx.attrs))),
 
-  /* Unknown work, reported as none - and declared as unknown, so that "none"
-     is never summed into a total as if it were a measurement. See the note in
-     the header. */
   unknownWork: true,
   flopsPerElement: () => 0,
 

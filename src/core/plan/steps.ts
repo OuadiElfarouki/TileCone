@@ -1,37 +1,8 @@
 /**
- * The steps of a task: its reduction, divided along the reduced loop axes.
- *
- * A task computes one tile of a tiled tensor. Where that tile is the result of
- * a contraction, the task's arithmetic is a box of the contraction's iteration
- * domain (`core/iteration.ts`): the tile on the output axes, every reduced axis
- * whole. A plan may divide the reduced axes into chunks, and a **step** is then
- * the tile on the output axes and one chunk on each reduced axis. Steps are
- * ordered by the declared loop order, last axis fastest.
- *
- * What is reported for a step is what any kernel running that step touches,
- * and nothing about how it holds it (docs/STAGING.md, the scope rule):
- *
- * - `reads`: what the step's terms read at the plan's frontier, per operation
- *   and operand slot, as a task's demand is reported;
- * - `needs`: the untiled tensors between those reads and the contraction, with
- *   the region of each the step's terms use;
- * - `flops`: the work of the step's own terms.
- *
- * A task has one **accumulator**, the contraction's result over the tile in the
- * accumulator dtype, and it is complete after the last step.
- *
- * The contraction need not produce the tiled tensor itself. Pointwise
- * operations between it and the tile - a bias, an activation, a cast - are the
- * task's **epilogue**: they apply to the finished accumulator, and what they
- * read is read once per task, not per step. Operations between a read and the
- * contraction's operands are followed by the bounded cone of each step's
- * operand region, so a prologue, a view and a fused contraction all report what
- * that step needs of them.
- *
- * A tensor whose tasks reach no contraction through pointwise operations has
- * no steps, and `stagingOf` says which operation is the reason. An equation
- * that reduces no axis - a transpose, an outer product - is not a contraction
- * here: it has nothing to divide.
+ * The steps of a task: its reduction, divided along the reduced loop axes (SYSTEM.md §Steps).
+ * A step is the tile on the output axes and one chunk on each reduced axis. Its `reads`,
+ * `needs` and `flops` are what any kernel running it touches, and nothing about how it holds
+ * them (docs/STAGING.md, the scope rule).
  */
 
 import { type DType, DTYPE_BYTES, dtypeFamily } from "../dtypes";
@@ -42,7 +13,7 @@ import {
   iterationBoxOfOutput,
   projectInput,
 } from "../iteration";
-import { byteFigure, figure, type Figure, sumFigures } from "../metrics";
+import { byteFigure, figure, type Figure, maxFigures, sumFigures } from "../metrics";
 import { opLabel } from "../ops/index";
 import { limitsOf } from "../ops/limits";
 import type { OpCtx, OpSpec } from "../ops/types";
@@ -50,7 +21,7 @@ import { type BoundedCone, type Crossing, nodeContext } from "../propagate";
 import { type Box, canonicalize, count, isEmpty, iv, type Region, sameBox, sortRegion, unionOf } from "../region";
 import { planLimitsOf, type PlanLimits } from "./limits";
 import { familyOf, type StepSpec, type TaskRef, taskDemand, type TilePlan } from "./plan";
-import { PlanError, tileBox, tiles as tilesOf } from "./tile-family";
+import { mixedRadix, PlanError, tileBox, tiles as tilesOf } from "./tile-family";
 
 /** One reduced loop axis of a staged tensor, as the plan divides it. */
 export type ReducedAxis = Readonly<{
@@ -299,9 +270,9 @@ export function taskSteps(plan: TilePlan, task: TaskRef, cone?: BoundedCone): Ta
     !sameBox(demand.seed.region.boxes[0], tile)
   )
     throw new Error(`the cone given for task [${task.coord.join(", ")}] of "${task.tensorId}" is another task's`);
-  // The epilogue is a chain of pointwise operations and box-to-box views from
-  // one tile, so what it needs of the contraction's result is one box. Anything else is a fault in
-  // the walk above, not in the plan.
+  // The epilogue is a chain of pointwise operations and box-to-box views from one tile, so
+  // what it needs of the contraction's result is one box. Anything else is a fault in the
+  // walk above, not in the plan.
   const region = demand.tensors.get(staging.output)?.region;
   if (!region || region.boxes.length !== 1 || !region.exact)
     throw new Error(
@@ -347,12 +318,7 @@ function stepBox(steps: TaskSteps, index: number): { coord: number[]; box: Box }
   const { staging } = steps;
   if (!Number.isInteger(index) || index < 0 || index >= staging.steps)
     fail(`"${staging.tensorId}" has ${staging.steps} steps per task; there is no step ${index}`);
-  const coord = new Array<number>(staging.reduced.length);
-  let rest = index;
-  for (let i = staging.reduced.length - 1; i >= 0; i--) {
-    coord[i] = rest % staging.reduced[i].count;
-    rest = Math.floor(rest / staging.reduced[i].count);
-  }
+  const coord = mixedRadix(staging.reduced.map((axis) => axis.count), index);
   const box = [...iterationBoxOfOutput(staging.domain, steps.outBox)];
   staging.reduced.forEach((axis, i) => {
     const lo = coord[i] * axis.chunk;
@@ -361,7 +327,7 @@ function stepBox(steps: TaskSteps, index: number): { coord: number[]; box: Box }
   return { coord, box };
 }
 
-const readOrder = (a: StepRead, b: StepRead) =>
+const byStepRead = (a: StepRead, b: StepRead) =>
   a.tensorId.localeCompare(b.tensorId) || a.node.localeCompare(b.node) || a.slot - b.slot;
 
 /** One step of a task. */
@@ -411,7 +377,7 @@ export function stepOf(plan: TilePlan, steps: TaskSteps, index: number): Step {
     index,
     coord,
     box,
-    reads: reads.sort(readOrder),
+    reads: reads.sort(byStepRead),
     needs: [...needs.entries()]
       .sort(([a], [b]) => a.localeCompare(b))
       .map(([tensorId, regions]) => ({ tensorId, region: canonicalize(unionOf(regions)) })),
@@ -456,13 +422,12 @@ export function payloadOf(
 }
 
 /**
- * Whether a step's payload is the same wherever the step sits, given its
- * interval lengths. True where every operand of the contraction is read
- * directly, each a different tensor addressed by distinct loop axes: a step
- * then reads one box of each, whose size is the product of the step's interval
- * lengths. The first task's first step has the longest interval on every axis -
- * a tail is shorter - so it is the largest of the family. Anything between a
- * read and the contraction, a tensor in two slots or a diagonal makes position
+ * Whether a step's payload is the same wherever the step sits, given its interval lengths.
+ * True where every operand of the contraction is read directly, each a different tensor
+ * addressed by distinct loop axes: a step then reads one box of each, whose size is the
+ * product of the step's interval lengths. So the first task's first step (every chunk whole)
+ * is the largest of the family and a task's last step (every tail) its smallest. Anything
+ * between a read and the contraction, a tensor in two slots or a diagonal makes position
  * matter.
  */
 export function stepsPositionFree(plan: TilePlan, staging: Staged): boolean {
@@ -480,20 +445,10 @@ export type FamilyPayload =
   | Readonly<{ status: "measured"; staged: boolean; stepsPerTask: number; stepBytes: Figure; accumulatorBytes: Figure | null }>
   | Readonly<{ status: "unmeasured"; staged: boolean; stepsPerTask: number; reason: string }>;
 
-const largest = (figures: readonly Figure[]): Figure => {
-  if (figures.some((f) => f.value === null)) return figure(0, "unknown", figures.flatMap((f) => f.reasons));
-  const value = Math.max(0, ...figures.map((f) => f.value!));
-  // The largest of exact figures is exact; one upper bound among them makes it
-  // an upper bound, since the true largest cannot exceed the largest bound.
-  const exact = figures.every((f) => f.status === "exact");
-  return figure(value, exact ? "exact" : "upper", figures.flatMap((f) => f.reasons));
-};
-
 /**
- * Measure a family's largest step over every task and step, within
- * `limits.payloadEvaluations` evaluations. Where position cannot matter
- * (`stepsPositionFree`) one step is measured; otherwise every one is, and a
- * family needing more is declined with the count, never sampled.
+ * Measure a family's largest step within `limits.payloadEvaluations` evaluations: one step
+ * when `stepsPositionFree`, otherwise every step of every task, and a family needing more is
+ * declined with the count, never sampled.
  */
 export function familyPayload(plan: TilePlan, tensorId: string, options: { limits?: PlanLimits } = {}): FamilyPayload {
   const work = planLimitsOf(options).payloadEvaluations;
@@ -516,7 +471,7 @@ export function familyPayload(plan: TilePlan, tensorId: string, options: { limit
     if (family.count > work)
       return { status: "unmeasured", staged: false, stepsPerTask: 1, reason: `${family.count} tasks to measure` };
     const each = [...tasks()].map((task) => payloadOf(plan, taskDemand(plan, task).crossings).bytes);
-    return { status: "measured", staged: false, stepsPerTask: 1, stepBytes: largest(each), accumulatorBytes: null };
+    return { status: "measured", staged: false, stepsPerTask: 1, stepBytes: maxFigures(each), accumulatorBytes: null };
   }
   const stepsPerTask = staging.steps;
   if (stepsPositionFree(plan, staging)) {
@@ -545,7 +500,7 @@ export function familyPayload(plan: TilePlan, tensorId: string, options: { limit
     accumulators.push(steps.accumulator.bytes);
     for (const step of stepsOf(plan, steps)) payloads.push(stepPayload(plan, step).bytes);
   }
-  return { status: "measured", staged: true, stepsPerTask, stepBytes: largest(payloads), accumulatorBytes: largest(accumulators) };
+  return { status: "measured", staged: true, stepsPerTask, stepBytes: maxFigures(payloads), accumulatorBytes: maxFigures(accumulators) };
 }
 
 /** The largest step of one task, or why it was not measured. `index` is the
@@ -557,11 +512,8 @@ export type TaskLargestStep =
   | Readonly<{ status: "unmeasured"; reason: string }>;
 
 /**
- * Measure one task's largest step, within `limits.taskStepEvaluations` steps.
- * Where position cannot matter (`stepsPositionFree`) a step's payload grows
- * with its interval lengths, so the first step - every chunk whole - is the
- * largest and the last - every tail - the smallest, and those two are
- * measured. Otherwise every step is, and a task with more is declined with
+ * Measure one task's largest step within `limits.taskStepEvaluations` steps: the first and
+ * last when `stepsPositionFree`, otherwise every step, and a task with more is declined with
  * the count, never sampled.
  */
 export function taskLargestStep(plan: TilePlan, steps: TaskSteps, options: { limits?: PlanLimits } = {}): TaskLargestStep {
@@ -581,5 +533,5 @@ export function taskLargestStep(plan: TilePlan, steps: TaskSteps, options: { lim
     smallest = Math.min(smallest, bytes.value);
     figures.push(bytes);
   }
-  return { status: "measured", index: best.index, bytes: largest(figures), uniform: smallest === best.value };
+  return { status: "measured", index: best.index, bytes: maxFigures(figures), uniform: smallest === best.value };
 }

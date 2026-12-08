@@ -1,38 +1,20 @@
 /**
  * A family's tasks, run by run: where their demand lands, how far upstream it
  * reaches through the plan's own tasks, and the part of it the inspected task
- * demands too.
- *
- * The family is walked in listing order - row-major over its grid, which is a
- * listing and not an execution order - one task per frame. A family longer
- * than `limits.replayFrames` is cut into that many contiguous runs, so no task is
- * skipped; a run paints the union of its tasks, which is not a task's shape,
- * and the transport says how many tasks each run holds.
- *
- * At depth 1 a run's demand is the bounded cone of its tiles at the plan's
- * frontier: what its tasks read from tiled tensors and graph inputs, and the
- * untiled tensors they compute. A cone relates each element on its own, so it
- * is the union of those tasks' demand. Each further level follows the plan:
- * the tiled tensors read at one level are produced by the tasks whose tiles
- * meet that demand, and those tasks compute whole tiles, so the next level is
- * the bounded cone of those tiles. Deeper levels are therefore tile-aligned,
- * which is what the plan computes, rather than the element-level cone of what
- * was read. Every region is exact for the plan, or widened with its reasons.
- *
- * The overlap with the inspected task, expanded to the same depth, is the
- * element-level picture of what the family's demand rows count: the elements
- * two tasks both read are the duplicate demand between them.
+ * demands too (SYSTEM.md §Replay). Tasks are walked in listing order, cut into at
+ * most `limits.replayFrames` contiguous runs. Levels deeper than 1 are
+ * tile-aligned: the next level is the bounded cone of the whole tiles the
+ * demand meets. Every region is exact for the plan, or widened with its reasons.
  */
 
 import { linearRangeToBoxes } from "../ops/reshape";
 import { coaccessWithin } from "../entangle";
 import { nodeById, producerNode, type Node } from "../graph";
 import { type BoundedCone, nodeContext } from "../propagate";
-import { canonicalize, count, fromBox, intersect, isEmpty, markInexact, Region } from "../region";
-import { readOrder } from "./interfaces";
+import { canonicalize, count, fromBox, intersect, isEmpty, markInexact, mergeReasons, Region } from "../region";
 import { planLimitsOf, type PlanLimits } from "./limits";
-import { familyOf, regionDemand, TaskRef, TilePlan } from "./plan";
-import { coordinatePage, PlanError, tileBox, tileCoord, tileRange, tilesBox, type TileFamily } from "./tile-family";
+import { familyOf, readOrder, regionDemand, TaskRef, TilePlan } from "./plan";
+import { coordinatePage, PlanError, tileBox, tileCoord, tileCover, tileRange, tilesBox, type TileFamily } from "./tile-family";
 
 /** What a run reaches on one tensor, and the part the inspected task reaches too. */
 export type ReplayReach = {
@@ -119,7 +101,7 @@ function tilesMet(family: TileFamily, region: Region): Region {
 const merged = (a: Region, b: Region): Region => canonicalize({
   boxes: [...a.boxes, ...b.boxes],
   exact: a.exact && b.exact,
-  reasons: [...new Set([...a.reasons, ...b.reasons])],
+  reasons: mergeReasons(a.reasons, b.reasons),
 });
 
 // Definite coverage must not be coarsened: the hull of two exact regions can
@@ -135,11 +117,7 @@ const depthLimits = new WeakMap<TilePlan, ReadonlyMap<string, number>>();
  * when its tasks read no tiled tensor, and one more than the deepest tiled
  * tensor they read otherwise.
  *
- * One topological pass counts tiled tensors along each upstream path. Untiled
- * tensors carry that count without adding a level, so shared fused prefixes
- * are visited once. Cache every limit by the immutable plan: subsequent frame,
- * fade and family queries are constant-time, and another tiling gets its own
- * index. Weak keys let discarded plans and their indexes be collected.
+ * One topological pass, cached per plan in a `WeakMap` (SYSTEM.md §Replay).
  */
 export function replayDepthLimit(plan: TilePlan, tensorId: string): number {
   let limits = depthLimits.get(plan);
@@ -216,26 +194,16 @@ function reachOf(plan: TilePlan, tensorId: string, region: Region, depth: number
 }
 
 /**
- * The family's replay at `depth`.
+ * The family's replay at `depth`. At depth 1 a step is one of the family's
+ * tasks. Deeper, a step is a path - a family task, one producer task it
+ * requires, one producer of that, down to `depth - 1` levels - and its frame is
+ * each task on the path, the operand elements each is combined with in the task
+ * it feeds (`coaccessWithin`), and what the last task reads (SYSTEM.md
+ * §Replay, "Stepped replay").
  *
- * At depth 1 a step is one of the family's tasks, and its frame is everything
- * it reads and computes. Deeper, the family's tasks are no longer the unit: a
- * task needs the tasks producing its tiles first, and those are what move. A
- * step is then a path - a family task, one producer task it requires, one
- * producer of that, down to `depth - 1` levels of producers - and its frame is
- * each task on the path, the elements of the other operands each one is
- * combined with in the task it feeds (`coaccessWithin`), and what the last
- * task reads. For `Z = Y @ A` at depth 2 the step is one Y task, and it moves
- * with the one block of A it meets within the Z task, rather than with all of
- * the Z task's row of Y and column of A at once. A path stops early at a task
- * with no producers. Steps run in listing order, family task first, then its
- * producers in operand order.
- *
- * The steps of a whole family grow as its task count times the producers met
- * at each level, so deeper than 1 a family can pass a stepped replay limit
- * that the inspected task's own walk does not. The replay then steps that
- * task only, says so in `scope`, and names the limit the family passed. Only
- * when the task's walk passes a limit too is the depth declined.
+ * Where the whole family passes a stepped replay limit, the inspected task is
+ * stepped alone and `scope` names the limit; only when that walk passes a limit
+ * too is the depth declined.
  */
 export function familyReplay(
   plan: TilePlan,
@@ -309,6 +277,17 @@ const DECLINE = "; choose a smaller depth";
 /** What one step reaches on one tensor, before runs are merged. */
 type StepReach = { region: Region; level: number; producers?: Region };
 
+/** Two reaches of one tensor as one: the regions merged, the nearer level, and
+ *  the producers merged where both name them. */
+function mergeReach(prior: StepReach | undefined, part: StepReach): StepReach {
+  if (!prior) return part;
+  return {
+    region: merged(prior.region, part.region),
+    level: Math.min(prior.level, part.level),
+    producers: prior.producers && part.producers ? merged(prior.producers, part.producers) : prior.producers ?? part.producers,
+  };
+}
+
 /**
  * The stepped walk, from every task of the family, or from the inspected task
  * alone when `narrowed` gives the limit the family passed. Each walk is held
@@ -358,11 +337,10 @@ function steppedReplay(
     const own = producerNode(graph, t.tensorId)?.id ?? "";
     for (const tensorId of readOrder(tiled, own, graph.topo)) {
       const producer = plan.families.get(tensorId)!;
-      const coordinates: Region = {
-        boxes: tiled.filter((c) => c.tensorId === tensorId).flatMap((c) => c.region.boxes.map((b) => tileRange(producer, b))),
-        exact: true,
-        reasons: [],
-      };
+      const coordinates = tileCover(
+        producer,
+        tiled.filter((c) => c.tensorId === tensorId).flatMap((c) => c.region.boxes)
+      );
       // Page lazily: a huge frontier must not allocate all its tasks before
       // the traversal has a chance to enforce its limits.
       for (const coord of coordinatePage(coordinates, 0, count(coordinates)))
@@ -411,10 +389,8 @@ function steppedReplay(
    * in topological order: reachable from `from` through fused tensors, and
    * computing `to` or a fused tensor `to` is computed from. The walk below
    * does nothing at any other node, so visiting only these gives the same
-   * frames; scanning the whole graph per step made a replay's cost grow with
-   * parts of the graph it never touches, and its budget decline replays an
-   * unrelated chain elsewhere had made no harder. Each pair's closure is
-   * computed once and charged once.
+   * frames, and a replay's cost does not grow with parts of the graph it never
+   * touches. Each pair's closure is computed once and charged once.
    */
   const topoIndex = new Map(graph.topo.map((node, index) => [node.id, index]));
   const passages = new Map<string, Node[]>();
@@ -461,16 +437,8 @@ function steppedReplay(
   /** One step's frame content, per tensor other than the family's own. */
   const stepReach = (path: TaskRef[]): Map<string, StepReach> => {
     const reach = new Map<string, StepReach>();
-    const add = (id: string, region: Region, level: number, producers?: Region) => {
-      const prior = reach.get(id);
-      reach.set(id, prior
-        ? {
-            region: merged(prior.region, region),
-            level: Math.min(prior.level, level),
-            producers: prior.producers && producers ? merged(prior.producers, producers) : prior.producers ?? producers,
-          }
-        : { region, level, ...(producers ? { producers } : {}) });
-    };
+    const add = (id: string, region: Region, level: number, producers?: Region) =>
+      reach.set(id, mergeReach(reach.get(id), { region, level, ...(producers ? { producers } : {}) }));
     for (let i = 1; i < path.length; i++) {
       const consumer = path[i - 1];
       const step = path[i];
@@ -536,16 +504,7 @@ function steppedReplay(
     const run = paths.slice(first, end);
     const merges = new Map<string, StepReach>();
     for (const path of run)
-      for (const [id, part] of stepReach(path)) {
-        const prior = merges.get(id);
-        merges.set(id, prior
-          ? {
-              region: merged(prior.region, part.region),
-              level: Math.min(prior.level, part.level),
-              producers: prior.producers && part.producers ? merged(prior.producers, part.producers) : prior.producers ?? part.producers,
-            }
-          : part);
-      }
+      for (const [id, part] of stepReach(path)) merges.set(id, mergeReach(merges.get(id), part));
     const reach = new Map<string, ReplayReach>();
     for (const [id, part] of merges) {
       const mine = inspected.get(id)?.region;
@@ -623,11 +582,7 @@ export function taskLineage(plan: TilePlan, task: TaskRef): LineageRow[] {
       const producer = plan.families.get(tensorId);
       if (producer) {
         // Exact covers of tile coordinates, even where the demand is a bound.
-        const cover = (r: Region | null): Region => ({
-          boxes: r ? r.boxes.map((b) => tileRange(producer, b)) : [],
-          exact: true,
-          reasons: [],
-        });
+        const cover = (r: Region | null): Region => tileCover(producer, r ? r.boxes : []);
         const coordinates = cover(region);
         const definiteCoordinates = cover(definite);
         return {

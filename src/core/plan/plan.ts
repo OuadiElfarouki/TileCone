@@ -1,15 +1,8 @@
 /**
- * A tile plan: which produced tensors are divided into tasks, and how.
- *
- * Tiling a tensor is what writes it to memory. A task computes one complete
- * tile of one tiled tensor. It reads tiled tensors and graph inputs, and
- * computes every untiled tensor between them and its tile itself, so an untiled
- * intermediate is recomputed by each task that needs it. The task's demand is
- * therefore the bounded cone from its tile, stopped at every tiled tensor and
- * graph input.
- *
- * A plan keeps the graph it was checked against, so every query on it runs
- * against that graph.
+ * A tile plan: which produced tensors are divided into tasks, and how (SYSTEM.md
+ * section 8b). A task's demand is the bounded cone from its tile, stopped at
+ * every tiled tensor and graph input; an untiled intermediate is recomputed by
+ * each task that needs it. A plan keeps the graph it was checked against.
  */
 
 import { executeBoundedQuery } from "../executor";
@@ -133,4 +126,27 @@ export function taskDemand(plan: TilePlan, task: TaskRef): BoundedCone {
  */
 export function regionDemand(plan: TilePlan, tensorId: string, region: Region): BoundedCone {
   return executeBoundedQuery(plan.graph, { tensorId, region, direction: "backward", frontier: plan.frontier });
+}
+
+/**
+ * The tensors a task reads, in operand order: the task's own operation's slots
+ * first, `arg0` before `arg1`, then what fused operations further upstream read,
+ * nearest first. A tensor read through several slots takes its earliest.
+ */
+export function readOrder(
+  demand: readonly { tensorId: string; node: string; slot: number }[],
+  ownNode: string,
+  topo: readonly { id: string }[]
+): string[] {
+  const position = new Map(topo.map((node, i) => [node.id, i]));
+  const rank = (d: { node: string; slot: number }): [number, number, number] =>
+    d.node === ownNode ? [0, 0, d.slot] : [1, -(position.get(d.node) ?? 0), d.slot];
+  const best = new Map<string, [number, number, number]>();
+  for (const d of demand) {
+    const r = rank(d);
+    const prior = best.get(d.tensorId);
+    if (!prior || r[0] < prior[0] || (r[0] === prior[0] && (r[1] < prior[1] || (r[1] === prior[1] && r[2] < prior[2]))))
+      best.set(d.tensorId, r);
+  }
+  return [...best].sort(([, a], [, b]) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2]).map(([id]) => id);
 }

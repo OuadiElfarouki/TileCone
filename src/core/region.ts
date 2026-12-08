@@ -1,34 +1,13 @@
 /**
- * Region algebra: unions of half-open axis-aligned boxes in tensor index space.
+ * Region algebra: unions of half-open axis-aligned boxes in tensor index space. Boxes may
+ * overlap; `canonicalize` never splits one, so an operand band such as `matmul(A, A)`'s row
+ * band stays one box (SYSTEM.md section 4).
  *
- * Representation choice: a region is a union of BOXES that may overlap.
- * `canonicalize` normalizes it only in union-preserving ways - it drops empties,
- * drops boxes contained in another, and merges boxes that agree on every axis
- * but one. It never splits a box on overlap.
- *
- * The earlier representation did split, so that box volumes could be summed
- * directly. It was abandoned because splitting destroys the only structure the
- * boxes carry. An operation reading one tensor in two operand slots - the
- * `matmul(A, A)` case - contributes a row band and a column band; splitting
- * clips the overlap out of one of them and leaves three fragments, two of which
- * correspond to nothing anyone reads. A box should stay the unit it looks
- * like: an offset and an extent, the thing a kernel loads. A cross is not that.
- *
- * The word is "box" throughout, never "tile": in this product a tile is the
- * reading lattice drawn on a card, an independent unit. A box is a range of
- * elements and owes the lattice nothing.
- *
- * Overlap therefore has to be handled where quantities are measured rather than
- * where they are produced. Cardinality uses an exact recursive sweep without
- * constructing fragments; consumers that need drawable non-overlapping boxes
- * use `disjointify`. The rule is one sentence, and it is the one thing a new
- * consumer must know:
+ * The word is "box" throughout, never "tile": a tile is the reading lattice drawn on a card,
+ * and a box is a range of elements that owes the lattice nothing.
  *
  *     Cardinality is measured on the set. Boxes describe it; they do not
  *     count it. Summing box volumes double-counts the overlap.
- *
- * `regionOverlap` exposes that difference, because the elements two boxes share
- * are elements genuinely read twice.
  */
 
 export type Interval = Readonly<{ lo: number; hi: number }>; // half-open: lo <= i < hi
@@ -130,6 +109,26 @@ export function intersectBoxes(a: Box, b: Box): Box | null {
   return out;
 }
 
+/** Cartesian product of per-axis interval lists into boxes. */
+export function productBoxes(perAxis: Interval[][]): Box[] {
+  let boxes: Box[] = [[]];
+  for (const list of perAxis) {
+    const next: Box[] = [];
+    for (const b of boxes) for (const I of list) next.push([...b, { ...I }]);
+    boxes = next;
+  }
+  return boxes;
+}
+
+/**
+ * `b` with every axis in `axes` widened to its whole extent in `shape`: the
+ * dependency of an op that reads complete rows along those axes, such as
+ * softmax and the normalizations.
+ */
+export function widenAxes(b: Box, axes: readonly number[], shape: readonly number[]): Box {
+  return b.map((I, ax) => (axes.includes(ax) ? iv(0, shape[ax]) : { ...I }));
+}
+
 /** Whether two boxes share any element. Cheaper than intersecting them, for
  * callers that only need to know whether there is anything to do. */
 function boxesOverlap(a: Box, b: Box): boolean {
@@ -186,13 +185,9 @@ function axisGroupKey(b: Box, skip: number): string {
  * combined interval. That is what lets `canonicalize` use this on overlapping
  * input as well as `disjointify` on split input.
  *
- * Group, sort, sweep - so one pass costs a sort rather than a scan over all
- * pairs. The previous form compared every pair and restarted from the first box
- * after each merge, which made a region of a few thousand boxes quadratic in
- * the best case and cubic when the boxes did merge. Both are reachable: a
- * reshape decomposes a tile into up to `reshapeRuns` contiguous runs, and a
- * strided op enumerates up to `stridedEnum` positions, all before the box cap
- * is applied.
+ * Group, sort, sweep - so one pass costs a sort rather than a scan over all pairs. A
+ * reshape (up to `reshapeRuns` runs) or a strided op (up to `stridedEnum` positions) can
+ * hand over thousands of boxes before the box cap applies.
  *
  * Nothing is mutated; a widened box is a fresh box, so a caller's boxes are
  * safe to pass in.
@@ -307,14 +302,21 @@ function heapPop(heap: PairEntry[]): PairEntry | undefined {
   return top;
 }
 
+/** Lexicographic order on boxes: by `lo`, then `hi`, axis by axis. */
+function byBox(a: Box, b: Box): number {
+  for (let ax = 0; ax < a.length; ax++) {
+    if (a[ax].lo !== b[ax].lo) return a[ax].lo - b[ax].lo;
+    if (a[ax].hi !== b[ax].hi) return a[ax].hi - b[ax].hi;
+  }
+  return 0;
+}
+
 /**
  * Reduce a box list to at most `maxBoxes` by merging neighbours into their
  * hulls, cheapest first.
  *
- * This replaces collapsing straight to one bounding box, which was correct but
- * threw away everything: a 300-wide diagonal reported the whole 300x300 matrix,
- * 300 times its own size. Merging pairwise keeps the shape of the set, so the
- * same case comes back within a few hundred elements of the truth.
+ * Merging pairwise keeps the shape of the set: a 300-wide diagonal comes back within a few
+ * hundred elements of the truth, where one bounding box would report the whole 300x300.
  *
  * Always a superset: a hull contains both boxes it replaces, so no element is
  * ever lost. The caller marks the result inexact.
@@ -327,13 +329,7 @@ function heapPop(heap: PairEntry[]): PairEntry | undefined {
  */
 export function coarsen(boxes: Box[], maxBoxes: number): Box[] {
   if (boxes.length <= maxBoxes || maxBoxes < 1) return boxes;
-  const items = boxes.slice().sort((a, b) => {
-    for (let ax = 0; ax < a.length; ax++) {
-      if (a[ax].lo !== b[ax].lo) return a[ax].lo - b[ax].lo;
-      if (a[ax].hi !== b[ax].hi) return a[ax].hi - b[ax].hi;
-    }
-    return 0;
-  });
+  const items = boxes.slice().sort(byBox);
 
   const prev = items.map((_, i) => i - 1);
   const next = items.map((_, i) => (i === items.length - 1 ? -1 : i + 1));
@@ -391,9 +387,15 @@ export function boundingBox(r: Region): Box | null {
   return out;
 }
 
-function mergeReasons(a: readonly string[], b: readonly string[]): string[] {
-  const s = new Set([...a, ...b]);
-  return [...s];
+/** Every reason in the lists, each once, in the order first met. */
+export function mergeReasons(...lists: (readonly string[])[]): string[] {
+  return [...new Set(lists.flat())];
+}
+
+/** `mergeReasons`, sorted: for a figure or region assembled from parts whose
+ *  order says nothing. */
+export function sortedReasons(...lists: (readonly string[])[]): string[] {
+  return mergeReasons(...lists).sort();
 }
 
 function boxContains(outer: Box, inner: Box): boolean {
@@ -410,8 +412,7 @@ function boxContains(outer: Box, inner: Box): boolean {
  * two differ, a container starts no later, and when they start together it ends
  * no earlier - so testing each box against the boxes already kept is enough to
  * find every containment. It also makes the result independent of the order the
- * boxes arrived in, which is what keeps `canonicalize` idempotent now that the
- * merge step above regroups them.
+ * boxes arrived in, which keeps `canonicalize` idempotent.
  *
  * Duplicates need no separate pass for the same reason: identical boxes are
  * adjacent after the sort, and the second is contained in the first, so one
@@ -454,10 +455,6 @@ function dropContained(boxes: Box[]): Box[] {
  * Both simplifications preserve the union exactly, so the represented set is
  * untouched and the exactness contract carries through unchanged. They run to a
  * fixpoint because a merge can expose a newly contained box and vice versa.
- *
- * The cap still exists, but it guards a different failure than it used to.
- * Splitting could multiply boxes combinatorially; accumulating boxes can only
- * add one per contribution, so this form reaches the cap later, not sooner.
  */
 export function canonicalize(r: Region, maxBoxes: number = MAX_BOXES): Region {
   // Already in this exact form: propagation canonicalizes a seed the executor
@@ -493,23 +490,16 @@ export function canonicalize(r: Region, maxBoxes: number = MAX_BOXES): Region {
 /**
  * Memo for the disjoint form.
  *
- * Splitting is the expensive direction - each box is subtracted from every box
- * already accepted, and the fragments accumulate - while callers ask for it
- * repeatedly on the *same* region when painting and enumerating. Regions are
- * immutable everywhere here (every operation returns a fresh one), so keying
- * on identity is sound. A caller that mutated `boxes` in place would see a
- * stale result, but the stored/disjoint distinction would already be
- * meaningless if anything did that.
+ * Splitting is expensive and callers ask for it repeatedly on the same region when painting.
+ * Only regions this module froze are memoized, so identity is a sound key.
  */
 const disjointMemo = new WeakMap<Region, Region>();
 
 /**
  * The disjoint form: split-on-overlap, then merge to a fixpoint.
  *
- * This is a rendering/iteration form, not the storage form. Every element
- * appears in exactly one box, so a consumer that needs explicit pieces can
- * process them without repeated compositing or enumeration. Cardinality does
- * not need those pieces and is computed by `count` directly.
+ * A rendering/iteration form, not the storage form: every element appears in exactly one
+ * box. Cardinality does not need it; use `count`.
  */
 export function disjointify(r: Region): Region {
   const hit = disjointMemo.get(r);
@@ -566,9 +556,7 @@ function splitOnOverlap(r: Region, maxBoxes: number): Region {
   // rank 3 and 4 a family of crossing boxes reliably defeated the split, and a
   // bounding box there reported several times the set it was describing.
   //
-  // Coarsening well below the cap is deliberate. The split is what grows the
-  // count, so the input has to leave room for it, and a second failure costs
-  // another full attempt.
+  // Coarsening well below the cap leaves room for the split to grow the count.
   source = coarsen(source, Math.max(1, maxBoxes >> 3));
   const reasons = mergeReasons(r.reasons, ["box count cap"]);
   const retry = trySplit(source, softCap);
@@ -598,7 +586,7 @@ export function unionOf(regions: readonly Region[]): Region {
   return {
     boxes: regions.flatMap((r) => r.boxes),
     exact: regions.every((r) => r.exact),
-    reasons: [...new Set(regions.flatMap((r) => r.reasons))].sort(),
+    reasons: sortedReasons(...regions.map((r) => r.reasons)),
   };
 }
 
@@ -635,7 +623,7 @@ export function subtract(a: Region, b: Region): Region {
     return canonicalize({
       boxes: a.boxes,
       exact: false,
-      reasons: mergeReasons(mergeReasons(a.reasons, b.reasons), ["inexact subtraction"]),
+      reasons: mergeReasons(a.reasons, b.reasons, ["inexact subtraction"]),
     });
   // Each subtrahend box can cut every fragment into up to `2 * rank` pieces, so
   // the fragments multiply. They are carried anyway rather than bounded: a
@@ -660,18 +648,9 @@ export function subtract(a: Region, b: Region): Region {
  * True when some whole line along `axis` lies inside the region - the honest
  * form of "this cone pulls that axis in full".
  *
- * Deliberately not `boxes.some(box => box spans the axis)`. Boxes are no
- * longer split, so the `matmul(A, A)` case that used to defeat the naive test
- * now passes it - the row band survives as one box. But that is a case going
- * right, not a guarantee. Two boxes can still cover an axis between them
- * without either spanning it: overlap the boxes on the other axes and neither
- * one reaches end to end, while every line through the shared rows does. Only
- * merges of boxes that agree on every axis but one are performed, so nothing
- * fuses those two.
- *
- * Sweep the other axes until their active set is constant, then ask whether
- * the active intervals cover the target axis. This is the same dimensional
- * reduction used by `count`, with an existential result and early exit.
+ * Deliberately not `boxes.some(box => box spans the axis)`: two boxes overlapping on the
+ * other axes can cover the axis between them without either spanning it, and canonicalize
+ * does not fuse them. Sweeps the other axes as `count` does, with an early exit.
  */
 export function coversAxisFully(r: Region, axis: number, extent: number): boolean {
   // An inexact region is a represented superset. Its intervals may bridge a
@@ -777,13 +756,8 @@ export function sweepSlabs<T>(
 
 /** Exact cardinality of a union of boxes without materializing a partition.
  *
- * Sweep one axis between interval endpoints. Within each slab the active boxes
- * are constant, so its measure is the slab width times the union measure of
- * their projections. Choosing the axis with the fewest endpoints and stopping
- * at one box keeps the common sparse/crossing cases small. Unlike
- * `disjointify`, this never creates geometric fragments and therefore needs no
- * box-count fallback: it measures the represented set exactly even when its
- * cheapest disjoint description would be large.
+ * Within each slab of `sweepSlabs` the measure is the slab width times the union measure of
+ * the active boxes' projections. No fragments are built, so no box-count fallback applies.
  *
  * Cost is Klee's measure problem, and this is the naive recursive form: O(n^d)
  * in the worst case for n boxes of rank d. Measured on crossing families, rank
@@ -846,23 +820,10 @@ export function markInexact(r: Region, ...reasons: string[]): Region {
 
 // ------------------------------------------------------ selections vs regions
 //
-// Regions and selections now share one shape: an ordered list of boxes that may
-// overlap, with set questions answered on demand. They differ in what the boxes
-// mean and in how much identity survives.
-//
-// A user's selection is a list of PARTS, each with a durable identity - its hue,
-// its row in the inspector, its own dependency cone, and the ability to be moved
-// or deleted on its own. Parts are never normalized at all; two parts may be
-// identical and both remain.
-//
-// A Region is a list of TILES. Their identity is weaker: canonicalize() merges
-// boxes that agree on every axis but one and drops boxes contained in another,
-// so a box can disappear into a neighbour. What it will not do is split one,
-// which is what used to make a box mean nothing at all.
-//
-// Both stay consistent with measurement the same way: every *set* question goes
-// through disjointify() or count() first, so element totals, propagation seeds
-// and metrics deduplicate overlap no matter which list they were handed.
+// A user's selection is a list of PARTS, each with a durable identity - its hue, its row in
+// the inspector, its own cone - and parts are never normalized: two identical parts both
+// remain. A Region's boxes have weaker identity, since canonicalize() can merge or drop them.
+// Every set question on either goes through disjointify() or count().
 
 /** Whether two boxes have the same rank and the same interval on every axis. */
 export const sameBox = (a: Box, b: Box): boolean =>
@@ -926,12 +887,6 @@ export function regionOverlap(r: Region): { unique: number; summed: number } {
 
 /** Deterministic ordering, used for byte-identical output & tests. */
 export function sortRegion(r: Region): Region {
-  const boxes = r.boxes.slice().sort((a, b) => {
-    for (let ax = 0; ax < a.length; ax++) {
-      if (a[ax].lo !== b[ax].lo) return a[ax].lo - b[ax].lo;
-      if (a[ax].hi !== b[ax].hi) return a[ax].hi - b[ax].hi;
-    }
-    return 0;
-  });
+  const boxes = r.boxes.slice().sort(byBox);
   return immutableRegion({ boxes, exact: r.exact, reasons: r.reasons.slice() });
 }

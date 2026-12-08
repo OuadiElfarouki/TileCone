@@ -1,5 +1,5 @@
 import { axis } from "./kinds";
-import { Box, Region, canonicalize, count, coversAxisFully, fromBox, iv } from "../region";
+import { Region, canonicalize, count, coversAxisFully, fromBox, widenAxes } from "../region";
 import { DependencyNoteDraft, OpCtx, OpSpec, floatingDTypeOutputs, NoteCtx } from "./types";
 import { uniformTally } from "../tally";
 import { axisWord, sameAxisNames } from "./axis-names";
@@ -10,9 +10,7 @@ const axisOf = (ctx: OpCtx) => ctx.attrs.axis as number;
 function softmaxFlops(outRegion: Region, ctx: OpCtx): number {
   const axis = axisOf(ctx);
   const fullAxis = canonicalize({
-    boxes: outRegion.boxes.map((box) =>
-      box.map((interval, i) => (i === axis ? iv(0, ctx.inShapes[0][axis]) : { ...interval }))
-    ),
+    boxes: outRegion.boxes.map((box) => widenAxes(box, [axis], ctx.inShapes[0])),
     exact: outRegion.exact,
     reasons: outRegion.reasons,
   });
@@ -64,16 +62,8 @@ export const softmaxOp: OpSpec = {
   inferSymShapes: sameSymShape,
   inferDTypes: floatingDTypeOutputs("softmax"),
   inferShapes: (inShapes) => [inShapes[0].slice()],
-  backward: (_s, outBox, ctx) => {
-    const ax = axisOf(ctx);
-    const b: Box = outBox.map((I, i) => (i === ax ? iv(0, ctx.inShapes[0][ax]) : { ...I }));
-    return [fromBox(b)];
-  },
-  forward: (_s, inBox, ctx) => {
-    const ax = axisOf(ctx);
-    const b: Box = inBox.map((I, i) => (i === ax ? iv(0, ctx.outShapes[0][ax]) : { ...I }));
-    return [fromBox(b)];
-  },
+  backward: (_s, outBox, ctx) => [fromBox(widenAxes(outBox, [axisOf(ctx)], ctx.inShapes[0]))],
+  forward: (_s, inBox, ctx) => [fromBox(widenAxes(inBox, [axisOf(ctx)], ctx.outShapes[0]))],
   /* Every output in the box reads its whole row, so each element of a row is
      read by as many outputs as the box holds along the axis. */
   multiplicity: (s, outBox, inSlot, ctx) => {

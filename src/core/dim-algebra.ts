@@ -1,11 +1,9 @@
 /**
  * Equality of dimension expressions as expressions, not as numbers.
  *
- * Shape inference evaluates every extent against the bound parameters, so two
- * axes that an operation requires to match are compared as integers. That
- * accepts `M*2` against `N*2` whenever `M` and `N` happen to be bound to the
- * same value, which is a property of one binding rather than of the program.
- * This module decides whether two extents are equal for *every* binding.
+ * Shape inference compares extents as integers, which accepts `M*2` against
+ * `N*2` whenever `M` and `N` happen to be bound alike. This module decides
+ * whether two extents are equal for *every* binding.
  *
  * An expression is put into a canonical form: a sum of monomials, each a
  * product of symbols raised to nonzero integer powers, with an exact rational

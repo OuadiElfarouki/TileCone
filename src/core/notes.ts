@@ -15,8 +15,8 @@ export type DependencyNote = {
   severity: 1 | 2 | 3;
 };
 
-/** Above this, the panel stops being a summary and becomes a wall. */
-/** @internal Exported so note-cap behavior is tested at its exact boundary. */
+/** Above this, the panel stops being a summary and becomes a wall.
+ * @internal Exported so note-cap behavior is tested at its exact boundary. */
 export const MAX_NOTES = 4;
 
 /** Everything the panel reads about *why* a cone has the shape it has. */
@@ -150,14 +150,9 @@ function selectNotes(
 }
 
 /**
- * Notes and per-tensor flags from one pass over the cone.
- *
- * The notes answer the question the numbers do not: *why* the footprint has
- * this shape, and what that means for anyone trying to tile or fuse across it.
- * Each is produced by the operation that causes the constraint - the only
- * place that knows the reason - and only when the cone exhibits it. They are
- * derived from a backward result: a note describes what an output tile had to
- * pull in, a statement about dependencies rather than influence.
+ * Notes and per-tensor flags from one pass over a backward cone (SYSTEM.md
+ * section 8a). Each note is produced by the operation that causes the
+ * constraint, and only when the cone exhibits it.
  *
  * Flags are collected over *every* constraint found rather than the capped
  * list: a flag is true of its tensor whether or not its note had room to be

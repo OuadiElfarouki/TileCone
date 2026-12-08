@@ -1,82 +1,23 @@
 /**
- * A sweep of plans under a stated budget.
+ * A sweep of plans under a stated budget (SYSTEM.md §Sweep): enumerate tiled sets, tile
+ * extents and chunks, keep the plans within `stepBytes` (and `accumulatorBytes` when given),
+ * and return the ones no other candidate beats on the ranking key.
  *
- * The engineer states how many bytes a task may hold of its operands at a time
- * (`stepBytes`), and optionally how large an accumulator may be. The sweep
- * enumerates plans - which tensors are tiled, at which power-of-two extents,
- * with which chunks - keeps those within the budget, and returns the ones no
- * other candidate beats on every figure a plan is compared by.
- *
- * Nothing here models how a kernel holds anything. A step's payload is what
- * its terms read (`steps.ts`); the budget is a number the caller states; the
- * comparison is arithmetic (docs/STAGING.md, the scope rule).
- *
- * **What a plan is compared by.** Recomputed FLOPs, bytes read plus written,
- * the FLOPs of the largest task, and the largest step payload, all
- * lower-is-better; then total FLOPs and distinct bytes read plus written,
- * which are the time bound's other two inputs (`time-bound.ts`). Those two are
- * fixed by the set of tiled tensors, so they separate plans of different sets
- * only. With them, a plan beaten by another has a time bound at least as large
- * under any rates, and ordering the rows by the bound cannot miss a plan that
- * was dropped. Task count is reported but not compared: fewer tasks is
- * not better in itself, and ranking by it favoured one task that computes
- * everything. The largest task stands in for parallelism instead: a plan
- * cannot finish before its largest task does (`time-bound.ts`), so it grows
- * as the work is gathered into fewer tasks.
- *
- * **How the space is searched.** The figures a candidate is ranked by separate
- * by tiled tensor once the set of tiled tensors is fixed: a family's FLOPs,
- * bytes read and largest task depend on its own tile extents and not on any
- * other family's, because every task stops at the same frontier whatever the
- * other tilings are; and a step's payload depends on its own tile and chunks
- * alone. So each tiled tensor is measured on its own, one tile extent at a
- * time, and candidates are built up one tensor at a time from the options that
- * survive a prune. An option, or a partial combination, is pruned when another
- * over the same tensors is no worse on FLOPs, bytes read, largest task and
- * payload, and better on one of the two sums: swapping it out then improves a
- * sum and worsens nothing, so no unbeaten plan contains it. Being better on a
- * maximum alone - the largest task or the payload - is not enough, since
- * another tensor can set the plan's maximum. The rows returned are then evaluated as whole plans by
- * `planReport`, those are the figures reported, and a row whose report
- * disagrees with the figures it was ranked by is an error, not a row.
- *
- * **Exact sets only.** The argument needs every measured figure to be exact.
- * Where a demand is over-approximated - a strided access past its enumeration
- * limit, a wide diagonal, a barrier - the union of the tasks' regions is not
- * the region of the whole, and the work a set does once is no longer one
- * number. Such a set is not searched, and is counted in `setsInexact`.
- *
- * **Chunks.** For one tile extent, plan costs do not depend on the chunks; only
- * the payload and the step count do. Each tile takes the chunking with the
- * fewest steps whose payload is within the budget, and among several with as
- * few, the smallest payload. A tile with none is over the budget. A tensor
- * without steps is one step per task: its payload is the task's whole demand.
- *
- * **What is measured.** A payload is the largest over every task of the family
- * and every step of each, and an accumulator the largest over every task. No
- * task stands for another in general: a border task of a padded operation
- * reads less than an interior one, and a step that reaches a concatenated
- * operand reads more than the step before it. The one case measured on a
- * single step is the contraction whose operands are all read directly
- * (`measure`), where a step's payload is a product of its interval lengths.
- * The payload is the contraction's own reads per step; what a task's epilogue
- * reads once - a bias, a residual operand - is not part of it.
- *
- * **Limits.** Every limit that leaves something out is counted in the result:
- * tile extents with too many tasks or too many steps to measure, chunk
- * searches that were capped, sets not reached within the work limit, and
- * partial combinations dropped past `limits.sweepPlans`. When `combinationsDropped` is
- * not zero the rows are unbeaten among the combinations kept, not among all.
+ * The search rests on separability: with the set of tiled tensors fixed, each tensor's
+ * figures depend only on its own tile and chunks, so tensors are measured alone and
+ * combined under a prune. That argument needs exact figures, so a set with any inexact
+ * figure is not searched (`setsInexact`). Every row is re-evaluated whole by `planReport`,
+ * and a disagreement with the figures it was ranked by throws.
  */
 
 import { graphOutputs, type ResolvedGraph } from "../graph";
 import { type Figure, layoutsOf } from "../metrics";
 import type { BoundedCone } from "../propagate";
-import { planReport, taskSupplyFrom, type Work } from "./interfaces";
+import { planReport, taskSupplyOf, type Work } from "./interfaces";
 import { planLimitsOf, type PlanLimits } from "./limits";
 import { type StepSpec, type TaskRef, taskDemand, tilePlan } from "./plan";
 import { axisSteps, payloadOf, type Staged, stagingOf, stepOf, stepPayload, stepsPositionFree, taskSteps } from "./steps";
-import { PlanError, tiles as tilesOf, wholeTile } from "./tile-family";
+import { PlanError, range, tiles as tilesOf, wholeTile } from "./tile-family";
 
 export type Budget = Readonly<{
   /** Bytes a task may hold of its operands at a time: the limit on what one
@@ -180,26 +121,12 @@ export function extentOptions(extent: number): number[] {
   return out;
 }
 
-function product<T>(lists: readonly (readonly T[])[]): T[][] {
-  let out: T[][] = [[]];
-  for (const list of lists) out = out.flatMap((head) => list.map((item) => [...head, item]));
-  return out;
-}
-
-/** Tile choices can grow exponentially with rank. Yield them in product order
- * so the work limit can stop the search without allocating the whole space. */
-function* tileChoices(lists: readonly (readonly number[])[]): Generator<number[]> {
-  if (lists.some((list) => !list.length)) return;
-  const indices = lists.map(() => 0);
-  while (true) {
-    yield lists.map((list, axis) => list[indices[axis]]);
-    let axis = lists.length - 1;
-    while (axis >= 0 && ++indices[axis] === lists[axis].length) {
-      indices[axis] = 0;
-      axis--;
-    }
-    if (axis < 0) return;
-  }
+/** One item from each list, every combination, in row-major order. Lazy:
+ * tile choices grow exponentially with rank, so a work limit can stop the
+ * search without allocating the whole space. */
+function* choices<T>(lists: readonly (readonly T[])[]): Generator<T[]> {
+  for (const index of range(lists.map(() => 0), lists.map((list) => list.length)))
+    yield index.map((i, axis) => lists[axis][i]);
 }
 
 /** The two sums come first: a prune needs an option better on one of them. */
@@ -278,7 +205,7 @@ function chunkingsOf(reduced: Staged["reduced"], cap: number): { list: { chunks:
     perAxis[longest].pop();
     capped = true;
   }
-  const list = product(perAxis)
+  const list = [...choices(perAxis)]
     .map((chunks) => ({
       chunks,
       steps: chunks.reduce((n, c, i) => n * axisSteps(reduced[i].extent, c), 1),
@@ -287,8 +214,6 @@ function chunkingsOf(reduced: Staged["reduced"], cap: number): { list: { chunks:
   return { list, capped };
 }
 
-/** `weight` is what one task or step evaluation costs in work units: the
- * number of operations in the graph, since a cone visits each. */
 type Declared = Pick<StepSpec, "order" | "accumulator">;
 
 /** A tensor's declaration where it fits the set's tiling, else none. */
@@ -313,7 +238,9 @@ function declaredFor(
   }
 }
 
-/** The sweep limits `measure` reads, and the work left, shared across calls. */
+/** The sweep limits `measure` reads, and the work left, shared across calls. `weight` is what
+ * one task or step evaluation costs in work units: the number of operations in the graph,
+ * since a cone visits each. */
 type MeasureLimits = { familyTasks: number; stepEvaluations: number; chunkings: number; weight: number; work: { left: number } };
 
 /**
@@ -363,7 +290,7 @@ function measure(
   for (const task of tasks) {
     const cone = taskDemand(plan, task);
     cones.push(cone);
-    const supply = taskSupplyFrom(plan, task, cone);
+    const supply = taskSupplyOf(plan, task, cone);
     const taskFlops = exactly(supply.flops);
     flops += taskFlops;
     largestTask = Math.max(largestTask, taskFlops);
@@ -386,15 +313,9 @@ function measure(
     counts.overBudget++;
   } else {
     const { reduced } = staging;
-    // Where every operand of the contraction is read directly, each a different
-    // tensor addressed by distinct loop axes, a step reads one box of each and
-    // the box's size is the product of the step's interval lengths, wherever
-    // the step sits. The first task's first step has the longest interval on
-    // every axis - a tail is shorter - so it is the largest, and it alone is
-    // measured. Anything else between a read and the contraction, a tensor in
-    // two slots or a diagonal makes position matter, and every step is measured.
-    // A family of no tasks (an empty output axis) probes none: every chunking
-    // reads nothing, and the fewest steps wins, as `familyPayload` reports it.
+    // Position-free steps (`stepsPositionFree`): the first task's first step is the largest,
+    // and it alone is measured. A family of no tasks (an empty output axis) probes none:
+    // every chunking reads nothing, and the fewest steps wins, as `familyPayload` reports it.
     const positionFree = stepsPositionFree(plan, staging);
     const probed = positionFree ? (tasks.length ? [0] : []) : tasks.map((_, i) => i);
 
@@ -470,7 +391,7 @@ function fusionSets(graph: ResolvedGraph, allFusionsUpTo: number): { sets: strin
   const total = 2 ** candidates.length;
   const subsets: string[][] =
     candidates.length <= allFusionsUpTo
-      ? product(candidates.map((id) => [[], [id]])).map((parts) => parts.flat())
+      ? [...choices(candidates.map((id) => [[], [id]]))].map((parts) => parts.flat())
       : [[], ...candidates.map((id) => [id]), candidates];
   return { sets: subsets.map((subset) => [...outputs, ...subset].sort()), total };
 }
@@ -565,7 +486,7 @@ export function sweepPlans(graph: ResolvedGraph, options: SweepOptions): Sweep {
         // Which contraction a tensor's tasks perform depends on the set, not
         // on the tile extents, so the declaration is checked once per set.
         const declared = declaredFor(graph, full, tensorId, options.declared);
-        for (const tile of tileChoices(wholeTile(graph.tensors[tensorId].resolved).map(extentOptions))) {
+        for (const tile of choices(wholeTile(graph.tensors[tensorId].resolved).map(extentOptions))) {
           const option = measure(graph, full, tensorId, tile, declared, budget, measureLimits, local);
           if (option) measured.push(option);
         }

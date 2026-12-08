@@ -2,26 +2,10 @@
  * Entanglement: what a tile is *combined with*, as opposed to what it depends
  * on or feeds.
  *
- * Upstream and downstream answer questions about a path through the graph.
- * Entanglement answers a question about a single operation: given a block of
- * one operand, which elements of the *other* operands meet it in the same term
- * of the computation. Neither of the other two relations contains it.
- *
- * The distinction is easiest to see on a matmul. For `C = A @ B` and a block
- * `A[0:4, 0:4]`, the downstream cone is `C[0:4, :]`, and what that cone reads
- * of `B` is all of `B` - correctly, since every `C[m,n]` in the band does read
- * every row of `B`. But the block of `A` is only ever *multiplied* against
- * `B[0:4, :]`, because `A[m,k]` meets `B[k,n]` and nothing else. That is the
- * set a kernel author starts from when asking what a tile is combined with -
- * what must be held at once further depends on how the computation is staged -
- * and composing the existing relations cannot answer it: the correlation
- * between which input element produced which output element is discarded at the
- * region boundary, where a set of elements becomes a shape.
- *
- * Scope is one operation. Two tensors that meet several hops apart are related
- * through a chain of these rather than directly, and following that chain would
- * mean carrying the correlation across propagation - a materially harder
- * problem, and not the one the single-op answer leaves unsolved.
+ * Given a block of one operand, which elements of the *other* operands meet it
+ * in the same term of one operation (SYSTEM.md section 7a). For `C = A @ B` the
+ * block `A[0:4, 0:4]` is multiplied only against `B[0:4, :]`, while composing
+ * `forward` with `backward` gives all of `B`. Scope is one operation.
  */
 
 import { ResolvedGraph } from "./graph";
@@ -100,9 +84,8 @@ export function entangledWith(
  * forward to the outputs the block reaches, then back to the other operand.
  *
  * A superset of the truth, never a subset, because every term combining the two
- * does land in some output the block reaches. It is marked inexact for the
- * reason it is loose - the composition forgets which element produced which
- * output - so a reader is told this is a bound rather than the set.
+ * does land in some output the block reaches; marked inexact because the
+ * composition forgets which element produced which output.
  */
 function fallbackCoaccess(
   spec: OpSpec,

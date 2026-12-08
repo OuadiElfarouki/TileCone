@@ -2,7 +2,7 @@
 
 import { getOp } from "./ops/index";
 import { canonicalAttrs, checkAttrs, type KindType } from "./ops/kinds";
-import { dimSymbols, GraphError, GraphErrorSubject, GraphWarning, resolveShape, Shape, Sym } from "./shapes";
+import { dimSymbols, GraphError, type GraphErrorCode, GraphErrorSubject, GraphWarning, resolveShape, Shape, Sym } from "./shapes";
 import { compareDims, dimCache, type DimContext } from "./dim-algebra";
 import { DTYPES, DTYPE_BYTES, DType } from "./dtypes";
 import type { AxisNames, Cardinality, OpCtx, SymEquality } from "./ops/types";
@@ -97,8 +97,7 @@ function validateCardinality(
     typeof contract === "number"
       ? contract === 1
       : contract.max === undefined && contract.min === 1;
-  const detail = `expected ${expected} ${side}${singular ? "" : "s"}, got ${count}`;
-  throw new GraphError(`node "${node.id}" (${node.op}): ${detail}`, "GRAPH_ARITY", { kind: "node", id: node.id }, detail);
+  throw nodeError(node, `expected ${expected} ${side}${singular ? "" : "s"}, got ${count}`, "GRAPH_ARITY");
 }
 
 /**
@@ -195,13 +194,10 @@ function axisNamesOf(tensor: Tensor, rank: number): AxisNames {
 }
 
 /**
- * Keep only the symbolic extents that are actually true of this tensor.
- *
- * An operation proposes; the resolver checks. Every axis is evaluated against
- * the bound parameters and kept only if it comes out at the extent inference
- * actually produced - anything else falls back to the literal. A symbol is read
- * as a claim about the graph, so a plausible-but-wrong one misinforms in a way
- * a plain number cannot, and no mapping is trusted far enough to do that.
+ * Keep only the symbolic extents that are actually true of this tensor: each
+ * axis is evaluated against the bound parameters and kept only if it comes out
+ * at the inferred extent, otherwise it falls back to the literal. A wrong
+ * symbol misinforms in a way a plain number cannot.
  */
 function verifiedSymShape(
   proposed: readonly (Sym | null)[] | undefined,
@@ -220,15 +216,11 @@ function verifiedSymShape(
 }
 
 /**
- * Symbolic shapes for the equality checks, kept apart from `symShape`.
- *
- * `symShape` is for display, and writes an axis it has no expression for as
- * its literal extent. That is the right thing to show, but the wrong thing to
- * reason with: a literal `8` the author wrote is a constant, while an `8` that
- * a convolution derived from `H` is not, and an equality check that cannot
- * tell them apart refutes programs that are correct. Here every such axis is
- * a fresh opaque symbol instead, bound to its extent only so that expressions
- * built on it can still be verified numerically.
+ * Symbolic shapes for the equality checks, kept apart from `symShape`, which
+ * writes an axis with no expression as its literal extent. A literal `8` the
+ * author wrote is a constant while an `8` a convolution derived from `H` is not,
+ * so here every such axis is a fresh opaque symbol, bound to its extent only so
+ * that expressions built on it can still be verified numerically.
  */
 class FormalShapes {
   private readonly shapes = new Map<string, Shape>();
@@ -469,26 +461,19 @@ type CollectedResolution = {
 };
 
 /**
- * Resolve, reporting every independent failure rather than only the first.
- *
- * Implemented by resolving repeatedly and pruning the subject of each error,
- * deliberately rather than by threading an error list through `resolveGraph`.
- * A second, collecting copy of that validation would be free to drift from the
- * throwing one, and the two disagreeing about whether a graph is valid is a
- * worse failure than the extra passes cost: resolution is milliseconds and the
- * loop runs once per *distinct* error, which is a handful.
+ * Resolve, reporting every independent failure rather than only the first, by
+ * resolving repeatedly and pruning the subject of each error (SYSTEM.md
+ * section 5 says why this is not a second, collecting copy of `resolveGraph`).
+ * The loop runs once per distinct error.
  *
  * An error with no locatable subject - a cycle, a malformed graph - ends the
- * loop, because there is nothing to prune and retrying would not terminate. A
- * failed size parameter or shape definition is pruned with everything that
- * reads it, so branches written without it are still checked.
+ * loop, because there is nothing to prune and retrying would not terminate.
  */
 export function resolveGraphCollecting(source: Graph): CollectedResolution {
   const errors: GraphError[] = [];
   let working = source;
-  // Bounded by construction (each pass prunes at least one node, tensor,
-  // parameter or definition), but capped anyway so a future pruning bug cannot
-  // spin.
+  // Bounded by construction (each pass prunes at least one subject), but capped
+  // so a pruning bug cannot spin.
   const limit =
     source.nodes.length +
     Object.keys(source.tensors).length +
@@ -516,9 +501,57 @@ export function resolveGraphCollecting(source: Graph): CollectedResolution {
   return { resolved: null, errors };
 }
 
-/** Validate structure, resolve shapes, infer intermediate/output shapes, topo sort. */
-export function resolveGraph(source: Graph): ResolvedGraph {
-  const g = cloneGraph(source);
+/**
+ * An error about one node, said as `node "id" (op): detail`. `detail` is kept
+ * apart so a front end can restate it in the source's terms. `stage` names the
+ * step that failed in the message alone, ahead of the detail, and `attribute`
+ * or `input` narrow the subject. A stage that reports a failure of the
+ * operation's own implementation goes into the detail instead, so a front end
+ * does not restate an internal error as if the author had written it.
+ */
+function nodeError(
+  n: Node,
+  detail: string,
+  code: GraphErrorCode,
+  extra: Pick<GraphErrorSubject, "attribute" | "input"> & { stage?: string } = {}
+): GraphError {
+  const { stage, ...narrow } = extra;
+  return new GraphError(
+    `node "${n.id}" (${n.op}): ${stage ? `${stage}: ` : ""}${detail}`,
+    code,
+    { kind: "node", id: n.id, ...narrow },
+    detail
+  );
+}
+
+/**
+ * Check an operation's per-output answer: an array with one item per output,
+ * each well formed. `countError` builds the error for the wrong number of
+ * items, and `itemProblem` the one for an item, or null when it is fine.
+ */
+function checkPerOutput<T>(
+  n: Node,
+  items: unknown,
+  countError: () => GraphError,
+  itemProblem: (item: T, slot: number) => GraphError | null
+): asserts items is T[] {
+  if (!Array.isArray(items) || items.length !== n.outputs.length) throw countError();
+  items.forEach((item: T, slot) => {
+    const problem = itemProblem(item, slot);
+    if (problem) throw problem;
+  });
+}
+
+type Bindings = {
+  /** The parameters and derived symbols, by name. */
+  values: Record<string, number>;
+  /** `values`, recording each parameter a read reaches into `used`. */
+  read: Record<string, number>;
+  used: Set<string>;
+};
+
+/** Check the parameters and evaluate the derived symbols over them. */
+function resolveBindings(g: Graph): Bindings {
   for (const [name, value] of Object.entries(g.params))
     if (!Number.isSafeInteger(value) || value <= 0)
       throw new GraphError(
@@ -529,19 +562,19 @@ export function resolveGraph(source: Graph): ResolvedGraph {
   // Derived symbols evaluate in declaration order, each over the parameters
   // and the derived symbols before it, so a definition cannot be cyclic: a
   // forward reference is an unbound symbol.
-  const bindings = Object.assign(Object.create(null) as Record<string, number>, g.params);
+  const values = Object.assign(Object.create(null) as Record<string, number>, g.params);
   /** The parameters each derived symbol is ultimately written in. */
   const derivedFrom = new Map<string, string[]>();
   for (const [name, definition] of Object.entries(g.derived ?? {})) {
     const subject = { kind: "parameter" as const, id: name };
-    if (Object.prototype.hasOwnProperty.call(bindings, name))
+    if (Object.prototype.hasOwnProperty.call(values, name))
       throw new GraphError(
         `derived symbol "${name}" is already defined`,
         "GRAPH_DEFINITION",
         subject
       );
     try {
-      bindings[name] = resolveShape([definition], bindings)[0];
+      values[name] = resolveShape([definition], values)[0];
     } catch (e) {
       throw new GraphError(
         `derived symbol "${name}" = ${definition}: ${(e as Error).message}`,
@@ -553,21 +586,30 @@ export function resolveGraph(source: Graph): ResolvedGraph {
       ...new Set(dimSymbols(definition).flatMap((sym) => derivedFrom.get(sym) ?? [sym])),
     ]);
   }
-  const usedParameters = new Set<string>();
+  const used = new Set<string>();
   // Record semantic binding reads at the shape engine's existing boundary.
   // Operators continue resolving their own attributes; names in arbitrary
   // labels, comments or strings are never scanned for supposed dependencies.
   // Reading a derived symbol reads the parameters it is defined over.
-  const shapeParams = new Proxy(bindings, {
-    get(values, key, receiver) {
+  const read = new Proxy(values, {
+    get(target, key, receiver) {
       if (typeof key === "string") {
         const from = derivedFrom.get(key);
-        if (from) from.forEach((name) => usedParameters.add(name));
-        else if (Object.prototype.hasOwnProperty.call(values, key)) usedParameters.add(key);
+        if (from) from.forEach((name) => used.add(name));
+        else if (Object.prototype.hasOwnProperty.call(target, key)) used.add(key);
       }
-      return Reflect.get(values, key, receiver);
+      return Reflect.get(target, key, receiver);
     },
   });
+  return { values, read, used };
+}
+
+/**
+ * Check what can be checked without shapes - node ids, operations, tensor
+ * references, arity, written attributes, declared axis names and dtypes - and
+ * attach each tensor's producer. Returns the producers by tensor.
+ */
+function checkStructure(g: Graph): Map<string, { nodeId: string; slot: number }> {
   const tensorIds = new Set(Object.keys(g.tensors));
   const producers = new Map<string, { nodeId: string; slot: number }>();
   const nodeIds = new Set<string>();
@@ -595,15 +637,13 @@ export function resolveGraph(source: Graph): ResolvedGraph {
     validateCardinality(n, "input", n.inputs.length, spec.arity.inputs);
     validateCardinality(n, "output", n.outputs.length, spec.arity.outputs);
     // Only what can be checked without the operands: canonical values need
-    // the inputs' shapes and are made during inference below.
+    // the inputs' shapes and are made during inference.
     const problem = checkAttrs(spec.attrs, n.attrs ?? {});
     if (problem)
-      throw new GraphError(
-        `node "${n.id}" (${n.op}): bad attrs: ${problem.message}`,
-        "GRAPH_INVALID_ATTRIBUTES",
-        { kind: "node", id: n.id, attribute: problem.attribute },
-        problem.message
-      );
+      throw nodeError(n, problem.message, "GRAPH_INVALID_ATTRIBUTES", {
+        stage: "bad attrs",
+        attribute: problem.attribute,
+      });
     for (let s = 0; s < n.outputs.length; s++) {
       const t = n.outputs[s];
       if (producers.has(t))
@@ -661,8 +701,11 @@ export function resolveGraph(source: Graph): ResolvedGraph {
         id,
       });
   }
+  return producers;
+}
 
-  // Topo sort (Kahn) over nodes via tensor producer edges.
+/** Kahn's topological sort over the producer edges, ties broken by node id. */
+function topoOrder(g: Graph, producers: Map<string, { nodeId: string; slot: number }>): Node[] {
   const nodeOf = new Map(g.nodes.map((n) => [n.id, n]));
   const indeg = new Map<string, number>();
   const dependents = new Map<string, string[]>();
@@ -692,16 +735,17 @@ export function resolveGraph(source: Graph): ResolvedGraph {
     }
   }
   if (topo.length !== g.nodes.length) throw new GraphError("graph has a cycle", "GRAPH_CYCLE");
+  return topo;
+}
 
-  // Resolve declared shapes, then infer through the DAG.
-  const formal = new FormalShapes(bindings, g.derived ?? {});
-  const warnings: GraphWarning[] = [];
+/** Resolve the shape every graph input declares. */
+function resolveDeclaredShapes(g: Graph, bindings: Bindings, formal: FormalShapes): void {
   for (const t of Object.values(g.tensors)) {
     if (t.producer) continue;
     try {
-      t.resolved = resolveShape(t.shape, shapeParams);
+      t.resolved = resolveShape(t.shape, bindings.read);
       validateTensorCardinality(t.resolved, t.dtype, { kind: "tensor", id: t.id });
-      t.symShape = verifiedSymShape(t.shape, t.resolved, bindings);
+      t.symShape = verifiedSymShape(t.shape, t.resolved, bindings.values);
       formal.set(t.id, t.shape, t.resolved);
     } catch (e) {
       throw new GraphError(
@@ -711,243 +755,218 @@ export function resolveGraph(source: Graph): ResolvedGraph {
       );
     }
   }
+}
 
-  for (const n of topo) {
-    const spec = getOp(n.op)!;
-    const inShapes = n.inputs.map((t) => {
-      const r = g.tensors[t].resolved;
-      if (!r)
-        throw new GraphError(
-          `node "${n.id}": input "${t}" has unresolved shape`,
-          "GRAPH_SHAPE",
-          { kind: "node", id: n.id }
-        );
-      return r;
-    });
-    const inAxisNames = n.inputs.map((id, slot) => axisNamesOf(g.tensors[id], inShapes[slot].length));
-    // The written attributes become the canonical ones every later step and
-    // every analysis reads. The source graph keeps what was written.
-    const canonical = canonicalAttrs(spec.attrs, {
-      inShapes,
-      inAxisNames,
-      written: n.attrs ?? {},
-      params: shapeParams,
-      outputCount: n.outputs.length,
-    });
-    if ("problem" in canonical)
+/**
+ * Canonicalize one node's attributes and infer its outputs' shapes, axis
+ * names, symbolic shapes and dtypes, checking each answer the operation gives.
+ * Inputs are resolved already: nodes are visited in topological order.
+ */
+function inferNode(
+  g: Graph,
+  n: Node,
+  bindings: Bindings,
+  formal: FormalShapes,
+  warnings: GraphWarning[]
+): void {
+  const spec = getOp(n.op)!;
+  const inShapes = n.inputs.map((t) => {
+    const r = g.tensors[t].resolved;
+    if (!r)
       throw new GraphError(
-        `node "${n.id}" (${n.op}): bad attrs: ${canonical.problem.message}`,
-        "GRAPH_INVALID_ATTRIBUTES",
-        { kind: "node", id: n.id, attribute: canonical.problem.attribute },
-        canonical.problem.message
-      );
-    n.attrs = canonical.attrs;
-    try {
-      spec.validateArity?.(n.inputs.length, n.outputs.length, n.attrs);
-    } catch (e) {
-      throw new GraphError(
-        `node "${n.id}" (${n.op}): ${(e as Error).message}`,
-        "GRAPH_ARITY",
-        { kind: "node", id: n.id },
-        (e as Error).message
-      );
-    }
-    let outShapes: number[][];
-    try {
-      outShapes = spec.inferShapes(inShapes, n.attrs, shapeParams);
-    } catch (e) {
-      throw new GraphError(
-        `node "${n.id}" (${n.op}): shape inference failed: ${(e as Error).message}`,
+        `node "${n.id}": input "${t}" has unresolved shape`,
         "GRAPH_SHAPE",
-        { kind: "node", id: n.id },
-        (e as Error).message
+        { kind: "node", id: n.id }
       );
-    }
-    if (outShapes.length !== n.outputs.length)
-      throw new GraphError(
+    return r;
+  });
+  const inAxisNames = n.inputs.map((id, slot) => axisNamesOf(g.tensors[id], inShapes[slot].length));
+  // The written attributes become the canonical ones every later step and
+  // every analysis reads. The source graph keeps what was written.
+  const canonical = canonicalAttrs(spec.attrs, {
+    inShapes,
+    inAxisNames,
+    written: n.attrs ?? {},
+    params: bindings.read,
+    outputCount: n.outputs.length,
+  });
+  if ("problem" in canonical)
+    throw nodeError(n, canonical.problem.message, "GRAPH_INVALID_ATTRIBUTES", {
+      stage: "bad attrs",
+      attribute: canonical.problem.attribute,
+    });
+  n.attrs = canonical.attrs;
+  try {
+    spec.validateArity?.(n.inputs.length, n.outputs.length, n.attrs);
+  } catch (e) {
+    throw nodeError(n, (e as Error).message, "GRAPH_ARITY");
+  }
+  let outShapes: number[][];
+  try {
+    outShapes = spec.inferShapes(inShapes, n.attrs, bindings.read);
+  } catch (e) {
+    throw nodeError(n, (e as Error).message, "GRAPH_SHAPE", { stage: "shape inference failed" });
+  }
+  checkPerOutput<number[]>(
+    n,
+    outShapes,
+    () =>
+      new GraphError(
         `node "${n.id}": inferShapes returned ${outShapes.length} shapes for ${n.outputs.length} outputs`,
         "GRAPH_SHAPE",
         { kind: "node", id: n.id }
-      );
-    for (let slot = 0; slot < outShapes.length; slot++) {
-      const inferred = outShapes[slot];
-      if (!Array.isArray(inferred))
-        throw new GraphError(
-          `node "${n.id}" (${n.op}): inferred output ${slot} is not a shape`,
-          "GRAPH_SHAPE",
-          { kind: "node", id: n.id }
-        );
-      for (let axis = 0; axis < inferred.length; axis++) {
-        const extent = inferred[axis];
-        if (!Number.isSafeInteger(extent) || extent < 0)
-          throw new GraphError(
-            `node "${n.id}" (${n.op}): inferred output ${slot}, axis ${axis} has invalid extent ${String(extent)}`,
-            "GRAPH_SHAPE",
-            { kind: "node", id: n.id },
-            `inferred output ${slot}, axis ${axis} has invalid extent ${String(extent)}`
-          );
-      }
+      ),
+    (inferred, slot) => {
+      if (!Array.isArray(inferred)) return nodeError(n, `inferred output ${slot} is not a shape`, "GRAPH_SHAPE");
+      const axis = inferred.findIndex((extent) => !Number.isSafeInteger(extent) || extent < 0);
+      return axis < 0
+        ? null
+        : nodeError(n, `inferred output ${slot}, axis ${axis} has invalid extent ${String(inferred[axis])}`, "GRAPH_SHAPE");
     }
-    let outNames: AxisNames[] | null = null;
-    if (spec.inferAxisNames) {
-      // A bad mapping is an operation bug, not a bad graph, so it is reported
-      // the same way a bad `inferShapes` is rather than silently dropping names.
-      try {
-        outNames = spec.inferAxisNames(
-          inAxisNames,
-          { inShapes, outShapes, attrs: n.attrs }
-        );
-      } catch (e) {
-        throw new GraphError(
-          `node "${n.id}" (${n.op}): axis-name inference failed: ${(e as Error).message}`,
-          "GRAPH_INVALID",
-          { kind: "node", id: n.id }
-        );
-      }
-      if (outNames.length !== n.outputs.length)
-        throw new GraphError(
-          `node "${n.id}" (${n.op}): inferAxisNames returned ${outNames.length} name sets for ${n.outputs.length} outputs`,
-          "GRAPH_INVALID",
-          { kind: "node", id: n.id }
-        );
-      for (let slot = 0; slot < outNames.length; slot++) {
-        const names = outNames[slot];
-        if (!Array.isArray(names) || names.length !== outShapes[slot].length)
-          throw new GraphError(
-            `node "${n.id}" (${n.op}): inferAxisNames returned ` +
-              `${Array.isArray(names) ? names.length : "a non-array"} names for output ${slot} ` +
-              `of rank ${outShapes[slot].length}`,
-            "GRAPH_INVALID",
-            { kind: "node", id: n.id }
-          );
-        if (names.some((name) => name !== undefined && typeof name !== "string"))
-          throw new GraphError(
-            `node "${n.id}" (${n.op}): inferAxisNames returned an invalid name for output ${slot}`,
-            "GRAPH_INVALID",
-            { kind: "node", id: n.id }
-          );
-      }
-    }
+  );
+  const ctx: OpCtx = { inShapes, outShapes, attrs: n.attrs };
 
-    let outSyms: (Sym | null)[][] | null = null;
-    if (spec.inferSymShapes) {
-      try {
-        outSyms = spec.inferSymShapes(
-          n.inputs.map((id) => g.tensors[id].symShape ?? g.tensors[id].resolved!),
-          { inShapes, outShapes, attrs: n.attrs }
-        );
-      } catch (e) {
-        throw new GraphError(
-          `node "${n.id}" (${n.op}): symbolic shape inference failed: ${(e as Error).message}`,
-          "GRAPH_INVALID",
-          { kind: "node", id: n.id }
-        );
-      }
-      if (!Array.isArray(outSyms) || outSyms.length !== n.outputs.length)
-        throw new GraphError(
-          `node "${n.id}" (${n.op}): inferSymShapes returned ` +
-            `${Array.isArray(outSyms) ? outSyms.length : "a non-array"} shapes for ${n.outputs.length} outputs`,
-          "GRAPH_INVALID",
-          { kind: "node", id: n.id }
-        );
-      for (let slot = 0; slot < outSyms.length; slot++) {
-        const syms = outSyms[slot];
-        if (!Array.isArray(syms) || syms.length !== outShapes[slot].length)
-          throw new GraphError(
-            `node "${n.id}" (${n.op}): inferSymShapes returned ` +
-              `${Array.isArray(syms) ? syms.length : "a non-array"} dimensions for output ${slot} ` +
-              `of rank ${outShapes[slot].length}`,
-            "GRAPH_INVALID",
-            { kind: "node", id: n.id }
-          );
-        if (syms.some((sym) => sym !== null && typeof sym !== "string" && typeof sym !== "number"))
-          throw new GraphError(
-            `node "${n.id}" (${n.op}): inferSymShapes returned an invalid dimension for output ${slot}`,
-            "GRAPH_INVALID",
-            { kind: "node", id: n.id }
-          );
-      }
-    }
-
-    // The same mapping again over the formal shapes, so an axis whose extent
-    // is unknown stays unknown downstream instead of turning into a literal.
-    const formalIn = n.inputs.map((id) => formal.get(id));
-    const formalCtx: OpCtx = { inShapes, outShapes, attrs: n.attrs };
-    let formalOut: (Sym | null)[][] | null = null;
+  let outNames: AxisNames[] | null = null;
+  if (spec.inferAxisNames) {
+    // A bad mapping is an operation bug, not a bad graph, so it is reported
+    // the same way a bad `inferShapes` is rather than silently dropping names.
     try {
-      if (spec.symEqualities)
-        warnings.push(...symEqualityWarnings(n, spec.symEqualities(formalIn, formalCtx), formal));
-      if (spec.inferSymShapes) formalOut = spec.inferSymShapes(formalIn, formalCtx, formal.comparison);
+      outNames = spec.inferAxisNames(inAxisNames, ctx);
     } catch (e) {
-      if (e instanceof GraphError) throw e;
-      throw new GraphError(
-        `node "${n.id}" (${n.op}): symbolic shape check failed: ${(e as Error).message}`,
-        "GRAPH_INVALID",
-        { kind: "node", id: n.id }
-      );
+      throw nodeError(n, `axis-name inference failed: ${(e as Error).message}`, "GRAPH_INVALID");
     }
-
-    let outDTypes: DType[];
-    try {
-      outDTypes = spec.inferDTypes(
-        n.inputs.map((id) => g.tensors[id].dtype),
-        n.attrs,
-        outShapes
-      );
-    } catch (e) {
-      throw new GraphError(
-        `node "${n.id}" (${n.op}): dtype inference failed: ${(e as Error).message}`,
-        "GRAPH_DTYPE",
-        { kind: "node", id: n.id },
-        (e as Error).message
-      );
-    }
-    if (outDTypes.length !== n.outputs.length)
-      throw new GraphError(
-        `node "${n.id}" (${n.op}): inferDTypes returned ${outDTypes.length} dtypes for ${n.outputs.length} outputs`,
-        "GRAPH_DTYPE",
-        { kind: "node", id: n.id }
-      );
-    for (let slot = 0; slot < outDTypes.length; slot++)
-      if (!DTYPES.includes(outDTypes[slot]))
-        throw new GraphError(
-          `node "${n.id}" (${n.op}): inferred output ${slot} has invalid dtype "${String(outDTypes[slot])}"`,
-          "GRAPH_DTYPE",
-          { kind: "node", id: n.id }
-        );
-    for (let s = 0; s < n.outputs.length; s++) {
-      const t = g.tensors[n.outputs[s]];
-      const inferred = outShapes[s];
-      validateTensorCardinality(inferred, outDTypes[s], { kind: "tensor", id: t.id });
-      if (t.shape.length) {
-        // If a shape was declared, check consistency where resolvable.
-        try {
-          const declared = resolveShape(t.shape, shapeParams);
-          if (declared.length !== inferred.length || declared.some((d, i) => d !== inferred[i]))
-            throw new GraphError(
-              `tensor "${t.id}": declared shape [${declared}] != inferred [${inferred}]`,
-              "GRAPH_SHAPE",
-              { kind: "tensor", id: t.id }
-            );
-        } catch (e) {
-          if (e instanceof GraphError && e.code === "GRAPH_UNBOUND_SYMBOL") {
-            /* declared with unbound syms: accept inferred */
-          } else throw e;
-        }
-      }
-      t.resolved = inferred;
-      t.dtype = outDTypes[s];
-      t.symShape = verifiedSymShape(outSyms?.[s], inferred, bindings);
-      formal.set(t.id, formalOut?.[s], inferred);
-      const names = outNames?.[s];
-      if (names && names.some((v) => v !== undefined))
-        t.axisNames = names.slice();
-      else delete t.axisNames;
-    }
+    const names = outNames;
+    checkPerOutput<AxisNames>(
+      n,
+      names,
+      () =>
+        nodeError(n, `inferAxisNames returned ${names.length} name sets for ${n.outputs.length} outputs`, "GRAPH_INVALID"),
+      (item, slot) =>
+        !Array.isArray(item) || item.length !== outShapes[slot].length
+          ? nodeError(
+              n,
+              `inferAxisNames returned ` +
+                `${Array.isArray(item) ? item.length : "a non-array"} names for output ${slot} ` +
+                `of rank ${outShapes[slot].length}`,
+              "GRAPH_INVALID"
+            )
+          : item.some((name) => name !== undefined && typeof name !== "string")
+            ? nodeError(n, `inferAxisNames returned an invalid name for output ${slot}`, "GRAPH_INVALID")
+            : null
+    );
   }
 
+  let outSyms: (Sym | null)[][] | null = null;
+  if (spec.inferSymShapes) {
+    try {
+      outSyms = spec.inferSymShapes(
+        n.inputs.map((id) => g.tensors[id].symShape ?? g.tensors[id].resolved!),
+        ctx
+      );
+    } catch (e) {
+      throw nodeError(n, `symbolic shape inference failed: ${(e as Error).message}`, "GRAPH_INVALID");
+    }
+    const syms = outSyms;
+    checkPerOutput<(Sym | null)[]>(
+      n,
+      syms,
+      () =>
+        nodeError(
+          n,
+          `inferSymShapes returned ` +
+            `${Array.isArray(syms) ? syms.length : "a non-array"} shapes for ${n.outputs.length} outputs`,
+          "GRAPH_INVALID"
+        ),
+      (item, slot) =>
+        !Array.isArray(item) || item.length !== outShapes[slot].length
+          ? nodeError(
+              n,
+              `inferSymShapes returned ` +
+                `${Array.isArray(item) ? item.length : "a non-array"} dimensions for output ${slot} ` +
+                `of rank ${outShapes[slot].length}`,
+              "GRAPH_INVALID"
+            )
+          : item.some((sym) => sym !== null && typeof sym !== "string" && typeof sym !== "number")
+            ? nodeError(n, `inferSymShapes returned an invalid dimension for output ${slot}`, "GRAPH_INVALID")
+            : null
+    );
+  }
+
+  // The same mapping again over the formal shapes, so an axis whose extent
+  // is unknown stays unknown downstream instead of turning into a literal.
+  const formalIn = n.inputs.map((id) => formal.get(id));
+  let formalOut: (Sym | null)[][] | null = null;
+  try {
+    if (spec.symEqualities)
+      warnings.push(...symEqualityWarnings(n, spec.symEqualities(formalIn, ctx), formal));
+    if (spec.inferSymShapes) formalOut = spec.inferSymShapes(formalIn, ctx, formal.comparison);
+  } catch (e) {
+    if (e instanceof GraphError) throw e;
+    throw nodeError(n, `symbolic shape check failed: ${(e as Error).message}`, "GRAPH_INVALID");
+  }
+
+  let outDTypes: DType[];
+  try {
+    outDTypes = spec.inferDTypes(
+      n.inputs.map((id) => g.tensors[id].dtype),
+      n.attrs,
+      outShapes
+    );
+  } catch (e) {
+    throw nodeError(n, (e as Error).message, "GRAPH_DTYPE", { stage: "dtype inference failed" });
+  }
+  checkPerOutput<DType>(
+    n,
+    outDTypes,
+    () => nodeError(n, `inferDTypes returned ${outDTypes.length} dtypes for ${n.outputs.length} outputs`, "GRAPH_DTYPE"),
+    (dtype, slot) =>
+      DTYPES.includes(dtype)
+        ? null
+        : nodeError(n, `inferred output ${slot} has invalid dtype "${String(dtype)}"`, "GRAPH_DTYPE")
+  );
+
+  for (let s = 0; s < n.outputs.length; s++) {
+    const t = g.tensors[n.outputs[s]];
+    const inferred = outShapes[s];
+    validateTensorCardinality(inferred, outDTypes[s], { kind: "tensor", id: t.id });
+    if (t.shape.length) {
+      // If a shape was declared, check consistency where resolvable.
+      try {
+        const declared = resolveShape(t.shape, bindings.read);
+        if (declared.length !== inferred.length || declared.some((d, i) => d !== inferred[i]))
+          throw new GraphError(
+            `tensor "${t.id}": declared shape [${declared}] != inferred [${inferred}]`,
+            "GRAPH_SHAPE",
+            { kind: "tensor", id: t.id }
+          );
+      } catch (e) {
+        if (e instanceof GraphError && e.code === "GRAPH_UNBOUND_SYMBOL") {
+          /* declared with unbound syms: accept inferred */
+        } else throw e;
+      }
+    }
+    t.resolved = inferred;
+    t.dtype = outDTypes[s];
+    t.symShape = verifiedSymShape(outSyms?.[s], inferred, bindings.values);
+    formal.set(t.id, formalOut?.[s], inferred);
+    const names = outNames?.[s];
+    if (names && names.some((v) => v !== undefined))
+      t.axisNames = names.slice();
+    else delete t.axisNames;
+  }
+}
+
+/** The resolved graph: consumers indexed, and each tensor's proven symbolic
+ * extents in place of the displayed ones. */
+function finalize(
+  g: Graph,
+  topo: Node[],
+  bindings: Bindings,
+  formal: FormalShapes,
+  warnings: GraphWarning[]
+): ResolvedGraph {
   const consumers = Object.create(null) as Record<string, { nodeId: string; slot: number }[]>;
-  for (const id of tensorIds) consumers[id] = [];
+  for (const id of Object.keys(g.tensors)) consumers[id] = [];
   for (const n of g.nodes)
     n.inputs.forEach((t, slot) => consumers[t].push({ nodeId: n.id, slot }));
 
@@ -972,9 +991,22 @@ export function resolveGraph(source: Graph): ResolvedGraph {
   return {
     ...g,
     tensors,
-    shapeParameters: Object.keys(g.params).filter((name) => usedParameters.has(name)),
+    shapeParameters: Object.keys(g.params).filter((name) => bindings.used.has(name)),
     warnings,
     topo,
     consumers,
   };
+}
+
+/** Validate structure, resolve shapes, infer intermediate/output shapes, topo sort. */
+export function resolveGraph(source: Graph): ResolvedGraph {
+  const g = cloneGraph(source);
+  const bindings = resolveBindings(g);
+  const producers = checkStructure(g);
+  const topo = topoOrder(g, producers);
+  const formal = new FormalShapes(bindings.values, g.derived ?? {});
+  const warnings: GraphWarning[] = [];
+  resolveDeclaredShapes(g, bindings, formal);
+  for (const n of topo) inferNode(g, n, bindings, formal, warnings);
+  return finalize(g, topo, bindings, formal, warnings);
 }

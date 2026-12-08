@@ -116,10 +116,15 @@ export function tileOrdinal(f: TileFamily, coord: readonly number[]): number {
 
 /** The coordinate of the tile at a row-major position. */
 export function tileCoord(f: TileFamily, ordinal: number): number[] {
-  const coord = new Array<number>(f.grid.length);
-  for (let axis = f.grid.length - 1; axis >= 0; axis--) {
-    coord[axis] = ordinal % f.grid[axis];
-    ordinal = Math.floor(ordinal / f.grid[axis]);
+  return mixedRadix(f.grid, ordinal);
+}
+
+/** The row-major coordinate of position `ordinal` in a grid of `extents`. */
+export function mixedRadix(extents: readonly number[], ordinal: number): number[] {
+  const coord = new Array<number>(extents.length);
+  for (let axis = extents.length - 1; axis >= 0; axis--) {
+    coord[axis] = ordinal % extents[axis];
+    ordinal = Math.floor(ordinal / extents[axis]);
   }
   return coord;
 }
@@ -155,6 +160,15 @@ export function tileRange(f: TileFamily, box: Box): Box {
   return lo.map((a, axis) => ({ lo: a, hi: hi[axis] }));
 }
 
+/**
+ * The coordinates of every tile some of `boxes` meets, as a region of tile
+ * coordinates. Exact whatever the boxes are: it names exactly the tiles they
+ * meet, even when the boxes are themselves a bound on a demand.
+ */
+export function tileCover(f: TileFamily, boxes: readonly Box[]): Region {
+  return { boxes: boxes.map((b) => tileRange(f, b)), exact: true, reasons: [] };
+}
+
 /** A page of a union of coordinate boxes, unique and in row-major order.
  * Whole slabs are skipped by cardinality, including when the offset is near
  * the end of a huge range. No list of preceding coordinates is allocated. */
@@ -187,7 +201,7 @@ export function* coordinatePage(region: Region, offset: number, limit: number): 
 }
 
 /** Every coordinate with `lo <= c < hi` on each axis, row-major; one empty coordinate at rank 0. */
-function* range(lo: readonly number[], hi: readonly number[]): Generator<number[]> {
+export function* range(lo: readonly number[], hi: readonly number[]): Generator<number[]> {
   if (lo.some((l, axis) => l >= hi[axis])) return;
   const coord = [...lo];
   for (;;) {

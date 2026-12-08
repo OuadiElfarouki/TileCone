@@ -1,5 +1,5 @@
 import { axes, bool, oneOf } from "./kinds";
-import { Box, Region, canonicalize, count, coversAxisFully, fromBox, iv } from "../region";
+import { Box, Region, canonicalize, count, coversAxisFully, fromBox, iv, widenAxes } from "../region";
 import {
   DependencyNoteDraft,
   OpCtx,
@@ -21,11 +21,7 @@ function normalizeFlops(outRegion: Region, ctx: OpCtx): number {
   const { kind, axes, hasWeight, hasBias } = cfg(ctx);
   const axisSet = new Set(axes);
   const expanded = canonicalize({
-    boxes: outRegion.boxes.map((box) =>
-      box.map((interval, axis) =>
-        axisSet.has(axis) ? iv(0, ctx.inShapes[0][axis]) : { ...interval }
-      )
-    ),
+    boxes: outRegion.boxes.map((box) => widenAxes(box, axes, ctx.inShapes[0])),
     exact: outRegion.exact,
     reasons: outRegion.reasons,
   });
@@ -43,11 +39,6 @@ function normalizeFlops(outRegion: Region, ctx: OpCtx): number {
   return 2 * count(expanded) + 4 * count(statistics) + (1 + affineOps) * selected;
 }
 
-/**
- * Inputs: data, [weight], [bias] - weight/bias shaped as the normalized axes' extents.
- * Backward on data: full extent along `axes`, identity elsewhere.
- * Backward on weight/bias: the OUTPUT BOX's intervals restricted to `axes`.
- */
 /**
  * Normalization is the interesting middle case: it needs a whole axis like a
  * reduction, but the rows over that axis stay independent of each other, so it
@@ -90,6 +81,11 @@ function normalizeDependencyNote(ctx: NoteCtx): DependencyNoteDraft | null {
   };
 }
 
+/**
+ * Inputs: data, [weight], [bias] - weight/bias shaped as the normalized axes' extents.
+ * Backward on data: full extent along `axes`, identity elsewhere.
+ * Backward on weight/bias: the OUTPUT BOX's intervals restricted to `axes`.
+ */
 export const normalizeOp: OpSpec = {
   name: "normalize",
   displayName: (attrs) => attrs.kind as string,
@@ -147,9 +143,7 @@ export const normalizeOp: OpSpec = {
   },
   backward: (_s, outBox, ctx) => {
     const { axes, hasWeight, hasBias } = cfg(ctx);
-    const dataBox: Box = outBox.map((I, ax) =>
-      axes.includes(ax) ? iv(0, ctx.inShapes[0][ax]) : { ...I }
-    );
+    const dataBox = widenAxes(outBox, axes, ctx.inShapes[0]);
     const paramBox: Box = axes.map((ax) => ({ ...outBox[ax] }));
     const out: Region[] = [fromBox(dataBox)];
     if (hasWeight) out.push(fromBox(paramBox.map((I) => ({ ...I }))));
@@ -159,10 +153,7 @@ export const normalizeOp: OpSpec = {
   forward: (inSlot, inBox, ctx) => {
     const { axes } = cfg(ctx);
     const outShape = ctx.outShapes[0];
-    if (inSlot === 0) {
-      const b: Box = inBox.map((I, ax) => (axes.includes(ax) ? iv(0, outShape[ax]) : { ...I }));
-      return [fromBox(b)];
-    }
+    if (inSlot === 0) return [fromBox(widenAxes(inBox, axes, outShape))];
     // weight or bias: axes' intervals from the param box, full extent elsewhere
     const b: Box = outShape.map((e, ax) => {
       const k = axes.indexOf(ax);

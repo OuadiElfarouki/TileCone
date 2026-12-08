@@ -19,12 +19,9 @@
  * - a box completes the output elements it reaches when it spans every reduced
  *   axis, and otherwise contributes part of each.
  *
- * A box narrower than a reduced axis is what none of those hooks can state: one
- * step of a staged reduction. That is the reason the domain is a type of its
- * own rather than something each hook rebuilds.
- *
- * The domain is concrete, like `Region`: extents are numbers and a projection
- * is a union of boxes.
+ * A box narrower than a reduced axis - one step of a staged reduction - is what
+ * none of those hooks can state, which is why the domain is a type of its own.
+ * It is concrete, like `Region`: extents are numbers.
  */
 
 import { Box, Interval, Region, canonicalize, empty, fromBox, iv } from "./region";

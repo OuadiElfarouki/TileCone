@@ -1,12 +1,6 @@
 /**
  * Read multiplicity: how many output elements of each operation in a cone read
- * each element of its operands.
- *
- * A footprint says which elements a tile needs; it does not say how often each
- * is used. For `C = A @ B` and an `m x n` tile of `C`, the footprint of `A` is
- * `m x K` and every one of those elements is read by `n` outputs - the reuse a
- * kernel can exploit, which no union of regions can show because a union keeps
- * whether an element is reached and drops how many times.
+ * each element of its operands (SYSTEM.md section 8c).
  *
  * Counted per operation, over the outputs the cone needs of it. That is local
  * and exact wherever the cone's regions are: an operation's output region in a
@@ -21,9 +15,8 @@
  * and the mean move in no fixed direction and are approximate.
  */
 
-import { DTYPE_BYTES } from "./dtypes";
-import { ResolvedGraph, Tensor } from "./graph";
-import { Figure, figure, ratioFigure } from "./metrics";
+import { ResolvedGraph } from "./graph";
+import { asBytes, Figure, figure, ratioFigure } from "./metrics";
 import { opLabel } from "./ops/index";
 import { nodeContext } from "./propagate";
 import { OpCtx, OpSpec } from "./ops/types";
@@ -91,14 +84,7 @@ export type OperandReads = {
   reasons: string[];
 };
 
-/** Elements as bytes, keeping the figure's status. */
-function asBytes(t: Tensor, f: Figure): Figure {
-  if (f.value === null) return f;
-  const bytes = f.value * DTYPE_BYTES[t.dtype];
-  if (!Number.isSafeInteger(bytes))
-    return figure(0, "unknown", [...f.reasons, "read multiplicity exceeds safe integer range"]);
-  return figure(bytes, f.status, f.reasons);
-}
+const OVERFLOW = "read multiplicity exceeds safe integer range";
 
 /** The figures of one tally, under the statuses its exactness earns. */
 function readsOf(t: Tally): Pick<OperandReads, "reads" | "elements" | "once" | "reused" | "min" | "max" | "mean"> {
@@ -108,7 +94,7 @@ function readsOf(t: Tally): Pick<OperandReads, "reads" | "elements" | "once" | "
   const loose = t.exact ? "exact" : "approximate";
   const measured = (value: number | null, status: "exact" | "upper" | "approximate"): Figure =>
     value === null
-      ? figure(0, "unknown", [...reasons, "read multiplicity exceeds safe integer range"])
+      ? figure(0, "unknown", [...reasons, OVERFLOW])
       : figure(value, status, reasons);
   const reads = measured(m.total, bound);
   const elements = measured(m.elements, bound);
@@ -179,8 +165,8 @@ export function operandReads(
         tensorId,
         slots,
         ...figures,
-        onceBytes: asBytes(tensor, figures.once),
-        reusedBytes: asBytes(tensor, figures.reused),
+        onceBytes: asBytes(tensor, figures.once, OVERFLOW),
+        reusedBytes: asBytes(tensor, figures.reused, OVERFLOW),
         exact: tally.exact,
         reasons: [...tally.reasons],
       });

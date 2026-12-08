@@ -14,7 +14,6 @@ import {
   ProducerNeed,
   producerPage,
   TaskSupply,
-  taskSupplyFrom,
   taskSupplyOf,
 } from "../../src/core/plan/interfaces";
 import { TaskRef, TilePlan } from "../../src/core/plan/plan";
@@ -59,7 +58,7 @@ export const supplyOf = (plan: TilePlan, task: TaskRef): Supply => withProducers
 
 /** `supplyOf` over a cone the caller computed, for instance under lowered limits. */
 export const supplyFrom = (plan: TilePlan, task: TaskRef, cone: BoundedCone): Supply =>
-  withProducers(plan, taskSupplyFrom(plan, task, cone));
+  withProducers(plan, taskSupplyOf(plan, task, cone));
 
 /** One family's report, as `planReport` gives it. */
 export function familyReport(plan: TilePlan, tensorId: string, options: { limits?: PlanLimits } = {}): InterfaceReport {

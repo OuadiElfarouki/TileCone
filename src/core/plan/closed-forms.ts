@@ -196,7 +196,6 @@ export function closedFormsOf(plan: TilePlan, tensorId: string): ClosedForms {
     size(axis),
     sub(dim(axis.extent), product(variable(axis.role === "output" ? "taskCoord" : "stepCoord", axis.label), size(axis)))
   );
-  const taskWidth = (axis: ClosedAxis): ClosedExpr => axis.role === "output" ? width(axis) : dim(axis.extent);
   const outAxes = axes.filter((axis) => axis.role === "output");
   const reduced = axes.filter((axis) => axis.role === "reduced");
   // A product of separate extents, not one symbolic product: the reduced axes
@@ -204,24 +203,16 @@ export function closedFormsOf(plan: TilePlan, tensorId: string): ClosedForms {
   // and evaluation checks each multiplication.
   const reducedVolume = product(...reduced.map((axis) => dim(axis.extent)));
   const factor = sum(dim(node.inputs.length - 1), min(dim(1), sub(reducedVolume, dim(1))));
-  const outputVolume = product(...outAxes.map(width));
-  const taskReads = node.inputs.map((id, slot) => product(
-    dim(DTYPE_BYTES[plan.graph.tensors[id].dtype]),
-    ...domain.inputs[slot].map((i) => taskWidth(axes[i]))
-  ));
-  const operandBytes = node.inputs.map((id, slot) => ({
-    tensorId: id,
-    bytes: product(dim(DTYPE_BYTES[plan.graph.tensors[id].dtype]), ...domain.inputs[slot].map((i) => width(axes[i]))),
-  }));
   const tilesAlong = (axis: ClosedAxis): ClosedExpr => ceilDiv(dim(axis.extent), size(axis));
   const taskCount = product(...outAxes.map(tilesAlong));
   const stepCount = product(...reduced.map(tilesAlong));
+  const bytesOf = (id: string): ClosedExpr => dim(DTYPE_BYTES[plan.graph.tensors[id].dtype]);
   const familyOperands = node.inputs.map((id, slot) => {
     const carried = new Set(domain.inputs[slot]);
     return {
       tensorId: id,
       bytes: product(
-        dim(DTYPE_BYTES[plan.graph.tensors[id].dtype]),
+        bytesOf(id),
         ...domain.inputs[slot].map((i) => dim(axes[i].extent)),
         ...axes.filter((axis, i) => axis.role === "output" && !carried.has(i)).map(tilesAlong)
       ),
@@ -231,20 +222,42 @@ export function closedFormsOf(plan: TilePlan, tensorId: string): ClosedForms {
     const carried = new Set(side.carried);
     familyOperands.push({
       tensorId: side.id,
-      bytes: product(dim(DTYPE_BYTES[plan.graph.tensors[side.id].dtype]),
+      bytes: product(bytesOf(side.id),
         ...side.carried.map((i) => dim(axes[i].extent)),
         ...domain.output.filter((i) => !carried.has(i)).map((i) => tilesAlong(axes[i]))),
     });
   }
-  const sideReads = (axisWidth: (axis: ClosedAxis) => ClosedExpr): ClosedExpr[] => sides.map((side) =>
-    product(dim(DTYPE_BYTES[plan.graph.tensors[side.id].dtype]), ...side.carried.map((i) => axisWidth(axes[i])))
-  );
-  const interiorOperands = node.inputs.map((id, slot) => ({
-    tensorId: id,
-    bytes: product(dim(DTYPE_BYTES[plan.graph.tensors[id].dtype]), ...domain.inputs[slot].map((i) => size(axes[i]))),
-  }));
-  const interiorOutputVolume = product(...outAxes.map(size));
-  const interiorTaskWidth = (axis: ClosedAxis): ClosedExpr => axis.role === "output" ? size(axis) : dim(axis.extent);
+  /** A task's and a step's forms, given each axis's width in them: `width`
+   *  for any task and step, tails included, and `size` for an interior one. A
+   *  task spans each reduced axis whole. */
+  const formsFor = (axisWidth: (axis: ClosedAxis) => ClosedExpr) => {
+    const taskWidth = (axis: ClosedAxis): ClosedExpr => axis.role === "output" ? axisWidth(axis) : dim(axis.extent);
+    const outputVolume = product(...outAxes.map(axisWidth));
+    const operandBytes = node.inputs.map((id, slot) => ({
+      tensorId: id,
+      bytes: product(bytesOf(id), ...domain.inputs[slot].map((i) => axisWidth(axes[i]))),
+    }));
+    return {
+      taskWidth,
+      outputVolume,
+      task: {
+        flops: sum(product(factor, ...axes.map(taskWidth)), product(dim(epilogueCost), outputVolume)),
+        readBytes: sum(
+          ...node.inputs.map((id, slot) => product(bytesOf(id), ...domain.inputs[slot].map((i) => taskWidth(axes[i])))),
+          ...sides.map((side) => product(bytesOf(side.id), ...side.carried.map((i) => axisWidth(axes[i]))))
+        ),
+        outputBytes: product(bytesOf(tensorId), outputVolume),
+        accumulatorBytes: product(dim(DTYPE_BYTES[staged.accumulator]), outputVolume),
+      },
+      step: {
+        flops: product(factor, ...axes.map(axisWidth)),
+        operandBytes,
+        payload: sum(...operandBytes.map((operand) => operand.bytes)),
+      },
+    };
+  };
+  const tail = formsFor(width);
+  const interior = formsFor(size);
   const defaults: ClosedBindings = {
     params: { ...plan.graph.params },
     tile: Object.fromEntries(outAxes.map((axis) => [axis.label, axis.defaultSize!])),
@@ -270,38 +283,18 @@ export function closedFormsOf(plan: TilePlan, tensorId: string): ClosedForms {
       flops: sum(product(factor, ...axes.map((axis) => dim(axis.extent))), product(dim(epilogueCost), ...outAxes.map((axis) => dim(axis.extent)))),
       readBytes: sum(...familyOperands.map((operand) => operand.bytes)),
       operandBytes: familyOperands,
-      writtenBytes: product(dim(DTYPE_BYTES[plan.graph.tensors[tensorId].dtype]), ...outAxes.map((axis) => dim(axis.extent))),
+      writtenBytes: product(bytesOf(tensorId), ...outAxes.map((axis) => dim(axis.extent))),
       steps: product(taskCount, stepCount),
     },
-    task: {
-      flops: sum(product(factor, ...axes.map(taskWidth)), product(dim(epilogueCost), outputVolume)),
-      readBytes: sum(...taskReads, ...sideReads(width)),
-      outputBytes: product(dim(DTYPE_BYTES[plan.graph.tensors[tensorId].dtype]), outputVolume),
-      accumulatorBytes: product(dim(DTYPE_BYTES[staged.accumulator]), outputVolume),
-    },
-    step: {
-      flops: product(factor, ...axes.map(width)),
-      operandBytes,
-      payload: sum(...operandBytes.map((a) => a.bytes)),
-    },
+    task: tail.task,
+    step: tail.step,
     interior: {
       conditions: ["every output tile is full", "every reduction chunk is full"],
-      task: {
-        flops: sum(product(factor, ...axes.map(interiorTaskWidth)), product(dim(epilogueCost), interiorOutputVolume)),
-        readBytes: sum(...node.inputs.map((id, slot) => product(
-          dim(DTYPE_BYTES[plan.graph.tensors[id].dtype]), ...domain.inputs[slot].map((i) => interiorTaskWidth(axes[i]))
-        )), ...sideReads(size)),
-        outputBytes: product(dim(DTYPE_BYTES[plan.graph.tensors[tensorId].dtype]), interiorOutputVolume),
-        accumulatorBytes: product(dim(DTYPE_BYTES[staged.accumulator]), interiorOutputVolume),
-      },
-      step: {
-        flops: product(factor, ...axes.map(size)),
-        operandBytes: interiorOperands,
-        payload: sum(...interiorOperands.map((operand) => operand.bytes)),
-      },
+      task: interior.task,
+      step: interior.step,
       accumulating: {
         conditions: ["every output tile is full", "every reduction chunk is full", "full reduction has more than one term"],
-        taskFlops: sum(product(dim(node.inputs.length), ...axes.map(interiorTaskWidth)), product(dim(epilogueCost), interiorOutputVolume)),
+        taskFlops: sum(product(dim(node.inputs.length), ...axes.map(interior.taskWidth)), product(dim(epilogueCost), interior.outputVolume)),
         stepFlops: product(dim(node.inputs.length), ...axes.map(size)),
       },
     },

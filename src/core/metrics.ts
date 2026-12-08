@@ -3,7 +3,7 @@ import { DTYPE_BYTES } from "./dtypes";
 import { opLabel } from "./ops/index";
 import { Layout, rowMajor } from "./ops/types";
 import { nodeContext, PropResult } from "./propagate";
-import { Region, count, formatBoxIndices, regionOverlap } from "./region";
+import { Region, count, formatBoxIndices, regionOverlap, sortedReasons } from "./region";
 import { elementCount } from "./shapes";
 
 export type TensorReadout = {
@@ -29,25 +29,10 @@ export type TensorReadout = {
 };
 
 /**
- * What is known about a figure, in the same vocabulary regions already use.
- *
- * A number on its own cannot say which direction it is wrong in, and these
- * figures carry different guarantees:
- *
- * - `exact` is a count.
- * - `upper` is "no more than this". Every byte figure measured over a widened
- *   region is one: a superset contributes bytes that are not really needed, and
- *   a region is never a subset of the truth, so the figure is never understated.
- * - `lower` is "at least this".
- * - `approximate` is a number that moved in an unknown direction. Ratios and
- *   sums of opposing bounds are this: widening raises numerator and denominator, so
- *   an intensity can land either side of the truth. Printing `≤` on one would
- *   claim a direction it does not have.
- * - `unknown` has no number at all. A barrier contributes zero FLOPs while the
- *   mapped operations around it contribute upper bounds over widened regions,
- *   so their sum is neither a ceiling nor a floor. `value` is `null` rather
- *   than a partial total, because a partial total is exactly the thing a reader
- *   would take for the answer.
+ * What is known about a figure (SYSTEM.md section 8): `exact` is a count, `upper` "no more
+ * than this", `lower` "at least this", `approximate` moved in an unknown direction, and
+ * `unknown` has no number. `value` is `null` when unknown rather than a partial total,
+ * because a reader would take a partial total for the answer.
  */
 export type FigureStatus = "exact" | "upper" | "lower" | "approximate" | "unknown";
 
@@ -133,14 +118,8 @@ export function differenceFigure(a: Figure, b: Figure): Figure {
 }
 
 export type AggregateReadout = {
-  /**
-   * Arithmetic over the cone, or `unknown` where a barrier is in it.
-   *
-   * The one figure here that can have no number. An operation nobody described
-   * costs zero - the only honest answer, since inventing work would be worse -
-   * so a total spanning one is a sum of upper bounds and a zero, which bounds
-   * nothing in either direction.
-   */
+  /** Arithmetic over the cone, or `unknown` where a barrier is in it: a sum of upper bounds
+   * and a barrier's zero bounds nothing in either direction. */
   flops: Figure;
   /** Distinct graph nodes whose arithmetic is absent from `flops`. */
   unknownOperations: number;
@@ -148,15 +127,8 @@ export type AggregateReadout = {
   intermediateBytes: Figure;
   outputBytes: Figure;
   tensors: TensorReadout[];
-  /**
-   * Whether every figure above is exact.
-   *
-   * Derived from the figures rather than tracked beside them, on the same
-   * principle their own statuses follow: two places that can disagree about
-   * whether a number is a count eventually will. It stays because callers
-   * routinely want the one-line answer - does anything here need qualifying -
-   * without inspecting seven statuses to find out.
-   */
+  /** Whether every figure above is exact; derived from the figures, never tracked beside
+   * them, so the two cannot disagree. */
   exact: boolean;
   /** Why the totals are qualified, deduplicated across every figure. */
   reasons: string[];
@@ -173,14 +145,6 @@ export function regionSliceExprs(name: string, r: Region): string[] {
 }
 
 /**
- * What one cone touches, per tensor, ordered by distance from the seed.
- *
- * Direction-neutral on purpose: a backward cone's rows say what a box reads and
- * a forward cone's rows say what it feeds, but they are the same measurement of
- * the same region algebra and the panel shows them side by side. `depth` is
- * therefore steps *along the cone*, not steps upstream.
- */
-/**
  * The bytes `elements` of tensor `t` occupy, measured over a region with the
  * given precision: exact when the region is exact, otherwise an upper bound.
  */
@@ -189,13 +153,23 @@ export function byteFigure(
   elements: number,
   region: Pick<Region, "exact" | "reasons">
 ): Figure {
-  return figure(
-    elements * DTYPE_BYTES[t.dtype],
-    region.exact ? "exact" : "upper",
-    region.reasons
-  );
+  return asBytes(t, figure(elements, region.exact ? "exact" : "upper", region.reasons));
 }
 
+/** A figure counting elements of `t` as bytes, keeping its status; unknown,
+ *  for `overflow`, past the safe integer range. */
+export function asBytes(t: Tensor, f: Figure, overflow = "figure exceeds safe integer range"): Figure {
+  if (f.value === null) return f;
+  const bytes = f.value * DTYPE_BYTES[t.dtype];
+  if (!Number.isSafeInteger(bytes)) return figure(0, "unknown", [...f.reasons, overflow]);
+  return figure(bytes, f.status, f.reasons);
+}
+
+/**
+ * What one cone touches, per tensor, ordered by distance from the seed. Direction-neutral:
+ * the same measurement serves backward and forward cones, so `depth` is steps along the
+ * cone, not steps upstream.
+ */
 export function coneReadout(graph: ResolvedGraph, prop: PropResult): TensorReadout[] {
   const tensors: TensorReadout[] = [];
   for (const [tid, tr] of prop.tensors) {
@@ -298,10 +272,8 @@ export function flopsOver(
     node.outputs.forEach((tid, slot) => {
       const region = regions.get(tid)?.region;
       if (!region) return;
-      // An operation that cannot say what it computes cannot say what it costs.
-      // Its flops hook returns zero, which is the only honest answer and not a
-      // contribution to a total: recording the node here is what stops that
-      // zero from being summed in beside real upper bounds as if it were one.
+      // An operation that cannot say what it computes returns zero FLOPs. Recording the node
+      // stops that zero from being summed in beside real upper bounds as if it were one.
       if (spec.unknownWork) {
         unknownWork.set(node.id, opLabel(node));
         return;
@@ -356,6 +328,6 @@ export function computeMetrics(graph: ResolvedGraph, back: PropResult): Aggregat
     outputBytes,
     tensors,
     exact: figures.every((f) => f.status === "exact"),
-    reasons: [...new Set(figures.flatMap((f) => f.reasons))].sort(),
+    reasons: sortedReasons(...figures.map((f) => f.reasons)),
   };
 }

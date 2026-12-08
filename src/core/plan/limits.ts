@@ -38,20 +38,14 @@ export type PlanLimits = Readonly<{
   stepTraversals: number;
   /**
    * Frames a depth-1 replay shows one task each before it cuts tasks into
-   * runs. A task is the granularity a replay exists to show: a run paints the
-   * union of several tasks, a strip several tiles long, and its demand bands
-   * are that many times wider than one task's. Every frame's reach is computed
-   * up front and copied out of the Worker, so the cap bounds that work: 512
-   * frames of an attention layer at S = 1024 take about 100 ms and 2 MB, where
-   * 2048 took about 370 ms and 8 MB.
+   * runs. Every frame's reach is computed up front and copied out of the
+   * Worker, so the cap bounds that work (measurements in SYSTEM.md §Replay).
    */
   replayFrames: number;
   /**
    * Frames a stepped replay shows one step each before it cuts steps into
-   * runs. A step deeper than 1 is one producer tile and the block it meets,
-   * smaller than a family task, and runs of steps paint a whole row of
-   * producer tiles - the picture depth 1 already gives - so steps are kept
-   * single for longer.
+   * runs. Higher than `replayFrames` because a run of steps paints a whole row
+   * of producer tiles, the picture depth 1 already gives.
    */
   stepFrames: number;
   /** Tasks in one family for the sweep. Every tile extent of every tensor is

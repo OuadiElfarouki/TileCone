@@ -14,6 +14,11 @@ import { type Limits } from "./limits";
  */
 export type NoteFlag = { tensorId: string; text: string };
 
+/**
+ * A note plus the identity of the constraint it describes. Notes sharing a `key` are the
+ * same statement about different tensors - three QKV projections contracting the same axis -
+ * and are merged, so look-alike notes cannot crowd out a different one.
+ */
 export type DependencyNoteDraft = {
   text: string;
   /**
@@ -157,11 +162,9 @@ interface OpSpecHooks {
    * each parallel to that output's shape. `inNames` is parallel to `inShapes`
    * and always full length, so an unnamed input reads as an array of undefined.
    *
-   * Omitting the hook leaves every output unnamed, and that is the right default
-   * rather than a stub to fill in later: the inspector and the notes layer
-   * present a name as the source's own word for that axis, so a wrong name is
-   * worse than none. Name an output axis only where it is genuinely the same
-   * axis as the input one it came from.
+   * Omitting the hook leaves every output unnamed, deliberately: a wrong name is
+   * worse than none (SYSTEM.md section 8). Name an output axis only where it is
+   * genuinely the same axis as the input one it came from.
    */
   inferAxisNames?(inNames: AxisNames[], ctx: OpCtx): AxisNames[];
 
@@ -169,17 +172,10 @@ interface OpSpecHooks {
    * Carry symbolic extents across this operation: one full-length `Sym[]` per
    * output, an unknown axis written as its own literal extent.
    *
-   * This is a different question from `inferAxisNames`, and the two must not be
-   * merged. A name says what an axis *is* and survives a change of extent; a
-   * symbol says how *wide* it is and does not. A convolution's height axis is
-   * still `h` by name, but it is no longer `H` elements after stride and
-   * padding, so conv names that axis and declines to give it a symbol.
-   *
-   * Omitting the hook leaves every output axis literal. Nothing here is taken
-   * on trust either way: `resolveGraph` evaluates whatever an operation returns
-   * against the bound parameters and drops any axis that does not come out at
-   * the extent actually inferred, so a wrong mapping degrades to the number
-   * rather than asserting a shape the graph does not have.
+   * Separate from `inferAxisNames`: a name survives a change of extent and a
+   * symbol does not (SYSTEM.md section 8). Omitting the hook leaves every output
+   * axis literal, and `resolveGraph` drops any symbol that does not evaluate to
+   * the inferred extent.
    *
    * A number is read as a literal: one the source wrote, or one carried from
    * an input that was. An extent the operation derives without an expression
@@ -208,14 +204,9 @@ interface OpSpecHooks {
 
   /**
    * What to call an instance of this operation on screen, when the registry
-   * name is not what the author wrote.
-   *
-   * Several operations are one implementation behind many names: `relu` and
-   * `gelu` are both `elementwise`, `sum` and `amax` are both `reduce`, and a
-   * barrier is `opaque` standing in for something with a name of its own. The
-   * registry name is the right identity for dispatch and the wrong one for a card, which was reading "elementwise" over a node whose source line
-   * said `relu`. Derived from the attributes rather than stored beside them, so
-   * an edit to the attributes cannot leave a stale label behind.
+   * name is not what the author wrote (`relu` is `elementwise`; SYSTEM.md
+   * §Display names). Derived from the attributes rather than stored beside them,
+   * so an edit to the attributes cannot leave a stale label behind.
    */
   displayName?(attrs: Attrs): string | undefined;
 
@@ -229,27 +220,15 @@ interface OpSpecHooks {
   forward(inSlot: number, inBox: Box, ctx: OpCtx): Region[];
 
   /**
-   * Which elements of input `otherSlot` are combined with this box of input
-   * `slot` - the operation's *entanglement* relation.
+   * Which elements of input `otherSlot` meet this box of input `slot` in the same
+   * term of the computation - the operation's *entanglement* relation (SYSTEM.md
+   * section 7a). Not the composition of `forward` with `backward`: for
+   * `mk,kn->mn` that composition is all of `B`, while the answer here is
+   * `B[k0:k1, :]`.
    *
-   * This is a third relation, not a view over the other two, and the difference
-   * is the point. Composing `forward` with `backward` asks which outputs the box
-   * reaches and then what those outputs read; for `mk,kn->mn` that is every
-   * element of the second operand, because every `C[m,n]` in the row band does
-   * read all of `B`. The composition loses the correlation between which output
-   * element came from which input element, and it loses it at the region
-   * boundary, where a set of elements becomes a shape.
-   *
-   * Entanglement asks the narrower question: which elements meet in the *same
-   * term* of the computation. For a contraction that is a join on the shared
-   * label, and the answer is `B[k0:k1, :]` - the rows that block of `A` is
-   * multiplied against, and no more. Whether they must be held at the same
-   * time depends on how an execution stages the computation, which this does
-   * not assume.
-   *
-   * Omitting the hook means the operation cannot answer, and callers fall back
-   * to the composition, marked inexact. That is a real superset, never a subset,
-   * so a missing implementation degrades rather than lies.
+   * Omitting the hook means callers fall back to the composition, marked
+   * inexact: a real superset, so a missing implementation degrades rather than
+   * lies.
    */
   coaccess?(slot: number, box: Box, otherSlot: number, ctx: OpCtx): Region;
   /**
@@ -311,31 +290,19 @@ interface OpSpecHooks {
   boxToBox?: true | ((ctx: OpCtx) => boolean);
 
   /**
-   * This operation's arithmetic is not known, so no total may span it.
-   *
-   * Different from returning zero, which is what a data-movement operation
-   * legitimately costs. A barrier also returns zero, but because nobody
-   * described what it computes - and a total that added that zero to the upper
-   * bounds around it would be neither a ceiling nor a floor while looking
-   * exactly like both. Declaring it here rather than switching on the op name
-   * in `computeMetrics` keeps the metric layer dispatching through the registry
-   * like every other layer.
+   * This operation's arithmetic is not known, so no total may span it. Different
+   * from returning zero, which is what data movement legitimately costs: a
+   * barrier's zero added to the upper bounds around it would be neither a
+   * ceiling nor a floor (SYSTEM.md §Barriers).
    */
   unknownWork?: boolean;
 
   /**
-   * How the output's storage relates to the input's.
-   *
-   * A logical reshape or transpose does not by itself move data: a runtime can
-   * express it as new strides over the same buffer, and the consumer then reads
-   * the original elements. Returning a `Layout` says the output can be such a
-   * view, and which layout it has. `"copy"` says it cannot be one given the
-   * input's layout - a reshape of data a transpose left out of row-major order
-   * is the usual case - so the output is written, row-major, like any other.
-   * Omitted means the operation computes its output, which is always written.
-   *
-   * This is what a view could be, not a claim about any particular runtime,
-   * which may still choose to copy.
+   * How the output's storage relates to the input's. A `Layout` says the output
+   * can be a view over the input's buffer, and which layout it has; `"copy"` says
+   * it cannot be given the input's layout (a reshape of transposed data), so the
+   * output is written row-major. Omitted means the operation computes its
+   * output. This is what a view could be, not a claim about any runtime.
    */
   layout?(ctx: OpCtx, input: Layout): Layout | "copy";
 
@@ -365,36 +332,20 @@ interface OpSpecHooks {
   flopsForIteration?(iterBox: Box, ctx: OpCtx): number;
 
   /**
-   * A note plus the identity of the constraint it describes. Notes sharing a
-   * `key` are the same statement about different tensors : three QKV
-   * projections all contracting the same axis : and are merged rather than
-   * repeated, so a handful of look-alike notes cannot crowd out a different one.
-   */
-
-  /**
    * One sentence naming the dependency constraint this operation imposes on the
-   * current cone : the thing a reader would need to know before trying to fuse
-   * or tile across it. Return null when the operation constrains nothing worth
-   * saying, which is the common case: elementwise work says nothing.
-   *
-   * This is presentation-adjacent but it belongs to the operation, because only
-   * the operation knows *why* its cone has the shape it does. It must describe
-   * what the given regions actually contain and never assert a general property
-   * the current cone does not exhibit.
+   * current cone - the thing a reader would need to know before trying to fuse
+   * or tile across it - or null when it constrains nothing worth saying, the
+   * common case. It must describe what the given regions actually contain and
+   * never assert a general property the current cone does not exhibit.
    */
   dependencyNote?(ctx: NoteCtx): DependencyNoteDraft | null;
 }
 
 /**
- * How an operation states its arithmetic: exactly one of the two hooks.
- *
- * `flopsPerElement` is uniform work per distinct output element; metrics
- * multiply it by the region's `count`, so an overlapping region needs no
- * disjoint partition. Data-movement operations return 0.
- *
- * `flopsForRegion` is for operations whose outputs share nonlocal work
- * (reductions behind softmax and normalization, scans), where the cost of a
- * region is not a per-element constant times its size.
+ * How an operation states its arithmetic: exactly one of `flopsPerElement`
+ * (uniform work per distinct output element, times the region's `count`) or
+ * `flopsForRegion` (outputs that share nonlocal work, such as softmax,
+ * normalization and scans). Data-movement operations return 0.
  */
 type FlopsHook =
   | {

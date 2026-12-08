@@ -1,31 +1,19 @@
 /**
  * A count per element of one tensor, as weighted boxes.
  *
- * A region says which elements are in a set; a tally says how many times each
- * one is counted. The question it was written for is read multiplicity - how
- * many output elements of an operation read each element of an operand - and
- * a region cannot carry that: a union keeps reachability and drops the count.
- *
- * Representation: a list of pieces, each a box and a positive count, and the
- * value at an element is the **sum** of the counts of the pieces containing
- * it. Pieces may overlap, and overlap is how counts add up: a convolution's
- * halo is one shifted box per kernel tap, and the elements two taps both
- * reach are the ones read twice. So the rule here is the opposite of the one
- * in `region.ts`. There, summing box volumes double-counts; here, summing
- * `count * volume` is exactly the total, because each overlap is meant to be
- * counted once per piece.
- *
- * That is also why this is a separate type rather than a region with weights
- * attached. `canonicalize` drops a box contained in another and merges
- * neighbours into one box, both of which are union-preserving and both of
- * which would silently lose a count.
+ * Used for read multiplicity (SYSTEM.md section 8c). A list of pieces, each a
+ * box and a positive count; the value at an element is the **sum** of the counts
+ * of the pieces containing it. Overlap is how counts add up - a convolution's
+ * halo is one shifted box per kernel tap - so, opposite to `region.ts`, summing
+ * `count * volume` is exactly the total. A separate type rather than a weighted
+ * region, because `canonicalize`'s union-preserving merges would lose counts.
  *
  * `exact: false` means the tally is an upper bound at every element, and so
  * its support is a superset of the true support - the same one-sided contract
  * a region has, stated per element.
  */
 
-import { Box, Region, boxVolume, disjointify, isEmpty, iv, sweepSlabs } from "./region";
+import { Box, Region, boxVolume, disjointify, isEmpty, iv, sortedReasons, sweepSlabs } from "./region";
 
 export type Piece = Readonly<{ box: Box; count: number }>;
 
@@ -37,9 +25,6 @@ export type Tally = Readonly<{
 
 /** One step of a count along a single axis: every index in `[lo, hi)` counts `count`. */
 export type Step = Readonly<{ lo: number; hi: number; count: number }>;
-
-const mergeReasons = (...lists: (readonly string[])[]): string[] =>
-  [...new Set(lists.flat())].sort();
 
 export function emptyTally(): Tally {
   return { pieces: [], exact: true, reasons: [] };
@@ -109,9 +94,8 @@ function coarsenSteps(steps: Step[]): Step[] {
  * A count that is a product of one count per axis: the value at an index is
  * the product of each axis's step function at that index's coordinate.
  *
- * This is the common shape of read multiplicity. An operation that reads along
- * each axis independently - a broadcast, a pad, a strided window, a gather on
- * one axis - is counted per axis, and the counts multiply. Past `maxPieces`
+ * An operation that reads along each axis independently - a broadcast, a pad, a
+ * strided window, a gather on one axis - is counted per axis. Past `maxPieces`
  * the axis with the most steps is coarsened until the product fits, and the
  * result is then an upper bound rather than the count.
  */
@@ -144,7 +128,7 @@ export function separableTally(
   return {
     pieces,
     exact: exact && !capped,
-    reasons: capped ? mergeReasons(reasons, ["multiplicity cap"]) : [...reasons],
+    reasons: capped ? sortedReasons(reasons, ["multiplicity cap"]) : [...reasons],
   };
 }
 
@@ -153,12 +137,12 @@ export function addTallies(tallies: readonly Tally[]): Tally {
   return {
     pieces: tallies.flatMap((t) => t.pieces),
     exact: tallies.every((t) => t.exact),
-    reasons: mergeReasons(...tallies.map((t) => t.reasons)),
+    reasons: sortedReasons(...tallies.map((t) => t.reasons)),
   };
 }
 
 export function markTallyInexact(t: Tally, ...reasons: string[]): Tally {
-  return { pieces: t.pieces, exact: false, reasons: mergeReasons(t.reasons, reasons) };
+  return { pieces: t.pieces, exact: false, reasons: sortedReasons(t.reasons, reasons) };
 }
 
 export type TallyMeasure = {
@@ -179,11 +163,9 @@ export type TallyMeasure = {
 /**
  * Volume per summed count, accumulated into `out` scaled by `scale`.
  *
- * The same recursive dimensional sweep `count` uses for a union: choose the
- * axis with the fewest endpoints, and measure each slab between them over the
- * remaining axes with the pieces active there. Where `count` asks whether any
- * box is active, this asks what the active counts sum to, so it never builds
- * the disjoint level sets it measures.
+ * The same recursive dimensional sweep `count` uses for a union (`sweepSlabs`),
+ * asking what the active counts sum to rather than whether any box is active, so
+ * it never builds the disjoint level sets it measures.
  */
 function levelVolumes(pieces: readonly Piece[], axes: number[], scale: number, out: Map<number, number>): void {
   if (pieces.length === 0) return;

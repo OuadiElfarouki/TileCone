@@ -1,6 +1,5 @@
 import { int, oneOf, padding, spatial, spatialRankOf } from "./kinds";
-import { Box, Interval, Region, canonicalize, empty, fromBox, iv } from "../region";
-import { productBoxes } from "./shape-ops";
+import { Box, Interval, Region, canonicalize, empty, fromBox, iv, productBoxes } from "../region";
 import { Attrs, DependencyNoteDraft, floatingDTypeOutputs, NoteCtx, OpCtx, OpSpec, promotingDTypeOutputs, uniformDTypeOutputs } from "./types";
 import { limitsOf } from "./limits";
 import { sameAxisNames } from "./axis-names";
@@ -24,6 +23,35 @@ type ConvAttrs = {
 
 type MutableInterval = { lo: number; hi: number };
 
+/**
+ * One spatial axis of a sliding window: everything the per-axis mappings below
+ * need. Conv and pool differ only in where the kernel extent comes from (the
+ * weight's shape, or the `kernelShape` attribute), so each builds these once
+ * per context and shares every mapping.
+ */
+type Window = {
+  stride: number;
+  dilation: number;
+  kernel: number;
+  padLo: number;
+  /** Extent of the input on this axis. */
+  inN: number;
+  /** Extent of the output on this axis. */
+  outN: number;
+};
+
+function windowsOf(ctx: OpCtx, kernel: readonly number[]): Window[] {
+  const a = ctx.attrs as { stride: number[]; pads: [number, number][]; dilation: number[] };
+  return kernel.map((k, i) => ({
+    stride: a.stride[i],
+    dilation: a.dilation[i],
+    kernel: k,
+    padLo: a.pads[i][0],
+    inN: ctx.inShapes[0][2 + i],
+    outN: ctx.outShapes[0][2 + i],
+  }));
+}
+
 function outSpatial(n: number, k: number, s: number, d: number, p: [number, number]): number {
   return Math.floor((n + p[0] + p[1] - (k - 1) * d - 1) / s) + 1;
 }
@@ -35,6 +63,50 @@ function validateSpatialActivationRank(op: "conv" | "pool", rank: number): void 
     );
 }
 
+/** Appends position `x` to a sorted run list, extending the last run when adjacent. */
+function pushRun(list: MutableInterval[], x: number): void {
+  const last = list[list.length - 1];
+  if (last && last.hi === x) last.hi = x + 1;
+  else list.push(iv(x, x + 1));
+}
+
+/**
+ * Input positions `o*s - padLo + k*d` that output positions `[o0,o1)` reach
+ * through taps `[k0,k1)`, inside the input. Enumerated while the walk is
+ * small; otherwise the enclosing span, which is an upper bound (IDEA §3.1).
+ */
+function reachedPositions(
+  o0: number,
+  o1: number,
+  k0: number,
+  k1: number,
+  w: Window,
+  stridedEnum: number
+): { list: Interval[]; exact: boolean } {
+  if ((o1 - o0) * (k1 - k0) <= stridedEnum) {
+    const seen = new Set<number>();
+    for (let o = o0; o < o1; o++)
+      for (let k = k0; k < k1; k++) {
+        const i = o * w.stride - w.padLo + k * w.dilation;
+        if (i >= 0 && i < w.inN) seen.add(i);
+      }
+    const list: MutableInterval[] = [];
+    for (const i of [...seen].sort((a, b) => a - b)) pushRun(list, i);
+    return { list, exact: true };
+  }
+  return { list: reachedSpan(o0, o1, k0, k1, w), exact: false };
+}
+
+/**
+ * The span of the whole walk `o*s - padLo + k*d` clipped to the input: an upper bound on
+ * `reachedPositions`, and equal to it when the reached positions leave no gap.
+ */
+function reachedSpan(o0: number, o1: number, k0: number, k1: number, w: Window): Interval[] {
+  const lo = Math.max(0, o0 * w.stride - w.padLo + k0 * w.dilation);
+  const hi = Math.min(w.inN, (o1 - 1) * w.stride - w.padLo + (k1 - 1) * w.dilation + 1);
+  return hi > lo ? [iv(lo, hi)] : [];
+}
+
 /**
  * Preimage of output interval [o0,o1) on one spatial axis.
  * Exact single interval when dilation == 1 && stride <= kernel (windows union
@@ -43,38 +115,13 @@ function validateSpatialActivationRank(op: "conv" | "pool", rank: number): void 
 function spatialBackward(
   o0: number,
   o1: number,
-  s: number,
-  d: number,
-  K: number,
-  pLo: number,
-  n: number,
+  w: Window,
   stridedEnum: number
 ): { list: Interval[]; exact: boolean } {
   if (o1 <= o0) return { list: [], exact: true };
-  if (d === 1 && s <= K) {
-    const lo = Math.max(0, o0 * s - pLo);
-    const hi = Math.min(n, (o1 - 1) * s + K - pLo);
-    return { list: hi > lo ? [iv(lo, hi)] : [], exact: true };
-  }
-  if ((o1 - o0) * K <= stridedEnum) {
-    const seen = new Set<number>();
-    for (let o = o0; o < o1; o++)
-      for (let k = 0; k < K; k++) {
-        const i = o * s - pLo + k * d;
-        if (i >= 0 && i < n) seen.add(i);
-      }
-    const sorted = [...seen].sort((a, b) => a - b);
-    const list: MutableInterval[] = [];
-    for (const i of sorted) {
-      const last = list[list.length - 1];
-      if (last && last.hi === i) last.hi = i + 1;
-      else list.push(iv(i, i + 1));
-    }
-    return { list, exact: true };
-  }
-  const lo = Math.max(0, o0 * s - pLo);
-  const hi = Math.min(n, (o1 - 1) * s + (K - 1) * d + 1 - pLo);
-  return { list: hi > lo ? [iv(lo, hi)] : [], exact: false };
+  if (w.dilation === 1 && w.stride <= w.kernel)
+    return { list: reachedSpan(o0, o1, 0, w.kernel, w), exact: true };
+  return reachedPositions(o0, o1, 0, w.kernel, w, stridedEnum);
 }
 
 /**
@@ -90,13 +137,10 @@ function spatialBackward(
 function spatialCounts(
   o0: number,
   o1: number,
-  s: number,
-  d: number,
-  K: number,
-  pLo: number,
-  n: number,
+  w: Window,
   stridedEnum: number
-): { steps: Step[]; exact: boolean } {
+): { list: Step[]; exact: boolean } {
+  const { stride: s, dilation: d, kernel: K, padLo: pLo, inN: n } = w;
   const steps: Step[] = [];
   const clip = (lo: number, hi: number) => {
     const a = Math.max(0, lo);
@@ -110,20 +154,17 @@ function spatialCounts(
     if (s > 1 && enumerate) for (let i = first; i <= last; i += s) clip(i, i + 1);
     else clip(first, last + 1);
   }
-  return { steps, exact: enumerate };
+  return { list: steps, exact: enumerate };
 }
 
 /** Image of input interval [i0,i1) on one spatial axis. */
 function spatialForward(
   i0: number,
   i1: number,
-  s: number,
-  d: number,
-  K: number,
-  pLo: number,
-  oN: number,
+  w: Window,
   stridedEnum: number
 ): { list: Interval[]; exact: boolean } {
+  const { stride: s, dilation: d, kernel: K, padLo: pLo, outN: oN } = w;
   if (i1 <= i0) return { list: [], exact: true };
   const oLo = Math.max(0, Math.ceil((i0 + pLo - (K - 1) * d) / s));
   const oHi = Math.min(oN, Math.floor((i1 - 1 + pLo) / s) + 1);
@@ -140,14 +181,82 @@ function spatialForward(
           break;
         }
       }
-      if (!touches) continue;
-      const last = list[list.length - 1];
-      if (last && last.hi === o) last.hi = o + 1;
-      else list.push(iv(o, o + 1));
+      if (touches) pushRun(list, o);
     }
     return { list, exact: true };
   }
   return { list: [iv(oLo, oHi)], exact: false };
+}
+
+/**
+ * A mapping of one spatial axis: the interval `[lo,hi)` to its per-axis result. The interval
+ * is a position range, except for `positionsForTaps`, where it is a tap range.
+ */
+type AxisMap<T> = (
+  lo: number,
+  hi: number,
+  w: Window,
+  stridedEnum: number
+) => { list: T[]; exact: boolean };
+
+/**
+ * Applies `map` to every spatial axis of `box` (axes `2..`), with the results
+ * exact only when every axis is.
+ */
+function alongWindows<T>(
+  map: AxisMap<T>,
+  box: Box,
+  windows: readonly Window[],
+  ctx: OpCtx
+): { perAxis: T[][]; exact: boolean } {
+  const stridedEnum = limitsOf(ctx).stridedEnum;
+  let exact = true;
+  const perAxis: T[][] = [];
+  windows.forEach((w, i) => {
+    const r = map(box[2 + i].lo, box[2 + i].hi, w, stridedEnum);
+    exact = exact && r.exact;
+    perAxis.push(r.list);
+  });
+  return { perAxis, exact };
+}
+
+/**
+ * The region `lead` (batch and channel axes) times the spatial mapping of
+ * `box`, marked with `reason` when any spatial axis was widened.
+ */
+function mapSpatial(
+  map: AxisMap<Interval>,
+  box: Box,
+  windows: readonly Window[],
+  lead: Interval[][],
+  ctx: OpCtx,
+  reason: string
+): Region {
+  const { perAxis: spatialAxes, exact } = alongWindows(map, box, windows, ctx);
+  const perAxis = [...lead, ...spatialAxes];
+  if (perAxis.some((l) => l.length === 0)) return empty(perAxis.length);
+  return canonicalize({
+    boxes: productBoxes(perAxis),
+    exact,
+    reasons: exact ? [] : [reason],
+  });
+}
+
+/** The read counts of `lead` (batch and channel steps) times those of the spatial axes. */
+function countSpatial(
+  box: Box,
+  windows: readonly Window[],
+  lead: Step[][],
+  ctx: OpCtx,
+  reason: string
+): Tally {
+  const { perAxis, exact } = alongWindows(spatialCounts, box, windows, ctx);
+  return separableTally(
+    [...lead, ...perAxis],
+    limitsOf(ctx).tallyPieces,
+    exact,
+    exact ? [] : [reason]
+  );
 }
 
 function convCfg(ctx: OpCtx) {
@@ -161,7 +270,6 @@ function convCfg(ctx: OpCtx) {
     Cin: xSh[1],
     Cout: wSh[0],
     kernel: wSh.slice(2),
-    spatialIn: xSh.slice(2),
     spatialOut: ctx.outShapes[0].slice(2),
     nSp,
     cpgIn: xSh[1] / a.groups,
@@ -169,14 +277,12 @@ function convCfg(ctx: OpCtx) {
   };
 }
 
-function regionFromPerAxis(perAxis: Interval[][], exact: boolean, reason: string): Region {
-  if (perAxis.some((l) => l.length === 0)) return empty(perAxis.length);
-  return canonicalize({
-    boxes: productBoxes(perAxis),
-    exact,
-    reasons: exact ? [] : [reason],
-  });
-}
+/** Conv's windows take their kernel extents from the weight. */
+const convWindows = (ctx: OpCtx): Window[] => windowsOf(ctx, ctx.inShapes[1].slice(2));
+
+/** Pool's windows take their kernel extents from the `kernelShape` attribute. */
+const poolWindows = (ctx: OpCtx): Window[] =>
+  windowsOf(ctx, (ctx.attrs as PoolAttrs).kernelShape);
 
 /**
  * The halo is the whole story for convolution: neighbouring output tiles read
@@ -211,7 +317,6 @@ function convDependencyNote(ctx: NoteCtx): DependencyNoteDraft | null {
   };
 }
 
-
 /**
  * Positions of one spatial axis reachable by taps in `[k0,k1)` over all output
  * positions - the activation elements a block of weights ever multiplies.
@@ -222,56 +327,25 @@ function convDependencyNote(ctx: NoteCtx): DependencyNoteDraft | null {
 function positionsForTaps(
   k0: number,
   k1: number,
-  s: number,
-  d: number,
-  pLo: number,
-  n: number,
-  oN: number,
+  w: Window,
   stridedEnum: number
 ): { list: Interval[]; exact: boolean } {
-  if (k1 <= k0 || oN <= 0) return { list: [], exact: true };
-  if ((k1 - k0) * oN <= stridedEnum) {
-    const seen = new Set<number>();
-    for (let k = k0; k < k1; k++)
-      for (let o = 0; o < oN; o++) {
-        const i = o * s - pLo + k * d;
-        if (i >= 0 && i < n) seen.add(i);
-      }
-    const sorted = [...seen].sort((a, b) => a - b);
-    const list: MutableInterval[] = [];
-    for (const i of sorted) {
-      const last = list[list.length - 1];
-      if (last && last.hi === i) last.hi = i + 1;
-      else list.push(iv(i, i + 1));
-    }
-    return { list, exact: true };
-  }
-  const lo = Math.max(0, -pLo + k0 * d);
-  const hi = Math.min(n, (oN - 1) * s - pLo + (k1 - 1) * d + 1);
-  return { list: hi > lo ? [iv(lo, hi)] : [], exact: false };
+  if (k1 <= k0 || w.outN <= 0) return { list: [], exact: true };
+  return reachedPositions(0, w.outN, k0, k1, w, stridedEnum);
 }
 
-/** Taps that can land anywhere in `[lo,hi)` of one spatial axis. */
-function tapsReaching(
-  lo: number,
-  hi: number,
-  s: number,
-  d: number,
-  K: number,
-  pLo: number,
-  oN: number
-): Interval[] {
+/** Taps that can land anywhere in `[lo,hi)` of one spatial axis. Always exact, which is why
+ * `convCoaccess` ignores the `exact` flag of its result. */
+function tapsReaching(lo: number, hi: number, w: Window): { list: Interval[]; exact: boolean } {
+  const { stride: s, dilation: d, kernel: K, padLo: pLo, outN: oN } = w;
   const list: MutableInterval[] = [];
   for (let k = 0; k < K; k++) {
     // Some output position o must put tap k inside [lo, hi).
     const oLo = Math.max(0, Math.ceil((lo + pLo - k * d) / s));
     const oHi = Math.min(oN, Math.floor((hi - 1 + pLo - k * d) / s) + 1);
-    if (oHi <= oLo) continue;
-    const last = list[list.length - 1];
-    if (last && last.hi === k) last.hi = k + 1;
-    else list.push(iv(k, k + 1));
+    if (oHi > oLo) pushRun(list, k);
   }
-  return list;
+  return { list, exact: true };
 }
 
 /**
@@ -288,25 +362,13 @@ function tapsReaching(
  */
 function convCoaccess(slot: number, box: Box, otherSlot: number, ctx: OpCtx): Region {
   const c = convCfg(ctx);
-  const stridedEnum = limitsOf(ctx).stridedEnum;
+  const windows = convWindows(ctx);
 
   if (slot === 0 && otherSlot === 1) {
     // activations -> weights
     const [c0, c1] = [box[1].lo, box[1].hi];
-    const perAxisTaps: Interval[][] = [];
-    for (let i = 0; i < c.nSp; i++) {
-      const taps = tapsReaching(
-        box[2 + i].lo,
-        box[2 + i].hi,
-        c.stride[i],
-        c.dilation[i],
-        c.kernel[i],
-        c.pads[i][0],
-        c.spatialOut[i]
-      );
-      if (!taps.length) return empty(2 + c.nSp);
-      perAxisTaps.push(taps);
-    }
+    const { perAxis: perAxisTaps } = alongWindows(tapsReaching, box, windows, ctx);
+    if (perAxisTaps.some((l) => !l.length)) return empty(2 + c.nSp);
     const boxes: Box[] = [];
     for (let g = Math.floor(c0 / c.cpgIn); g <= Math.floor((c1 - 1) / c.cpgIn); g++) {
       const lo = Math.max(c0, g * c.cpgIn) - g * c.cpgIn;
@@ -325,23 +387,8 @@ function convCoaccess(slot: number, box: Box, otherSlot: number, ctx: OpCtx): Re
 
   // weights -> activations
   const [o0, o1] = [box[0].lo, box[0].hi];
-  let exact = true;
-  const perAxisPos: Interval[][] = [];
-  for (let i = 0; i < c.nSp; i++) {
-    const r = positionsForTaps(
-      box[2 + i].lo,
-      box[2 + i].hi,
-      c.stride[i],
-      c.dilation[i],
-      c.pads[i][0],
-      c.spatialIn[i],
-      c.spatialOut[i],
-      stridedEnum
-    );
-    exact = exact && r.exact;
-    if (!r.list.length) return empty(2 + c.nSp);
-    perAxisPos.push(r.list);
-  }
+  const { perAxis: perAxisPos, exact } = alongWindows(positionsForTaps, box, windows, ctx);
+  if (perAxisPos.some((l) => !l.length)) return empty(2 + c.nSp);
   const boxes: Box[] = [];
   for (let g = Math.floor(o0 / c.cpgOut); g <= Math.floor((o1 - 1) / c.cpgOut); g++) {
     boxes.push(
@@ -429,26 +476,8 @@ export const convOp: OpSpec = {
     const g0 = Math.floor(cLo / c.cpgOut);
     const g1 = Math.floor((cHi - 1) / c.cpgOut) + 1;
     // activation
-    let exact = true;
-    const perAxis: Interval[][] = [
-      [{ ...outBox[0] }],
-      [iv(g0 * c.cpgIn, g1 * c.cpgIn)],
-    ];
-    for (let i = 0; i < c.nSp; i++) {
-      const r = spatialBackward(
-        outBox[2 + i].lo,
-        outBox[2 + i].hi,
-        c.stride[i],
-        c.dilation[i],
-        c.kernel[i],
-        c.pads[i][0],
-        c.spatialIn[i],
-        limitsOf(ctx).stridedEnum
-      );
-      exact = exact && r.exact;
-      perAxis.push(r.list);
-    }
-    const xRegion = regionFromPerAxis(perAxis, exact, "strided conv");
+    const lead = [[{ ...outBox[0] }], [iv(g0 * c.cpgIn, g1 * c.cpgIn)]];
+    const xRegion = mapSpatial(spatialBackward, outBox, convWindows(ctx), lead, ctx, "strided conv");
     // weight: cout interval, everything else full
     const wBox: Box = [
       { ...outBox[1] },
@@ -462,23 +491,8 @@ export const convOp: OpSpec = {
     if (inSlot === 0) {
       const g0 = Math.floor(inBox[1].lo / c.cpgIn);
       const g1 = Math.floor((inBox[1].hi - 1) / c.cpgIn) + 1;
-      let exact = true;
-      const perAxis: Interval[][] = [[{ ...inBox[0] }], [iv(g0 * c.cpgOut, g1 * c.cpgOut)]];
-      for (let i = 0; i < c.nSp; i++) {
-        const r = spatialForward(
-          inBox[2 + i].lo,
-          inBox[2 + i].hi,
-          c.stride[i],
-          c.dilation[i],
-          c.kernel[i],
-          c.pads[i][0],
-          c.spatialOut[i],
-          limitsOf(ctx).stridedEnum
-        );
-        exact = exact && r.exact;
-        perAxis.push(r.list);
-      }
-      return [regionFromPerAxis(perAxis, exact, "strided conv")];
+      const lead = [[{ ...inBox[0] }], [iv(g0 * c.cpgOut, g1 * c.cpgOut)]];
+      return [mapSpatial(spatialForward, inBox, convWindows(ctx), lead, ctx, "strided conv")];
     }
     // weight box -> outputs: full batch & spatial, cout interval
     const b: Box = [iv(0, c.N), { ...inBox[0] }, ...c.spatialOut.map((e) => iv(0, e))];
@@ -508,23 +522,8 @@ function convMultiplicity(outBox: Box, inSlot: number, ctx: OpCtx): Tally {
     const readers = Math.min(c1, (g + 1) * c.cpgOut) - Math.max(c0, g * c.cpgOut);
     channels.push({ lo: g * c.cpgIn, hi: (g + 1) * c.cpgIn, count: readers });
   }
-  let exact = true;
-  const perAxis: Step[][] = [[{ lo: outBox[0].lo, hi: outBox[0].hi, count: 1 }], channels];
-  for (let i = 0; i < c.nSp; i++) {
-    const r = spatialCounts(
-      outBox[2 + i].lo,
-      outBox[2 + i].hi,
-      c.stride[i],
-      c.dilation[i],
-      c.kernel[i],
-      c.pads[i][0],
-      c.spatialIn[i],
-      limitsOf(ctx).stridedEnum
-    );
-    exact = exact && r.exact;
-    perAxis.push(r.steps);
-  }
-  return separableTally(perAxis, limitsOf(ctx).tallyPieces, exact, exact ? [] : ["strided conv"]);
+  const lead: Step[][] = [[{ lo: outBox[0].lo, hi: outBox[0].hi, count: 1 }], channels];
+  return countSpatial(outBox, convWindows(ctx), lead, ctx, "strided conv");
 }
 
 function convFlopsPerElement(ctx: OpCtx): number {
@@ -572,74 +571,20 @@ export const poolOp: OpSpec = {
     return [[sh[0], sh[1], ...sp]];
   },
   backward: (_s, outBox, ctx) => {
-    const a = ctx.attrs as PoolAttrs;
-    const d = a.dilation;
-    const inSh = ctx.inShapes[0];
-    let exact = true;
-    const perAxis: Interval[][] = [[{ ...outBox[0] }], [{ ...outBox[1] }]];
-    for (let i = 0; i < inSh.length - 2; i++) {
-      const r = spatialBackward(
-        outBox[2 + i].lo,
-        outBox[2 + i].hi,
-        a.stride[i],
-        d[i],
-        a.kernelShape[i],
-        a.pads[i][0],
-        inSh[2 + i],
-        limitsOf(ctx).stridedEnum
-      );
-      exact = exact && r.exact;
-      perAxis.push(r.list);
-    }
-    return [regionFromPerAxis(perAxis, exact, "strided pool")];
+    const lead = [[{ ...outBox[0] }], [{ ...outBox[1] }]];
+    return [mapSpatial(spatialBackward, outBox, poolWindows(ctx), lead, ctx, "strided pool")];
   },
   forward: (_s, inBox, ctx) => {
-    const a = ctx.attrs as PoolAttrs;
-    const d = a.dilation;
-    const outSh = ctx.outShapes[0];
-    let exact = true;
-    const perAxis: Interval[][] = [[{ ...inBox[0] }], [{ ...inBox[1] }]];
-    for (let i = 0; i < outSh.length - 2; i++) {
-      const r = spatialForward(
-        inBox[2 + i].lo,
-        inBox[2 + i].hi,
-        a.stride[i],
-        d[i],
-        a.kernelShape[i],
-        a.pads[i][0],
-        outSh[2 + i],
-        limitsOf(ctx).stridedEnum
-      );
-      exact = exact && r.exact;
-      perAxis.push(r.list);
-    }
-    return [regionFromPerAxis(perAxis, exact, "strided pool")];
+    const lead = [[{ ...inBox[0] }], [{ ...inBox[1] }]];
+    return [mapSpatial(spatialForward, inBox, poolWindows(ctx), lead, ctx, "strided pool")];
   },
   /* The activation half of conv's count, without the channel mixing. */
   multiplicity: (_s, outBox, _inSlot, ctx) => {
-    const a = ctx.attrs as PoolAttrs;
-    const d = a.dilation;
-    const inSh = ctx.inShapes[0];
-    let exact = true;
-    const perAxis: Step[][] = [
+    const lead: Step[][] = [
       [{ lo: outBox[0].lo, hi: outBox[0].hi, count: 1 }],
       [{ lo: outBox[1].lo, hi: outBox[1].hi, count: 1 }],
     ];
-    for (let i = 0; i < inSh.length - 2; i++) {
-      const r = spatialCounts(
-        outBox[2 + i].lo,
-        outBox[2 + i].hi,
-        a.stride[i],
-        d[i],
-        a.kernelShape[i],
-        a.pads[i][0],
-        inSh[2 + i],
-        limitsOf(ctx).stridedEnum
-      );
-      exact = exact && r.exact;
-      perAxis.push(r.steps);
-    }
-    return separableTally(perAxis, limitsOf(ctx).tallyPieces, exact, exact ? [] : ["strided pool"]);
+    return countSpatial(outBox, poolWindows(ctx), lead, ctx, "strided pool");
   },
   flopsPerElement: (_slot, ctx) => poolFlopsPerElement(ctx),
 };

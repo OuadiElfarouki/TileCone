@@ -28,21 +28,18 @@ type ParsedEquation = { operands: string[][]; output: string[] };
 /**
  * Equations are string constants on a node, re-read by `backward`, `forward`,
  * `flopsPerElement` and the note layer on every call. Parsing one is pure, so
- * the result is cached by text; a transformer walks hundreds of einsum nodes
- * per query and was spending most of its einsum time re-splitting the same
- * handful of strings.
+ * the result is cached by text: a transformer walks hundreds of einsum nodes
+ * per query over a handful of distinct strings.
  *
- * `nInputs` is deliberately not part of the key: it only gates a check on an
- * already-parsed equation, so caching on the text alone stays correct while
- * every caller still gets its own arity checked.
+ * The operand count is not checked here: `validateArity` checks it before
+ * anything reads the equation with shapes.
  */
 const equationCache = new Map<string, ParsedEquation | Error>();
 
-function parseEquation(eq: string, nInputs?: number): ParsedEquation {
+function parseEquation(eq: string): ParsedEquation {
   const hit = equationCache.get(eq);
   if (hit !== undefined) {
     if (hit instanceof Error) throw hit;
-    checkOperandCount(hit, eq, nInputs);
     return hit;
   }
   // Equations are author-supplied, so an editor session can mint arbitrarily
@@ -58,19 +55,13 @@ function parseEquation(eq: string, nInputs?: number): ParsedEquation {
     equationCache.set(eq, e as Error);
     throw e;
   }
-  // The parse is shared by every caller now, so it must not be writable by one.
+  // The parse is shared by every caller, so it must not be writable by one.
   parsed.operands.forEach((labs) => Object.freeze(labs));
   Object.freeze(parsed.operands);
   Object.freeze(parsed.output);
   Object.freeze(parsed);
   equationCache.set(eq, parsed);
-  checkOperandCount(parsed, eq, nInputs);
   return parsed;
-}
-
-function checkOperandCount(pe: ParsedEquation, eq: string, nInputs?: number): void {
-  if (nInputs !== undefined && pe.operands.length !== nInputs)
-    throw new Error(`einsum "${eq}" has ${pe.operands.length} operands but node has ${nInputs} inputs`);
 }
 
 function parseEquationUncached(eq: string): ParsedEquation {
@@ -91,57 +82,43 @@ function parseEquationUncached(eq: string): ParsedEquation {
 }
 
 /**
- * Label extents depend only on the equation and the input shapes, and both are
- * fixed for the life of a node. `propagationPlan` builds one `OpCtx` per node
- * per resolved graph and reuses it, so the shapes array is a stable object and
- * can key the memo directly; a graph that is recompiled gets fresh arrays and
- * naturally misses.
- *
- * The map is shared, so it is frozen against a caller that would otherwise
- * mutate every future reader's copy.
+ * Each label's extent, read off the operands. Every operand axis wearing a
+ * label must have the same extent; the first pair that does not is reported by
+ * operand and axis. `labelled` names the label too, which only helps when the
+ * author wrote the equation: a matmul's labels are internal.
  */
-const extentCache = new WeakMap<
-  ParsedEquation,
-  WeakMap<number[][], ReadonlyMap<string, number>>
->();
-
-function labelExtents(pe: ParsedEquation, inShapes: number[][]): ReadonlyMap<string, number> {
-  // Both keys are objects, so the lookup is two pointer hashes and no string is
-  // built. An earlier version keyed on the equation text and spent as much
-  // rebuilding that key as it saved.
-  let byShapes = extentCache.get(pe);
-  if (byShapes) {
-    const hit = byShapes.get(inShapes);
-    if (hit) return hit;
-  } else {
-    byShapes = new WeakMap();
-    extentCache.set(pe, byShapes);
-  }
-  const computed = labelExtentsUncached(pe, inShapes);
-  byShapes.set(inShapes, computed);
-  return computed;
-}
-
-function labelExtentsUncached(pe: ParsedEquation, inShapes: number[][]): ReadonlyMap<string, number> {
+function labelExtents(pe: ParsedEquation, inShapes: number[][], labelled: boolean): Map<string, number> {
   const ext = new Map<string, number>();
-  pe.operands.forEach((labs, i) => {
-    if (labs.length !== inShapes[i].length)
-      throw new Error(`einsum operand ${i}: ${labs.length} labels vs rank ${inShapes[i].length}`);
-    labs.forEach((L, ax) => {
-      const e = inShapes[i][ax];
-      const prev = ext.get(L);
-      if (prev !== undefined && prev !== e)
-        throw new Error(`einsum label "${L}": inconsistent extents ${prev} vs ${e}`);
-      ext.set(L, e);
+  const first = new Map<string, { input: number; axis: number }>();
+  pe.operands.forEach((labs, input) => {
+    if (labs.length !== inShapes[input].length)
+      throw new Error(`einsum operand ${input}: ${labs.length} labels vs rank ${inShapes[input].length}`);
+    labs.forEach((label, axis) => {
+      const extent = inShapes[input][axis];
+      const prev = ext.get(label);
+      if (prev === undefined) {
+        ext.set(label, extent);
+        first.set(label, { input, axis });
+        return;
+      }
+      if (prev === extent) return;
+      const shared = pe.output.includes(label);
+      const role = labelled
+        ? `the ${shared ? "output" : "contracted"} axis "${label}"`
+        : shared ? "a batch axis" : "the contracted axis";
+      const at = first.get(label)!;
+      throw new Error(
+        `${role} differs: axis ${at.axis} of input ${at.input} is ${prev}, ` +
+        `axis ${axis} of input ${input} is ${extent}`
+      );
     });
   });
-  return Object.freeze(ext);
+  return ext;
 }
 
-function einsumInferShapes(eq: string, inShapes: number[][]): number[][] {
-  const pe = parseEquation(eq, inShapes.length);
-  const ext = labelExtents(pe, inShapes);
-  return [pe.output.map((L) => ext.get(L)!)];
+function einsumInferShapes(eq: string, inShapes: number[][], labelled: boolean): number[][] {
+  const d = domainOf(parseEquation(eq), inShapes, labelled);
+  return [d.output.map((axis) => d.axes[axis].extent)];
 }
 
 /**
@@ -152,11 +129,13 @@ function einsumInferShapes(eq: string, inShapes: number[][]): number[][] {
  * they are derived from the definition, and are what the domain is checked
  * against.
  *
- * Cached like the extents, on the parsed equation and the shapes array.
+ * Memoized on the parsed equation and the shapes array: `propagationPlan` reuses
+ * one `OpCtx` per node per resolved graph, so the array is a stable key, and a
+ * recompiled graph gets fresh arrays and misses.
  */
 const domainCache = new WeakMap<ParsedEquation, WeakMap<number[][], IterationDomain>>();
 
-function domainOf(pe: ParsedEquation, inShapes: number[][]): IterationDomain {
+function domainOf(pe: ParsedEquation, inShapes: number[][], labelled = true): IterationDomain {
   let byShapes = domainCache.get(pe);
   if (byShapes) {
     const hit = byShapes.get(inShapes);
@@ -165,7 +144,7 @@ function domainOf(pe: ParsedEquation, inShapes: number[][]): IterationDomain {
     byShapes = new WeakMap();
     domainCache.set(pe, byShapes);
   }
-  const ext = labelExtents(pe, inShapes);
+  const ext = labelExtents(pe, inShapes, labelled);
   const labels = [...ext.keys()];
   const index = new Map(labels.map((L, i) => [L, i]));
   const outSet = new Set(pe.output);
@@ -187,7 +166,7 @@ function domainOf(pe: ParsedEquation, inShapes: number[][]): IterationDomain {
 }
 
 const einsumDomain = (eq: string, ctx: OpCtx): IterationDomain =>
-  domainOf(parseEquation(eq, ctx.inShapes.length), ctx.inShapes);
+  domainOf(parseEquation(eq), ctx.inShapes);
 
 /** @internal Exported for direct oracle-sized tests of diagonal semantics. */
 export function einsumBackward(eq: string, outBox: Box, ctx: OpCtx): Region[] {
@@ -226,12 +205,6 @@ function einsumMultiplicity(eq: string, outBox: Box, slot: number, ctx: OpCtx): 
  * A label shared by the two operands is the join between them: fixing it on one
  * side fixes it on the other, because a term of the contraction reads both at
  * the same value of that label. Labels the box does not mention stay full.
- *
- * This is strictly finer than composing `forward` with `backward`. That route
- * asks which *outputs* the box reaches and then what those outputs read, which
- * for `mk,kn->mn` is every element of the second operand: every `C[m,n]` in the
- * row band does read all of `B`. Entanglement asks the narrower question of
- * which elements are combined in the same term, and answers `B[k0:k1, :]`.
  */
 function einsumCoaccess(
   eq: string,
@@ -296,25 +269,15 @@ function einsumIterationFlops(eq: string, iterBox: Box, ctx: OpCtx): number {
  * (`ij->ji`) does neither. For the ordinary two-operand contraction it comes
  * out at the conventional `2 * K` per element, so a GEMM still reports 2MNK.
  *
- * The previous form, `2 * (operands - 1) * positions`, was right only for two
- * operands with something to contract. It charged an outer product two FLOPs
- * for a single multiply, and a three-operand contraction four per position
- * where the fused loop does three.
- *
- * This is deliberately not the cost of an optimal pairwise path. A three-
- * operand einsum written as one node is one fused contraction, and a pairwise
- * decomposition is a different program that happens to compute the same values
- * - usually far more cheaply. Reporting its cost here would answer a question
- * about a program the author did not write; writing the two einsums separately
- * reports it, because then that is what the graph says.
+ * Deliberately not the cost of an optimal pairwise path: a three-operand einsum
+ * written as one node is one fused contraction, and a pairwise decomposition is
+ * a different program. Writing the two einsums separately reports that one.
  */
 function einsumFlopsPerElement(eq: string, ctx: OpCtx): number {
-  const pe = parseEquation(eq, ctx.inShapes.length);
-  const ext = labelExtents(pe, ctx.inShapes);
+  const d = einsumDomain(eq, ctx);
   let positions = 1;
-  const outSet = new Set(pe.output);
-  for (const [L, e] of ext) if (!outSet.has(L)) positions *= e;
-  const multiplies = (pe.operands.length - 1) * positions;
+  for (const axis of d.axes) if (axis.role === "reduced") positions *= axis.extent;
+  const multiplies = (d.inputs.length - 1) * positions;
   const adds = positions > 1 ? positions : 0;
   return multiplies + adds;
 }
@@ -332,7 +295,7 @@ function einsumFlopsPerElement(eq: string, ctx: OpCtx): number {
 function einsumDependencyNote(eq: string, ctx: NoteCtx): DependencyNoteDraft | null {
   let pe: ParsedEquation;
   try {
-    pe = parseEquation(eq, ctx.inShapes.length);
+    pe = parseEquation(eq);
   } catch {
     return null; // a malformed equation is diagnosed elsewhere; say nothing here
   }
@@ -405,8 +368,8 @@ const eqOf = (attrs: Attrs) => attrs.equation as string;
  * so a label carries its name through the contraction. Labels that appear only
  * on the operands are contracted away and take their names with them.
  */
-function einsumAxisNames(eq: string, inNames: AxisNames[], nInputs: number): AxisNames[] {
-  const pe = parseEquation(eq, nInputs);
+function einsumAxisNames(eq: string, inNames: AxisNames[]): AxisNames[] {
+  const pe = parseEquation(eq);
   return [
     pe.output.map((label) => {
       for (let slot = 0; slot < pe.operands.length; slot++) {
@@ -420,8 +383,8 @@ function einsumAxisNames(eq: string, inNames: AxisNames[], nInputs: number): Axi
 
 /** An output label's extent is the extent of any operand axis wearing it, so a
  * contraction carries `M` and `N` through even though `K` disappears. */
-function einsumSymShape(eq: string, inSyms: Sym[][], ctx: OpCtx, nInputs: number): Sym[][] {
-  const pe = parseEquation(eq, nInputs);
+function einsumSymShape(eq: string, inSyms: Sym[][], ctx: OpCtx): Sym[][] {
+  const pe = parseEquation(eq);
   return [
     pe.output.map((label, outAxis) => {
       for (let slot = 0; slot < pe.operands.length; slot++) {
@@ -442,13 +405,8 @@ function einsumSymShape(eq: string, inSyms: Sym[][], ctx: OpCtx, nInputs: number
  * extent is unknown would otherwise leave two provably different later ones
  * unchecked, as in `einsum("i,i,i->i", X, A, B)` with A and B on M and N.
  */
-function einsumSymEqualities(
-  eq: string,
-  inSyms: Sym[][],
-  nInputs: number,
-  labelled: boolean
-): SymEquality[] {
-  const pe = parseEquation(eq, nInputs);
+function einsumSymEqualities(eq: string, inSyms: Sym[][], labelled: boolean): SymEquality[] {
+  const pe = parseEquation(eq);
   const seen = new Map<string, { slot: number; axis: number }[]>();
   const equalities: SymEquality[] = [];
   pe.operands.forEach((labels, slot) =>
@@ -470,16 +428,37 @@ function einsumSymEqualities(
   return equalities;
 }
 
+/**
+ * The hooks every einsum-backed operation shares, given where its equation
+ * comes from. `labelled` says whether a message may name a label, which only
+ * helps when the author wrote the equation; a matmul's labels are internal.
+ */
+function einsumHooks(
+  equationOf: (inShapes: number[][], attrs: Attrs) => string,
+  labelled: boolean
+) {
+  const eqFor = (ctx: OpCtx) => equationOf(ctx.inShapes, ctx.attrs);
+  return {
+    inferAxisNames: (inNames, ctx) => einsumAxisNames(eqFor(ctx), inNames),
+    inferSymShapes: (inSyms, ctx) => einsumSymShape(eqFor(ctx), inSyms, ctx),
+    symEqualities: (inSyms, ctx) => einsumSymEqualities(eqFor(ctx), inSyms, labelled),
+    inferShapes: (inShapes, attrs) => einsumInferShapes(equationOf(inShapes, attrs), inShapes, labelled),
+    backward: (_s, outBox, ctx) => einsumBackward(eqFor(ctx), outBox, ctx),
+    forward: (inSlot, inBox, ctx) => einsumForward(eqFor(ctx), inSlot, inBox, ctx),
+    multiplicity: (_s, outBox, inSlot, ctx) => einsumMultiplicity(eqFor(ctx), outBox, inSlot, ctx),
+    coaccess: (slot, box, otherSlot, ctx) => einsumCoaccess(eqFor(ctx), slot, box, otherSlot, ctx),
+    coaccessSeparable: true,
+    flopsPerElement: (_slot, ctx) => einsumFlopsPerElement(eqFor(ctx), ctx),
+    iteration: (ctx) => einsumDomain(eqFor(ctx), ctx),
+    flopsForIteration: (iterBox, ctx) => einsumIterationFlops(eqFor(ctx), iterBox, ctx),
+    dependencyNote: (ctx) => einsumDependencyNote(eqFor(ctx), ctx),
+  } satisfies Partial<OpSpec>;
+}
+
 export const einsumOp: OpSpec = {
   name: "einsum",
   attrs: { equation: text() },
   arity: { inputs: { min: 1 }, outputs: 1 },
-  inferAxisNames: (inNames, ctx) =>
-    einsumAxisNames(eqOf(ctx.attrs), inNames, ctx.inShapes.length),
-  inferSymShapes: (inSyms, ctx) =>
-    einsumSymShape(eqOf(ctx.attrs), inSyms, ctx, ctx.inShapes.length),
-  symEqualities: (inSyms, ctx) =>
-    einsumSymEqualities(eqOf(ctx.attrs), inSyms, ctx.inShapes.length, true),
   validateArity: (inputCount, _outputCount, attrs) => {
     const parts = eqOf(attrs).replace(/\s+/g, "").split("->");
     if (parts.length !== 2) return; // equation syntax is diagnosed by shape inference
@@ -490,81 +469,21 @@ export const einsumOp: OpSpec = {
       );
   },
   inferDTypes: promotingDTypeOutputs("einsum"),
-  inferShapes: (inShapes, attrs) => einsumInferShapes(eqOf(attrs), inShapes),
-  backward: (_slot, outBox, ctx) => einsumBackward(eqOf(ctx.attrs), outBox, ctx),
-  forward: (inSlot, inBox, ctx) => einsumForward(eqOf(ctx.attrs), inSlot, inBox, ctx),
-  multiplicity: (_s, outBox, inSlot, ctx) => einsumMultiplicity(eqOf(ctx.attrs), outBox, inSlot, ctx),
-  coaccess: (slot, box, otherSlot, ctx) =>
-    einsumCoaccess(eqOf(ctx.attrs), slot, box, otherSlot, ctx),
-  coaccessSeparable: true,
-  flopsPerElement: (_slot, ctx) => einsumFlopsPerElement(eqOf(ctx.attrs), ctx),
-  iteration: (ctx) => einsumDomain(eqOf(ctx.attrs), ctx),
-  flopsForIteration: (iterBox, ctx) => einsumIterationFlops(eqOf(ctx.attrs), iterBox, ctx),
-  dependencyNote: (ctx) => einsumDependencyNote(eqOf(ctx.attrs), ctx),
+  ...einsumHooks((_inShapes, attrs) => eqOf(attrs), true),
 };
 
-/**
- * For an operation that is an einsum underneath, the first pair of axes that
- * must agree and do not, said by operand and axis rather than by the label of
- * an equation the author never wrote.
- */
-function operandMismatch(eq: string, inShapes: number[][]): string | null {
-  const [lhs, out] = eq.replace(/\s+/g, "").split("->");
-  const seen = new Map<string, { input: number; axis: number; extent: number }>();
-  const terms = lhs.split(",");
-  for (let input = 0; input < terms.length; input++)
-    for (let axis = 0; axis < terms[input].length; axis++) {
-      const label = terms[input][axis];
-      const extent = inShapes[input]?.[axis];
-      if (extent === undefined) continue;
-      const first = seen.get(label);
-      if (!first) {
-        seen.set(label, { input, axis, extent });
-        continue;
-      }
-      if (first.extent === extent) continue;
-      const role = out.includes(label) ? "a batch axis" : "the contracted axis";
-      return (
-        `${role} differs: axis ${first.axis} of input ${first.input} is ${first.extent}, ` +
-        `axis ${axis} of input ${input} is ${extent}`
-      );
-    }
-  return null;
-}
-
-/** Sugar: build an OpSpec that lowers to a fixed-arity einsum with a shape-derived equation. */
+/** Sugar: an operation that lowers to a fixed-arity einsum with a shape-derived equation. */
 function einsumSugar(
   name: string,
   nInputs: number,
   makeEq: (inShapes: number[][]) => string
 ): OpSpec {
-  const eqFor = (ctx: OpCtx) => makeEq(ctx.inShapes);
   return {
     name,
     attrs: {},
     arity: { inputs: nInputs, outputs: 1 },
-    inferAxisNames: (inNames, ctx) =>
-      einsumAxisNames(makeEq(ctx.inShapes), inNames, ctx.inShapes.length),
-    inferSymShapes: (inSyms, ctx) =>
-      einsumSymShape(makeEq(ctx.inShapes), inSyms, ctx, ctx.inShapes.length),
-    symEqualities: (inSyms, ctx) =>
-      einsumSymEqualities(makeEq(ctx.inShapes), inSyms, ctx.inShapes.length, false),
     inferDTypes: promotingDTypeOutputs(name),
-    inferShapes: (inShapes) => {
-      const eq = makeEq(inShapes);
-      const mismatch = operandMismatch(eq, inShapes);
-      if (mismatch) throw new Error(mismatch);
-      return einsumInferShapes(eq, inShapes);
-    },
-    backward: (_s, outBox, ctx) => einsumBackward(eqFor(ctx), outBox, ctx),
-    forward: (inSlot, inBox, ctx) => einsumForward(eqFor(ctx), inSlot, inBox, ctx),
-    multiplicity: (_s, outBox, inSlot, ctx) => einsumMultiplicity(eqFor(ctx), outBox, inSlot, ctx),
-    coaccess: (slot, box, otherSlot, ctx) => einsumCoaccess(eqFor(ctx), slot, box, otherSlot, ctx),
-    coaccessSeparable: true,
-    flopsPerElement: (_slot, ctx) => einsumFlopsPerElement(eqFor(ctx), ctx),
-    iteration: (ctx) => einsumDomain(eqFor(ctx), ctx),
-    flopsForIteration: (iterBox, ctx) => einsumIterationFlops(eqFor(ctx), iterBox, ctx),
-    dependencyNote: (ctx) => einsumDependencyNote(eqFor(ctx), ctx),
+    ...einsumHooks((inShapes) => makeEq(inShapes), false),
   };
 }
 
@@ -581,7 +500,9 @@ export const matmulOp = einsumSugar("matmul", 2, (sh) => {
 export const linearOp = einsumSugar("linear", 2, (sh) => {
   // x[..., K] @ W[N, K]^T
   const r = sh[0].length;
-  if (r === 2) return "mk,nk->mn";
-  if (r === 3) return "bsk,nk->bsn";
-  throw new Error(`input 0 has rank ${r}; it must have rank 2 or 3`);
+  if (r !== 2 && r !== 3) throw new Error(`input 0 has rank ${r}; it must have rank 2 or 3`);
+  // The weight is checked here too, so a wrong rank is reported against the
+  // weight rather than as an operand of the einsum it lowers to.
+  if (sh[1].length !== 2) throw new Error(`input 1 has rank ${sh[1].length}; it must have rank 2`);
+  return r === 2 ? "mk,nk->mn" : "bsk,nk->bsn";
 });

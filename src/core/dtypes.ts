@@ -21,35 +21,17 @@ export const DTYPE_BYTES: Record<DType, number> = {
 };
 
 /**
- * Promotion for operations that read more than one tensor.
+ * Promotion for operations that read more than one tensor, following PyTorch
+ * (SYSTEM.md §Dtypes). Promotion decides only the result's dtype; bytes are
+ * measured per tensor from its own dtype.
  *
- * Real inference graphs mix precisions constantly - fp16 activations against an
- * fp32 residual or scale, an int8 weight against an fp16 input - and refusing
- * them made a large class of realistic programs unwritable. Byte accounting is
- * unaffected, because bytes are measured per tensor from that tensor's own
- * dtype; promotion only decides what the *result* is.
- *
- * The lattice is the conventional one, with a single deliberate strictness:
- *
- * - `bool` is the bottom of every chain and promotes to whatever it meets.
- * - Integers order by width; a float beats any integer, and does **not** widen
- *   to accommodate its range. `f16` with `i32` is `f16`. This follows PyTorch
- *   rather than NumPy's older value-based rule, which would answer `f64` here:
- *   the point of this lattice is to describe what an inference kernel actually
- *   does, and no kernel promotes fp16 activations to fp64 because an index
- *   tensor was int32. Category dominates width across families; width only
- *   orders types within one.
- * - Integers order `i8 ~ u8 < i32 < i64`.
- * - Floats order `f8 < f16 ~ bf16 < f32`.
- * - **Two distinct types of the same width promote to the next width up in
- *   their own family, not to each other.** `f16` and `bf16` are the same size
- *   and neither contains the other: bf16 has f32's exponent range with fewer
- *   mantissa bits, f16 the reverse trade. `i8` and `u8` are the same size and
- *   neither contains the other either: one reaches -128, the other 255. Picking
- *   a winner would silently discard range or precision in both cases, so the
- *   join is the narrowest type holding both - `f32` and `i32` respectively.
- *   This is what PyTorch does, and it is the only case where the result is
- *   wider than both operands.
+ * - `bool` promotes to whatever it meets.
+ * - Across families the category wins outright: `f16` with `i32` is `f16`.
+ * - Integers order `i8 ~ u8 < i32 < i64`; floats `f8 < f16 ~ bf16 < f32`.
+ * - Two distinct types of the same width promote to the next width up in their
+ *   own family, since neither contains the other: `f16`/`bf16` to `f32`, and
+ *   `i8`/`u8` to `i32`. This is the only case where the result is wider than
+ *   both operands.
  */
 export type DTypeFamily = "bool" | "int" | "float";
 type Family = DTypeFamily;
@@ -80,14 +62,9 @@ const RANK: Record<DType, number> = {
 };
 
 /**
- * Each family's types by rank, used only for the equal-rank case.
- *
- * Where a rank holds two incomparable types the entry is one of them, which is
- * never consulted: the ladder is read at `rank + 1`, and a rank reached that
- * way is one the pair does not occupy. Written as a family's own ladder rather
- * than as a constant, because the answer used to be `f32` unconditionally -
- * correct while `f16`/`bf16` was the only such pair, and a silent change of
- * category the moment `i8`/`u8` joined them.
+ * Each family's types by rank, used only for the equal-rank case. Where a rank
+ * holds two incomparable types the entry is one of them, which is never
+ * consulted: the ladder is read at `rank + 1`, a rank the pair does not occupy.
  */
 const LADDER: Record<Family, DType[]> = {
   bool: ["bool"],
@@ -96,14 +73,9 @@ const LADDER: Record<Family, DType[]> = {
 };
 
 /**
- * Which family a type belongs to.
- *
- * Exported because the lattice's laws are only claimed within a family - width
- * never narrows inside one, while across families the category wins outright
- * and may narrow in bytes - so anything checking those laws has to ask the same
- * question the join asks. A second copy of this table in a test would be free
- * to drift, and a stale one would quietly stop testing the types it did not
- * know about.
+ * Which family a type belongs to. Exported because the lattice's laws hold only
+ * within a family, and tests checking them should share this table rather than
+ * keep a copy that can drift.
  */
 export const dtypeFamily = (d: DType): DTypeFamily => FAMILY[d];
 

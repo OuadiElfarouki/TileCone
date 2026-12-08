@@ -7,11 +7,12 @@
  * pin both behaviours.
  */
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { tryCompileDSL } from "../../src/parse/compiler";
 import { parseProgram } from "../../src/parse/parser";
 import { lowerProgram } from "../../src/parse/lower";
 import { resolveGraph } from "../../src/core/graph";
+import { getOp } from "../../src/core/ops";
 import { G } from "../corpus/harness";
 
 const diagnosticsOf = (source: string) => {
@@ -244,6 +245,37 @@ describe("messages in the source's terms", () => {
     expect(message("M = 4\nN = 4\nA = Tensor(3, M)\nB = Tensor(N, 5)\nC = matmul(A, B)\n")).toMatch(
       /^matmul: the contracted axes \(x1 \(A\) axis 1, x2 \(B\) axis 0\) must be equal; M and N agree for M=4, N=4/
     );
+  });
+
+  it("says which einsum axis differs by its role in a written equation", () => {
+    expect(message('A = Tensor(4, 8)\nB = Tensor(4, 5)\nC = einsum("ik,kj->ij", A, B)\n')).toBe(
+      'einsum: the contracted axis "k" differs: axis 1 of operands[0] (A) is 8, axis 0 of operands[1] (B) is 4'
+    );
+    expect(message('A = Tensor(4, 8)\nB = Tensor(4, 5)\nC = einsum("ij,ij->ij", A, B)\n')).toBe(
+      'einsum: the output axis "j" differs: axis 1 of operands[0] (A) is 8, axis 1 of operands[1] (B) is 5'
+    );
+  });
+
+  it("reports a linear weight of the wrong rank against the weight", () => {
+    expect(message("A = Tensor(4, 8)\nB = Tensor(5, 7, 2)\nC = linear(A, B)\n")).toBe(
+      "linear: weight (B) has rank 3; it must have rank 2"
+    );
+  });
+
+  it("keeps the stage when an operation's own hook fails", () => {
+    // A hook that throws is a fault in the operation, not in the source, so
+    // the stage stays in front of its message rather than reading as an
+    // author error. Forced through a spy because no input reaches it.
+    const spy = vi.spyOn(getOp("matmul")!, "inferAxisNames").mockImplementation(() => {
+      throw new TypeError("Cannot read properties of undefined");
+    });
+    try {
+      expect(message("A = Tensor(4, 8)\nB = Tensor(8, 5)\nC = matmul(A, B)\n")).toBe(
+        "matmul: axis-name inference failed: Cannot read properties of undefined"
+      );
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it("leaves a graph built by tooling in the graph's terms", () => {

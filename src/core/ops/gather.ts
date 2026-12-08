@@ -1,7 +1,6 @@
 import { axis, intList, optional } from "./kinds";
-import { Box, Interval, canonicalize, empty, fromBox, full, iv, markInexact } from "../region";
+import { Box, Interval, canonicalize, empty, fromBox, full, iv, markInexact, productBoxes } from "../region";
 import { OpCtx, OpSpec } from "./types";
-import { productBoxes } from "./shape-ops";
 import { limitsOf } from "./limits";
 import { separableTally, type Step, uniformTally } from "../tally";
 

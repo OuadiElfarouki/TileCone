@@ -177,7 +177,7 @@ export function describePlanChange(
   return text;
 }
 
-export { readOrder } from "../core/plan/interfaces";
+export { readOrder } from "../core/plan/plan";
 
 /** A task by tensor name and tile coordinate. The element slice goes beside it. */
 export const taskName = (name: string, coord: readonly number[]): string =>

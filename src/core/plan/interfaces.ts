@@ -39,7 +39,7 @@ import {
   tileBox,
   tileOrdinal,
   tiles,
-  tileRange,
+  tileCover,
   tileVolume,
 } from "./tile-family";
 
@@ -116,20 +116,12 @@ export type TaskSupply = {
 /**
  * What one task reads, which producer tasks supply it, and what it computes.
  * Producer records are materialised a page at a time through `producerPage`.
+ * A caller that already holds the task's demand cone passes it as `cone`.
  */
-export function taskSupplyOf(plan: TilePlan, task: TaskRef): TaskSupply {
-  return summarizeDemand(plan, task, taskDemand(plan, task));
-}
-
-/** `taskSupplyOf` for a caller that already holds the task's demand cone. */
-export function taskSupplyFrom(plan: TilePlan, task: TaskRef, cone: BoundedCone): TaskSupply {
-  return summarizeDemand(plan, task, cone);
-}
-
-function summarizeDemand(
+export function taskSupplyOf(
   plan: TilePlan,
   task: TaskRef,
-  cone: Pick<BoundedCone, "crossings" | "tensors">
+  cone: Pick<BoundedCone, "crossings" | "tensors"> = taskDemand(plan, task)
 ): TaskSupply {
   const demand: Demand[] = cone.crossings.map((c) => ({
     node: c.node,
@@ -149,10 +141,7 @@ function summarizeDemand(
   const producerGroups = [...byTensor.keys()].sort().map((tensorId): ProducerGroup => {
     const family = plan.families.get(tensorId)!;
     const demands = byTensor.get(tensorId)!;
-    const cover = (rows: Demand[]): Region => ({
-      boxes: rows.flatMap((d) => d.region.boxes.map((b) => tileRange(family, b))),
-      exact: true, reasons: [],
-    });
+    const cover = (rows: Demand[]): Region => tileCover(family, rows.flatMap((d) => d.region.boxes));
     // Preserve these boxes without coarsening: this is an exact set of tile
     // coordinates for the represented demand, even when that demand is a bound.
     const coordinates = cover(demands);
@@ -507,28 +496,4 @@ export function planReport(
     computed: new Map([...computed].map(([id, regions]) => [id, unionOf(regions)])),
   });
   return { families, total, unwritten };
-}
-
-/**
- * The tensors a task reads, in operand order: the task's own operation's slots
- * first, `arg0` before `arg1`, then what fused operations further upstream read,
- * nearest first. A tensor read through several slots takes its earliest.
- * Ordering by name instead put `A` (arg1) above `Y` (arg0).
- */
-export function readOrder(
-  demand: readonly { tensorId: string; node: string; slot: number }[],
-  ownNode: string,
-  topo: readonly { id: string }[]
-): string[] {
-  const position = new Map(topo.map((node, i) => [node.id, i]));
-  const rank = (d: { node: string; slot: number }): [number, number, number] =>
-    d.node === ownNode ? [0, 0, d.slot] : [1, -(position.get(d.node) ?? 0), d.slot];
-  const best = new Map<string, [number, number, number]>();
-  for (const d of demand) {
-    const r = rank(d);
-    const prior = best.get(d.tensorId);
-    if (!prior || r[0] < prior[0] || (r[0] === prior[0] && (r[1] < prior[1] || (r[1] === prior[1] && r[2] < prior[2]))))
-      best.set(d.tensorId, r);
-  }
-  return [...best].sort(([, a], [, b]) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2]).map(([id]) => id);
 }

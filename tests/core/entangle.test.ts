@@ -303,37 +303,45 @@ describe("operations without the hook fall back, and say so", () => {
   });
 
   it("the fallback is still a superset of the truth", () => {
-    // The selection is the whole of X, so every weight element some output
-    // reads is combined with it and must be in the result; the oracle's
-    // dependencies enumerate those reads. conv implements coaccess, so this
-    // checks that answer rather than the composed fallback.
+    // normalize has no coaccess hook, so this reaches the composed fallback;
+    // the reason on the result says so. Weight to bias is the pairing where the
+    // fallback is not the whole operand: weight element j is combined only with
+    // bias element j, through the outputs that read both. Every bias element
+    // the oracle pairs with the selected weights must be in the result.
     const g = resolveGraph(
-      G({ X: [1, 2, 6], W: [3, 2, 3] }, [
-        ["n", "conv", ["X", "W"], ["Y"], { stride: [1], pads: [[0, 0]], dilation: [1], groups: 1 }],
+      G({ X: [2, 3, 4], W: [4], B: [4] }, [
+        ["n", "normalize", ["X", "W", "B"], ["Y"], { kind: "layer_norm", axes: [2], hasWeight: true, hasBias: true }],
       ])
     );
-    const deps = oracleDeps("conv");
+    const deps = oracleDeps("normalize");
     const ctx = {
       inShapes: shapesOf(g, g.topo[0].inputs),
       outShapes: shapesOf(g, g.topo[0].outputs),
       attrs: g.topo[0].attrs,
     };
-    const sel = fromBox(box([0, 1], [0, 2], [0, 6]));
-    const [entangled] = entangledWith(g, "X", sel);
-    const got = regionToFlatSet(entangled.region, ctx.inShapes[1]);
+    const sel = fromBox(box([1, 3]));
+    const entangled = entangledWith(g, "W", sel).find((e) => e.tensorId === "B")!;
+    expect(entangled.region.exact).toBe(false);
+    expect(entangled.region.reasons).toContain("composed from forward and backward");
+    const got = regionToFlatSet(entangled.region, ctx.inShapes[2]);
+    expect(got.size).toBeLessThan(ctx.inShapes[2][0]);
     const outShape = ctx.outShapes[0];
     const n = outShape.reduce((a, b) => a * b, 1);
+    let paired = 0;
     for (let f = 0; f < n; f++) {
       const idx = [
         Math.floor(f / (outShape[1] * outShape[2])),
         Math.floor(f / outShape[2]) % outShape[1],
         f % outShape[2],
       ];
-      for (const w of deps(0, idx, ctx)[1]) {
-        const flat = (w[0] * ctx.inShapes[1][1] + w[1]) * ctx.inShapes[1][2] + w[2];
-        expect(got.has(flat), `weight ${w} missing from the bound`).toBe(true);
+      const [, weights, biases] = deps(0, idx, ctx);
+      if (!weights.some((w) => w[0] >= 1 && w[0] < 3)) continue;
+      for (const b of biases) {
+        paired++;
+        expect(got.has(b[0]), `bias ${b} missing from the bound`).toBe(true);
       }
     }
+    expect(paired).toBeGreaterThan(0);
   });
 });
 
