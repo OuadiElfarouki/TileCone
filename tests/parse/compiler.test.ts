@@ -114,8 +114,8 @@ C = matmul(A, B)
     const program = compileDSL(source);
 
     expect(program.source).toBe(source);
-    expect(program.graph.tensors.C.resolved).toBeUndefined();
-    expect(program.graph.tensors.C.producer).toBeUndefined();
+    expect(program.graph.tensors.C).not.toHaveProperty("resolved");
+    expect(program.graph.tensors.C).not.toHaveProperty("producer");
     expect(program.resolved.tensors.C.resolved).toEqual([2, 4]);
     expect(program.resolved.tensors.C.producer).toEqual({ nodeId: "matmul_C", slot: 0 });
     expect(program.sourceMap.nodes.matmul_C.start.line).toBe(6);

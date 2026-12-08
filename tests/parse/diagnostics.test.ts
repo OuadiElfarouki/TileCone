@@ -125,6 +125,26 @@ D = Tensor(4, 4, dtype=alsobad)
     ]);
   });
 
+  it("reports declared axis names against the declaration, once, beside other errors", () => {
+    // Resolution owns this check; lowering passes the names through as written.
+    const source = `X = Tensor(8, batch=2)
+Y = relu(X)
+Z = Tensor(d=2, d=8)
+A = Tensor(4, 5)
+B = Tensor(9, 7)
+C = matmul(A, B)
+`;
+    const diagnostics = diagnosticsOf(source);
+    expect(diagnostics.map((d) => [d.span.start.line, d.code, d.message])).toEqual([
+      [1, "SEM_DEFINITION", 'tensor "X": name every axis or none'],
+      [3, "SEM_DEFINITION", 'tensor "Z": duplicate axis name'],
+      [6, "SEM_SHAPE", expect.any(String)],
+    ]);
+    expect(source.slice(diagnostics[0].span.start.offset, diagnostics[0].span.end.offset)).toBe(
+      "X = Tensor(8, batch=2)"
+    );
+  });
+
   it("still compiles a clean program with no diagnostics", () => {
     const result = tryCompileDSL("A = Tensor(4, 8)\nB = Tensor(8, 2)\nC = matmul(A, B)\n");
     expect(result.ok).toBe(true);

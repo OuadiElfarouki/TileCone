@@ -1,4 +1,4 @@
-import { expandNode } from "../../core/expand";
+import { expandNodeWithAttrs } from "../../core/expand";
 import { Graph, ResolvedGraph } from "../../core/graph";
 import { planRestoreArtifact } from "../../worker/analysis-jobs";
 import { compileDSL, tryCompileDSL, type CompilerDiagnostic } from "../../parse/compiler";
@@ -258,10 +258,10 @@ export const workspaceActions = (set: SetState, get: GetState): Pick<
     const { graph, resolved } = state;
     if (!graph || !resolved) return;
     try {
-      const g2 = expandNode(graph, nodeId);
+      const expanded = expandNodeWithAttrs(graph, nodeId);
       // Source and graph remain one transaction: rerunning or sharing the text
       // must restore the same primitive graph currently shown in the workspace.
-      const source = toDSL(g2);
+      const source = toDSL(expanded.graph, expanded.canonicalAttrs);
       // `loadResolvedGraph` clears the history, and rightly: its entries name
       // tensors and coordinates in the graph being replaced. The one entry that
       // survives is the one it cannot invalidate, because it is what to go back

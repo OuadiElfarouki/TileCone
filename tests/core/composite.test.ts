@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { expandNode } from "../../src/core/expand";
+import { expandNode, expandNodeWithAttrs, isExpandable } from "../../src/core/expand";
 import { resolveGraph } from "../../src/core/graph";
 import { computeMetrics } from "../../src/core/metrics";
 import { propagateBackward, propagateForward } from "../../src/core/propagate";
@@ -85,6 +85,28 @@ describe("composite expansion equivalence", () => {
     expect(Object.keys(expanded.tensors)).not.toContain("softmax_sm$max");
     expect(Object.keys(expanded.tensors)).not.toContain("softmax_sm$sub");
     expect(compileDSL(toDSL(expanded)).resolved.tensors.sm.resolved).toEqual([2, 3]);
+  });
+
+  it("prints the same source from the attributes expansion hands over", () => {
+    // The workspace prints an expanded graph with the canonical attributes
+    // expansion already has, rather than resolving the expanded graph again.
+    const graph = parseDSL(`S = 8
+X = Tensor(2, 4, S, dtype=float16)
+W = Tensor(4, 4, 3, dtype=float16)
+C = conv1d(X, W, padding=1)
+P = softmax(C, axis=-1)
+G = Tensor(S, dtype=float16)
+B = Tensor(S, dtype=float16)
+L = layer_norm(P, G, B, axis=-1)
+R = rms_norm(L, G, axis=-1)
+N = layer_norm(R, axis=-1)
+`);
+    const composites = graph.nodes.filter((node) => isExpandable(node.op)).map((node) => node.id);
+    expect(composites).toHaveLength(4);
+    for (const nodeId of composites) {
+      const { graph: expanded, canonicalAttrs } = expandNodeWithAttrs(graph, nodeId);
+      expect(toDSL(expanded, canonicalAttrs), nodeId).toBe(toDSL(expanded));
+    }
   });
 
   it("softmax", () => {

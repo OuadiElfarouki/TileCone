@@ -176,15 +176,10 @@ export function lowerProgram(program: Program): LowerResult {
       shape.push(dim);
     }
 
-    const named = axisNames.filter((a): a is string => a !== undefined);
-    if (named.length && named.length !== axisNames.length) {
-      fail(`tensor "${stmt.name.value}": name every axis or none`, stmt.span, "DSL_PARTIAL_AXIS_NAMES");
-      bad = true;
-    }
-    if (new Set(named).size !== named.length) {
-      fail(`tensor "${stmt.name.value}": duplicate axis name`, stmt.span, "DSL_DUPLICATE_AXIS_NAME");
-      bad = true;
-    }
+    // Axis names go through as written, holes included: resolution checks that
+    // a tensor names every axis or none and that the names are distinct, and
+    // reports it against this declaration.
+    const named = axisNames.some((a) => a !== undefined);
     if (!claim(stmt.name, "DSL_DUPLICATE_TENSOR")) return;
     if (bad) {
       poisoned.add(stmt.name.value);
@@ -195,7 +190,7 @@ export function lowerProgram(program: Program): LowerResult {
       name: stmt.name.value,
       shape,
       dtype,
-      ...(named.length ? { axisNames: named } : {}),
+      ...(named ? { axisNames } : {}),
       ...(stmt.ctor.value === "Parameter" ? { role: "weight" as const } : {}),
     };
     sourceMap.tensors[stmt.name.value] = stmt.span;

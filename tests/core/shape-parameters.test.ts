@@ -15,7 +15,7 @@ describe("parameters used by shape resolution", () => {
     const { graph, resolved } = compileDSL(GEMM);
     expect(resolved.shapeParameters).toEqual(["M", "N", "K"]);
     expect(resolved.params.L).toBe(32);
-    expect(graph.tensors.A.resolved).toBeUndefined();
+    expect(graph.tensors.A).not.toHaveProperty("resolved");
   });
 
   it("reads exact symbols inside dimension expressions, not prefixes or matching values", () => {

@@ -10,34 +10,18 @@ import type { AxisNames, Cardinality, OpCtx, SymEquality } from "./ops/types";
 export type { Shape, Sym } from "./shapes";
 export type { DType } from "./dtypes";
 
+/** A tensor as an author or a tool defines it. What resolution derives -
+ * extents, symbolic shapes, the producer - lives on `ResolvedTensor`. */
 export type Tensor = {
   id: string;
   name: string;
   shape: Shape;
-  resolved?: number[]; // populated by resolveGraph
   /** Inputs declare this; produced tensors are canonicalized by `inferDTypes` during resolution. */
   dtype: DType;
   /** One name per axis, parallel to `shape`; holes are axes with no name. */
   axisNames?: AxisNames;
-  /**
-   * Symbolic extents for every axis, populated by resolution: a declared
-   * tensor's own dimensions, and for a produced tensor whatever its operation
-   * could carry across. An axis with no symbol holds its literal extent, so
-   * this is always full length and always evaluates to `resolved`.
-   */
-  symShape?: Shape;
-  /**
-   * Per axis, whether `symShape` holds an expression (or a literal the source
-   * wrote) that gives the extent for every binding, rather than the number the
-   * extent happens to be now. `symShape` is for display and writes an axis it
-   * has no expression for as its current extent - a convolution's or a pool's
-   * spatial axis - which reads the same as a literal. Anything that reasons
-   * across bindings must ask this first. Populated by resolution.
-   */
-  symProven?: boolean[];
   /** Display-only: distinguishes a learned parameter from an activation. */
   role?: "activation" | "weight";
-  producer?: { nodeId: string; slot: number }; // absent => graph input
 };
 
 export type Node = {
@@ -63,7 +47,28 @@ export type Graph = {
   derived?: Record<string, Sym>;
 };
 
-export type ResolvedTensor = Tensor & { resolved: number[]; symShape: Shape; symProven: boolean[] };
+export type ResolvedTensor = Tensor & {
+  /** The numeric extents at the current bindings. */
+  resolved: number[];
+  /**
+   * Symbolic extents for every axis: a declared tensor's own dimensions, and
+   * for a produced tensor whatever its operation could carry across. An axis
+   * with no symbol holds its literal extent, so this is always full length and
+   * always evaluates to `resolved`.
+   */
+  symShape: Shape;
+  /**
+   * Per axis, whether `symShape` holds an expression (or a literal the source
+   * wrote) that gives the extent for every binding, rather than the number the
+   * extent happens to be now. `symShape` is for display and writes an axis it
+   * has no expression for as its current extent - a convolution's or a pool's
+   * spatial axis - which reads the same as a literal. Anything that reasons
+   * across bindings must ask this first.
+   */
+  symProven: boolean[];
+  /** The operation output this tensor is; absent for a graph input. */
+  producer?: { nodeId: string; slot: number };
+};
 
 export type ResolvedGraph = Omit<Graph, "tensors"> & {
   tensors: Record<string, ResolvedTensor>;
@@ -77,6 +82,11 @@ export type ResolvedGraph = Omit<Graph, "tensors"> & {
   topo: Node[]; // topological order
   consumers: Record<string, { nodeId: string; slot: number }[]>;
 };
+
+/** A tensor while `resolveGraph` fills in its clone: the resolved fields are
+ * set as resolution reaches the tensor, and `finalize` checks they all were. */
+type WorkingTensor = Tensor & Partial<Pick<ResolvedTensor, "resolved" | "symShape" | "producer">>;
+type WorkingGraph = Omit<Graph, "tensors"> & { tensors: Record<string, WorkingTensor> };
 
 function validateCardinality(
   node: Node,
@@ -125,7 +135,6 @@ function cloneGraph(source: Graph): Graph {
       shape: tensor.shape.slice(),
       dtype: tensor.dtype,
       ...(tensor.axisNames ? { axisNames: tensor.axisNames.slice() } : {}),
-      ...(tensor.symShape ? { symShape: tensor.symShape.slice() } : {}),
       ...(tensor.role ? { role: tensor.role } : {}),
     };
   }
@@ -609,7 +618,7 @@ function resolveBindings(g: Graph): Bindings {
  * references, arity, written attributes, declared axis names and dtypes - and
  * attach each tensor's producer. Returns the producers by tensor.
  */
-function checkStructure(g: Graph): Map<string, { nodeId: string; slot: number }> {
+function checkStructure(g: WorkingGraph): Map<string, { nodeId: string; slot: number }> {
   const tensorIds = new Set(Object.keys(g.tensors));
   const producers = new Map<string, { nodeId: string; slot: number }>();
   const nodeIds = new Set<string>();
@@ -739,7 +748,7 @@ function topoOrder(g: Graph, producers: Map<string, { nodeId: string; slot: numb
 }
 
 /** Resolve the shape every graph input declares. */
-function resolveDeclaredShapes(g: Graph, bindings: Bindings, formal: FormalShapes): void {
+function resolveDeclaredShapes(g: WorkingGraph, bindings: Bindings, formal: FormalShapes): void {
   for (const t of Object.values(g.tensors)) {
     if (t.producer) continue;
     try {
@@ -763,7 +772,7 @@ function resolveDeclaredShapes(g: Graph, bindings: Bindings, formal: FormalShape
  * Inputs are resolved already: nodes are visited in topological order.
  */
 function inferNode(
-  g: Graph,
+  g: WorkingGraph,
   n: Node,
   bindings: Bindings,
   formal: FormalShapes,
@@ -959,7 +968,7 @@ function inferNode(
 /** The resolved graph: consumers indexed, and each tensor's proven symbolic
  * extents in place of the displayed ones. */
 function finalize(
-  g: Graph,
+  g: WorkingGraph,
   topo: Node[],
   bindings: Bindings,
   formal: FormalShapes,
@@ -1000,7 +1009,7 @@ function finalize(
 
 /** Validate structure, resolve shapes, infer intermediate/output shapes, topo sort. */
 export function resolveGraph(source: Graph): ResolvedGraph {
-  const g = cloneGraph(source);
+  const g: WorkingGraph = cloneGraph(source);
   const bindings = resolveBindings(g);
   const producers = checkStructure(g);
   const topo = topoOrder(g, producers);

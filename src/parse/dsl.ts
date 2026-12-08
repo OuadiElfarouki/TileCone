@@ -147,14 +147,19 @@ function printOrder(g: Graph): Node[] {
   return order;
 }
 
-export function toDSL(g: Graph): string {
+/**
+ * The DSL text of a graph. `canonical` holds canonical attributes by node id
+ * for a caller that has resolved the graph already, which skips resolving it
+ * again here; a node it does not list is written from its own attributes.
+ */
+export function toDSL(g: Graph, canonical: ReadonlyMap<string, Attrs> = canonicalAttrsByNode(g)): string {
   const lines: string[] = [];
   for (const [name, value] of Object.entries(g.params)) lines.push(`${name} = ${value}`);
   // After every parameter: a definition only reads names declared before it.
   for (const [name, definition] of Object.entries(g.derived ?? {}))
     lines.push(`${name} = ${definition}`);
   for (const t of Object.values(g.tensors)) {
-    if (t.producer || g.nodes.some((n) => n.outputs.includes(t.id))) continue;
+    if (g.nodes.some((n) => n.outputs.includes(t.id))) continue;
     const constructor = t.role === "weight" ? "Parameter" : "Tensor";
     const dims = t.shape.map((dim, axis) => {
       const axisName = t.axisNames?.[axis];
@@ -164,7 +169,6 @@ export function toDSL(g: Graph): string {
       `${t.name} = ${constructor}(${[...dims, `dtype=${DTYPE_TO_DSL[t.dtype]}`].join(", ")})`
     );
   }
-  const canonical = canonicalAttrsByNode(g);
   for (const n of printOrder(g)) {
     const outNames = n.outputs.map((o) => g.tensors[o].name);
     const inNames = n.inputs.map((i) => g.tensors[i].name);

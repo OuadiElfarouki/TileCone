@@ -203,7 +203,7 @@ unresolved graph of a program through `compileDSL`.
 
 The graph IR in `src/core/graph.ts` consists of three principal records:
 
-- `Tensor`: identity, name, shape, dtype, optional axis names and semantic role, and its producer after resolution.
+- `Tensor`: identity, name, shape, dtype, optional axis names and semantic role: what an author or a tool defines. What resolution derives - numeric extents, symbolic extents and their proof flags, the producer - is on `ResolvedTensor` only, so an unresolved graph cannot carry a stale copy of it.
 - `Node`: operation name, input/output tensor IDs, attributes, and an optional display label.
 - `Graph`: node and tensor tables plus symbolic parameter bindings.
 
@@ -372,7 +372,9 @@ The DSL is line-oriented and intentionally small:
 - `Tensor(...)` declares a graph input and `Parameter(...)` declares a learned graph input.
 - An axis may be labelled in place: `X = Tensor(batch=B, seq=S, emb=E, dtype=float16)`. A constructor
   names every axis or none, because a half-named declaration is a slip rather than a
-  statement; propagated names may legitimately have holes.
+  statement; propagated names may legitimately have holes. Lowering passes declared names
+  through as written and resolution makes this check, the same one a graph built by
+  tooling gets, reported against the declaration.
 - Assignments create operation nodes and one or more output tensors.
 - A call binds by its function's signature: parameters before `*` by position or by name,
   those after it by name only. Function names and keywords follow the Python Array API
@@ -572,7 +574,7 @@ takes its split axes from the target shape the author wrote.
 
 Nothing here is taken on trust. `resolveGraph` evaluates every proposed symbol against the bound
 parameters and keeps it only if it comes out at the extent inference actually produced; anything
-else falls back to the literal. `Tensor.symShape` is therefore always full length and always
+else falls back to the literal. `ResolvedTensor.symShape` is therefore always full length and always
 evaluates to `resolved`, so a wrong mapping degrades to a number rather than asserting a shape the
 graph does not have. A fallen-back axis reads the same as a literal the source wrote, so a resolved
 tensor also carries `symProven`, one flag per axis: true where the extent has an expression free of

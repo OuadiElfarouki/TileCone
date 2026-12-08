@@ -398,6 +398,38 @@ Y = matmul(Q, Kt)
     ).toBe(true);
   });
 
+  it("ranks a merged note by its nearest member when the cap has to drop one", () => {
+    // Five equally hard contractions, one more than the cap. K and Q contract
+    // the same axis of P and share one note, which takes K's place in graph
+    // order; K is five steps from the tile and Q one. Ranked by its nearest
+    // member the merged note is kept and the far end of the chain, Xa, gives
+    // way; ranked by K it would have been the one dropped.
+    const MERGED = `S = 16
+I = Tensor(S, 6, dtype=float16)
+Wi = Tensor(6, 7, dtype=float16)
+W0 = Tensor(7, 8, dtype=float16)
+Wp = Tensor(8, 9, dtype=float16)
+Wk = Tensor(9, 10, dtype=float16)
+Wq = Tensor(9, 10, dtype=float16)
+Xa = matmul(I, Wi)
+X0 = matmul(Xa, W0)
+P = matmul(X0, Wp)
+K = matmul(P, Wk)
+Q = matmul(P, Wq)
+Kt = permute_dims(K, [1, 0])
+R1 = relu(Kt)
+R2 = relu(R1)
+R3 = relu(R2)
+Z = matmul(Q, R3)
+`;
+    const { findings } = findingsFor(MERGED, "Z", [[0, 4], [0, 4]]);
+    expect(MAX_NOTES).toBe(4);
+    expect(findings.constraintCount).toBe(5);
+    expect(findings.notes.map((note) => note.subject)).toEqual(["X0", "P", "K", "Z"]);
+    expect(findings.notes[2].text).toContain("The same holds for Q.");
+    expect(findings.omitted.map((note) => note.subject)).toEqual(["Xa"]);
+  });
+
   it("states the constraint an operation puts on a tensor it takes twice", () => {
     // matmul(D, D) contracts D against itself: one slot pulls whole rows, the
     // other whole columns. The union covers the axis; the disjoint boxes that

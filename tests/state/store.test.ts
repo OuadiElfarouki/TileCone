@@ -161,7 +161,7 @@ describe("DSL compiler integration", () => {
 Y = softmax(X, axis=-1)
 `);
     expect(S().loadError).toBeNull();
-    expect(S().graph?.tensors.Y.resolved).toBeUndefined();
+    expect(S().graph?.tensors.Y).not.toHaveProperty("resolved");
     expect(S().resolved?.tensors.Y.resolved).toEqual([2, 3]);
   });
 

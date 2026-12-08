@@ -2,6 +2,7 @@
  * The dependency result must be identical either way (tested in composite.test.ts). */
 
 import { Graph, Node, resolveGraph, Tensor } from "./graph";
+import type { Attrs } from "./ops/types";
 
 export function isExpandable(op: string): boolean {
   return op === "softmax" || op === "normalize";
@@ -31,6 +32,21 @@ function freshId(base: string, occupied: Set<string>): string {
 }
 
 export function expandNode(g: Graph, nodeId: string): Graph {
+  return expandNodeWithAttrs(g, nodeId).graph;
+}
+
+/**
+ * The expanded graph, with the canonical attributes of every node it kept from
+ * the original. Expansion resolves the original graph anyway; a printer that
+ * needs canonical attributes can take these instead of resolving the expanded
+ * graph again. A kept node reads the same inputs with the same shapes, so its
+ * canonical attributes are unchanged. The generated nodes are absent from the
+ * map: they are written with every attribute their name implies.
+ */
+export function expandNodeWithAttrs(
+  g: Graph,
+  nodeId: string
+): { graph: Graph; canonicalAttrs: Map<string, Attrs> } {
   // Parsed operation outputs intentionally carry `shape: []` until resolution.
   // Expansion needs the actual rank even when its input is an intermediate, so
   // resolve a separate shape context rather than trusting those placeholders.
@@ -126,7 +142,8 @@ export function expandNode(g: Graph, nodeId: string): Graph {
   }
 
   out.nodes.splice(idx, 1, ...nodes);
-  // strip stale resolved shapes on new tensors; resolveGraph recomputes
-  for (const t of Object.values(out.tensors)) delete t.producer;
-  return out;
+  const canonicalAttrs = new Map(
+    resolved.topo.filter((kept) => kept.id !== nodeId).map((kept) => [kept.id, kept.attrs])
+  );
+  return { graph: out, canonicalAttrs };
 }
