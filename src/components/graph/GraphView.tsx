@@ -625,7 +625,7 @@ export function GraphView(): React.ReactElement {
     }
   }, [focusNode, setFocusNode, glideTo, nodeById, zoomBounds]);
 
-  const onWheel = (e: React.WheelEvent) => {
+  const onWheel = (e: WheelEvent) => {
     e.preventDefault();
     if (isResizing()) return;
     cancelGlide();
@@ -640,6 +640,18 @@ export function GraphView(): React.ReactElement {
       return { k, x: mx - (mx - t.x) * scale, y: my - (my - t.y) * scale };
     });
   };
+  /* Attached natively: React's root wheel listener is passive, so a handler
+     given as a prop cannot stop Ctrl+wheel or a trackpad pinch from zooming the
+     page along with the graph. The listener reads the latest handler. */
+  const onWheelRef = useRef(onWheel);
+  onWheelRef.current = onWheel;
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const listener = (e: WheelEvent) => onWheelRef.current(e);
+    el.addEventListener("wheel", listener, { passive: false });
+    return () => el.removeEventListener("wheel", listener);
+  }, [resolved, !!scene]);
 
   const zoomBy = (factor: number) => {
     cancelGlide();
@@ -764,7 +776,6 @@ export function GraphView(): React.ReactElement {
     <div
       ref={containerRef}
       className={`graph-canvas${interactive ? "" : " inactive"}${panning ? " panning" : ""}${interactive && (moveTool || moveHeld) ? " move-tool" : ""}`}
-      onWheel={onWheel}
       /* On macOS a Ctrl press is also a right-click, so a borrowed move would
          open the card's menu over the node being dragged. */
       onContextMenuCapture={(e) => {

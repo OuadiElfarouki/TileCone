@@ -67,7 +67,7 @@ describe("restoring a shared plan through the Worker", () => {
       }),
     } });
 
-    await expect(restoring).resolves.toBe(true);
+    await expect(restoring).resolves.toEqual({ status: "restored" });
     const state = useStore.getState();
     expect(state.dslText).toBe(CHAIN);
     expect({ ...state.planTiles }).toEqual(WORKSPACE.planTiles);
@@ -89,7 +89,7 @@ describe("restoring a shared plan through the Worker", () => {
     const other = "X = Tensor(4, 4, dtype=float32)\nY = relu(X)\n";
     const building = useStore.getState().applyDSLAsync(other);
     expect(restore.worker.terminated).toBe(true);
-    await expect(restoring).resolves.toBe(false);
+    await expect(restoring).resolves.toEqual({ status: "cancelled" });
 
     const next = compileArtifact(other);
     if (!next.ok) throw new Error(next.diagnostics[0].message);
@@ -101,6 +101,31 @@ describe("restoring a shared plan through the Worker", () => {
     expect(state.dslText).toBe(other);
     expect(state.plan).toBeNull();
     expect(state.keptPlans).toEqual([]);
+  });
+
+  it("reports the compiler's diagnostics and leaves the workspace as it was", async () => {
+    const { useStore } = await import("../../src/state/store");
+    const before = useStore.getState().dslText;
+    const restoring = useStore.getState().restoreWorkspaceAsync(WORKSPACE);
+    const restore = await pending("restore", new Set());
+    const broken = compileArtifact("A = Tensor(4, 4)\nB = relux(A)\n");
+    if (broken.ok) throw new Error("the source should not compile");
+    restore.worker.respond({ id: restore.request.id, kind: "restore", result: { ok: false, diagnostics: broken.diagnostics } });
+    await expect(restoring).resolves.toEqual({
+      status: "failed", reason: `line 2: ${broken.diagnostics[0].message}`, diagnostics: broken.diagnostics,
+    });
+    expect(useStore.getState().dslText).toBe(before);
+    expect(useStore.getState().compiling).toBe(false);
+  });
+
+  it("is cancelled by a setting changed while the Worker compiles", async () => {
+    const { useStore } = await import("../../src/state/store");
+    const restoring = useStore.getState().restoreWorkspaceAsync(WORKSPACE);
+    const restore = await pending("restore", new Set());
+    useStore.setState({ snapToGrid: !useStore.getState().snapToGrid });
+    restore.worker.respond({ id: restore.request.id, kind: "error", message: "late failure" });
+    await expect(restoring).resolves.toEqual({ status: "cancelled" });
+    expect(useStore.getState().compiling).toBe(false);
   });
 
   it("isolates restore from a cancelled inspector query that retries the old graph", async () => {
@@ -123,7 +148,7 @@ describe("restoring a shared plan through the Worker", () => {
         tiles: WORKSPACE.planTiles, task: WORKSPACE.planTask, kept: WORKSPACE.keptTilings,
       }),
     } });
-    await expect(restoring).resolves.toBe(true);
+    await expect(restoring).resolves.toEqual({ status: "restored" });
     await Promise.all([oldReport, competing]);
     expect(useStore.getState().keptPlans).toHaveLength(2);
   });
@@ -148,7 +173,7 @@ describe("restoring a shared plan through the Worker", () => {
       restore.worker.respond({ id: restore.request.id, kind: "restore", result: {
         ok: true, graphId: 7, artifact: large.artifact, restoredPlan: structuredClone(restoredPlan),
       } });
-      await expect(restoring).resolves.toBe(true);
+      await expect(restoring).resolves.toEqual({ status: "restored" });
       expect(fallback).not.toHaveBeenCalled();
       expect(useStore.getState().planSupply?.producerGroups[0].count).toBe(100000000);
     } finally { fallback.mockRestore(); }

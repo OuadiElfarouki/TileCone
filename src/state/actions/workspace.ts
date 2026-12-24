@@ -1,7 +1,7 @@
 import { expandNodeWithAttrs } from "../../core/expand";
 import { Graph, ResolvedGraph } from "../../core/graph";
 import { planRestoreArtifact } from "../../worker/analysis-jobs";
-import { compileDSL, tryCompileDSL, type CompilerDiagnostic } from "../../parse/compiler";
+import { CompilationError, compileDSL, tryCompileDSL, type CompilerDiagnostic } from "../../parse/compiler";
 import { toDSL } from "../../parse/dsl";
 import { EXAMPLES } from "../../examples/index";
 import { BaseGraphLayout } from "../../view/graph/graph-scene";
@@ -19,8 +19,42 @@ import {
 } from "../load";
 import { derivePlan, validateKeptTilings } from "../plan";
 import { revealActiveTile } from "../selection-edit";
-import { GetState, SetState, State } from "../types";
+import { GetState, RestoreOutcome, SetState, State, WorkspaceRestore } from "../types";
 import { sameSavedWorkspace } from "../workspace-document";
+
+const firstError = ([first]: CompilerDiagnostic[]): string =>
+  `line ${first.span.start.line}: ${first.message}`;
+
+const failed = (error: unknown): RestoreOutcome => ({
+  status: "failed",
+  reason: error instanceof Error ? error.message : String(error),
+  diagnostics: error instanceof CompilationError ? error.diagnostics : [],
+});
+
+const INVALID_SETTINGS = "its view settings are not valid";
+
+/** Restore without a Worker, as one transaction on this thread. */
+function restoreOnThread(set: SetState, workspace: WorkspaceRestore): RestoreOutcome {
+  compile.epoch++;
+  try {
+    if (!validWorkspaceFields(workspace)) return failed(INVALID_SETTINGS);
+    const program = compileDSL(workspace.dsl);
+    const resolved = program.resolved;
+    validateKeptTilings(workspace.keptTilings ?? []);
+    const restored = planRestoreArtifact(resolved, {
+      tiles: workspace.planTiles ?? {}, task: workspace.planTask ?? null,
+      kept: workspace.keptTilings ?? [],
+    });
+    set({
+      ...restoredWorkspaceState(workspace, program.graph, resolved, undefined, restored),
+      diagnostics: program.warnings,
+      diagnosticsSource: workspace.dsl,
+    });
+    return { status: "restored" };
+  } catch (error) {
+    return failed(error);
+  }
+}
 
 /** Loading sources and examples, restoring shared links, undo, and composite expansion. */
 export const workspaceActions = (set: SetState, get: GetState): Pick<
@@ -74,7 +108,7 @@ export const workspaceActions = (set: SetState, get: GetState): Pick<
         compiling: false,
         diagnostics: result.diagnostics,
         diagnosticsSource: text,
-        loadError: `line ${result.diagnostics[0].span.start.line}: ${result.diagnostics[0].message}`,
+        loadError: firstError(result.diagnostics),
       });
       return;
     }
@@ -96,7 +130,9 @@ export const workspaceActions = (set: SetState, get: GetState): Pick<
     const experiment = experimentWorkspace(text, get());
     if (experiment) {
       set({ draftText: text, loadError: null, diagnostics: [] });
-      return get().restoreWorkspaceAsync(experiment);
+      const outcome = await get().restoreWorkspaceAsync(experiment);
+      if (outcome.status === "failed") set({ loadError: outcome.reason });
+      return outcome.status === "restored";
     }
     const epoch = ++compile.epoch;
     set({ compiling: true, draftText: text, loadError: null, diagnostics: [] });
@@ -108,7 +144,7 @@ export const workspaceActions = (set: SetState, get: GetState): Pick<
           compiling: false,
           diagnostics: result.diagnostics,
           diagnosticsSource: text,
-          loadError: `line ${result.diagnostics[0].span.start.line}: ${result.diagnostics[0].message}`,
+          loadError: firstError(result.diagnostics),
         });
         return false;
       }
@@ -131,33 +167,15 @@ export const workspaceActions = (set: SetState, get: GetState): Pick<
     }
   },
 
-  restoreWorkspace: (workspace) => {
-    compile.epoch++;
-    try {
-      if (!validWorkspaceFields(workspace)) return false;
-      const program = compileDSL(workspace.dsl);
-      const resolved = program.resolved;
-      validateKeptTilings(workspace.keptTilings ?? []);
-      const restored = planRestoreArtifact(resolved, {
-        tiles: workspace.planTiles ?? {}, task: workspace.planTask ?? null,
-        kept: workspace.keptTilings ?? [],
-      });
-      set({
-        ...restoredWorkspaceState(workspace, program.graph, resolved, undefined, restored),
-        diagnostics: program.warnings,
-        diagnosticsSource: workspace.dsl,
-      });
-      return true;
-    } catch {
-      return false;
-    }
-  },
+  restoreWorkspace: (workspace) => restoreOnThread(set, workspace).status === "restored",
 
   restoreWorkspaceAsync: async (workspace) => {
-    if (!analysisWorkerAvailable()) return get().restoreWorkspace(workspace);
-    if (!validWorkspaceFields(workspace)) return false;
+    if (!analysisWorkerAvailable()) return restoreOnThread(set, workspace);
+    if (!validWorkspaceFields(workspace)) return failed(INVALID_SETTINGS);
     const epoch = ++compile.epoch;
     const before = get();
+    /** Whether the workspace moved on while the Worker was busy. */
+    const superseded = () => epoch !== compile.epoch || !sameSavedWorkspace(before, get());
     set({ compiling: true });
     try {
       validateKeptTilings(workspace.keptTilings ?? []);
@@ -165,14 +183,13 @@ export const workspaceActions = (set: SetState, get: GetState): Pick<
         tiles: workspace.planTiles ?? {}, task: workspace.planTask ?? null,
         kept: workspace.keptTilings ?? [],
       });
-      if (epoch !== compile.epoch) return false;
-      if (!sameSavedWorkspace(before, get())) {
-        set({ compiling: false });
-        return false;
+      if (superseded()) {
+        if (epoch === compile.epoch) set({ compiling: false });
+        return { status: "cancelled" };
       }
       if (!result.ok) {
         set({ compiling: false });
-        return false;
+        return { status: "failed", reason: firstError(result.diagnostics), diagnostics: result.diagnostics };
       }
       const restored = restoredWorkspaceState(workspace, result.artifact.graph, result.artifact.resolved, {
         graphId: result.graphId,
@@ -181,10 +198,11 @@ export const workspaceActions = (set: SetState, get: GetState): Pick<
       }, result.restoredPlan);
       adoptCompiledGraph(result.graphId, result.artifact.resolved);
       set({ ...restored, diagnostics: result.artifact.warnings, diagnosticsSource: workspace.dsl });
-      return true;
-    } catch {
+      return { status: "restored" };
+    } catch (error) {
+      const cancelled = superseded();
       if (epoch === compile.epoch) set({ compiling: false });
-      return false;
+      return cancelled ? { status: "cancelled" } : failed(error);
     }
   },
 

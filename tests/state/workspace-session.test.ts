@@ -4,6 +4,7 @@ import { compile } from "../../src/state/compile-epoch";
 import { box, fromBox } from "../../src/core/region";
 import { encodeWorkspace, workspaceToLink } from "../../src/state/share";
 import { serializeWorkspace } from "../../src/state/workspace-document";
+import type { RestoreOutcome } from "../../src/state/types";
 import { AUTOSAVE_KEY, RECOVERY_KEY, startWorkspaceSession } from "../../src/state/workspace-session";
 
 const SOURCE = "A = Tensor(8, 8, dtype=float32)\nB = relu(A)\n";
@@ -47,8 +48,61 @@ describe("local workspace recovery", () => {
   it("falls back from an invalid link to local recovery", async () => {
     S().applyDSL(SOURCE); data.set(AUTOSAVE_KEY, serializeWorkspace(S()));
     useStore.setState(useStore.getInitialState(), true);
-    await start("#s=bad").initialized;
+    // The hash is kept: nothing of the link was saved.
+    expect(await start("#s=bad").initialized).toBe(false);
     expect(S().dslText).toBe(SOURCE);
+    expect(S().workspaceNotice).toMatch(/link could not be read.*canvas shows your saved workspace/);
+  });
+
+  const BROKEN = "A = Tensor(4, 4)\nB = relux(A)\n";
+  const brokenLink = () => `#s=${encodeWorkspace({ ...workspaceToLink(S()), dsl: BROKEN, sel: null })}`;
+
+  it("puts the source of a link that does not compile in the editor with its errors", async () => {
+    S().applyDSL(SOURCE);
+    const hash = brokenLink();
+    useStore.setState(useStore.getInitialState(), true);
+    expect(await start(hash).initialized).toBe(true);
+    expect(S().draftText).toBe(BROKEN);
+    expect(S().dslText).not.toBe(BROKEN);
+    expect(S().diagnosticsSource).toBe(BROKEN);
+    expect(S().diagnostics.map((d) => d.severity)).toContain("error");
+    expect(S().loadError).toMatch(/^line 2: .*relux/);
+    expect(S().workspaceNotice).toMatch(/link could not be restored: line 2: .*relux.*canvas shows an example/);
+  });
+
+  it("keeps the saved workspace on the canvas and in recovery when a link fails", async () => {
+    S().applyDSL(SOURCE); S().setDraftText("local work");
+    const hash = brokenLink();
+    const local = serializeWorkspace(S()); data.set(AUTOSAVE_KEY, local);
+    useStore.setState(useStore.getInitialState(), true);
+    await start(hash).initialized;
+    expect(S().dslText).toBe(SOURCE); expect(S().draftText).toBe(BROKEN);
+    expect(S().workspaceNotice).toMatch(/canvas shows your saved workspace/);
+    expect(data.get(RECOVERY_KEY)).toBe(local);
+  });
+
+  it("says why a link that compiles does not fit its graph", async () => {
+    S().applyDSL(SOURCE);
+    const link = { ...workspaceToLink(S()), views: { absent: { projection: true, sliders: [0] } } };
+    useStore.setState(useStore.getInitialState(), true);
+    await start(`#s=${encodeWorkspace(link)}`).initialized;
+    expect(S().workspaceNotice).toMatch(/could not be restored: .*"absent"/);
+    expect(S().draftText).toBe(SOURCE);
+    expect(S().loadError).toBeNull();
+  });
+
+  it("says why a save does not restore", async () => {
+    S().applyDSL(SOURCE);
+    const saved = JSON.parse(serializeWorkspace(S()));
+    data.set(AUTOSAVE_KEY, JSON.stringify({ ...saved, workspace: { ...saved.workspace, dsl: BROKEN } }));
+    useStore.setState(useStore.getInitialState(), true);
+    await start().initialized;
+    expect(S().workspaceNotice).toMatch(/saved workspace could not be restored: line 2: .*relux/);
+  });
+
+  it("says nothing for a hash that is not a workspace link", async () => {
+    await start("#section").initialized;
+    expect(S().workspaceNotice).toBeNull();
   });
 
   it("preserves an unreadable save before saving a new edit", async () => {
@@ -91,17 +145,17 @@ describe("local workspace recovery", () => {
     S().applyDSL(SOURCE); S().setSelection("B", fromBox(box([0, 2], [0, 2])), "replace");
     const saved = serializeWorkspace(S()); data.set(AUTOSAVE_KEY, saved);
     useStore.setState(useStore.getInitialState(), true);
-    let finish!: (restored: boolean) => void;
+    let finish!: (outcome: RestoreOutcome) => void;
     useStore.setState({ restoreWorkspaceAsync: () => {
       compile.epoch++; useStore.setState({ compiling: true });
-      return new Promise<boolean>((resolve) => { finish = resolve; });
+      return new Promise<RestoreOutcome>((resolve) => { finish = resolve; });
     } });
-    return { saved, finish: (restored: boolean) => finish(restored) };
+    return { saved, cancel: () => finish({ status: "cancelled" }) };
   };
 
   it("never replaces a draft entered while restoration was in flight", async () => {
-    const { saved, finish } = restoreInFlight();
-    const session = start(); S().setDraftText("typed during startup"); finish(false);
+    const { saved, cancel } = restoreInFlight();
+    const session = start(); S().setDraftText("typed during startup"); cancel();
     await session.initialized;
     expect(S().draftText).toBe("typed during startup");
     expect(JSON.parse(data.get(AUTOSAVE_KEY)!).draftText).toBe("typed during startup");
@@ -109,8 +163,8 @@ describe("local workspace recovery", () => {
   });
 
   it("keeps the unrestored save when a setting changes during restoration", async () => {
-    const { saved, finish } = restoreInFlight();
-    const session = start(); useStore.setState({ snapToGrid: !S().snapToGrid }); finish(false);
+    const { saved, cancel } = restoreInFlight();
+    const session = start(); useStore.setState({ snapToGrid: !S().snapToGrid }); cancel();
     await session.initialized;
     expect(JSON.parse(data.get(AUTOSAVE_KEY)!).workspace.sel).toBeNull();
     expect(data.get(RECOVERY_KEY)).toBe(saved);

@@ -71,3 +71,28 @@ test("a workspace too long for a link copies nothing and offers the workspace fi
   expect((await download).suggestedFilename()).toBe("tilecone-workspace.json");
   await expect(notice).toHaveCount(0);
 });
+
+test("a link whose source does not compile says so and opens the source in the editor", async ({ page, browser }) => {
+  await runSource(page, SOURCE);
+  const hash = await page.evaluate(async () => {
+    const share = await import(/* @vite-ignore */ "/src/state/share.ts" as string);
+    const s = (window as unknown as { __TILECONE__: { getState(): object } }).__TILECONE__.getState();
+    return share.encodeWorkspace({ ...share.workspaceToLink(s), dsl: "A = Tensor(4, 4)\nB = relux(A)\n", sel: null }) as string;
+  });
+  const fresh = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const other = await fresh.newPage();
+  await other.goto(`/#s=${hash}`);
+  const notice = other.locator(".workspace-notice");
+  await expect(notice).toContainText("The link could not be restored: line 2:");
+  await expect(notice).toContainText("The canvas shows an example.");
+  await expect(other.getByLabel("graph source", { exact: true })).toHaveValue(/relux/);
+  await expect(other.locator("#source-status")).toContainText("relux");
+
+  // A link cut short in transit carries no source to show.
+  const cut = await browser.newContext();
+  const third = await cut.newPage();
+  await third.goto(`/#s=${hash.slice(0, -25)}`);
+  await expect(third.locator(".workspace-notice")).toContainText("The link could not be read");
+  await cut.close();
+  await fresh.close();
+});

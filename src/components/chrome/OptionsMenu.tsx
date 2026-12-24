@@ -89,8 +89,9 @@ const ENTRY = "[role=menuitem], [role=menuitemradio]";
  * The menu is a surface of its own: nothing done in it means anything to what
  * lies behind it. It renders through a portal, and React bubbles a portal's
  * events to the owner and the owner's ancestors - without this, a press in a
- * card's menu would start a pan of the graph, a wheel would zoom it, and a
- * right-click would reopen the menu through its owner.
+ * card's menu would start a pan of the graph, and a right-click would reopen
+ * the menu through its owner. The wheel needs none of this: the canvas listens
+ * for it in the DOM, where the menu is outside the canvas.
  */
 const contain = (e: React.SyntheticEvent) => e.stopPropagation();
 
@@ -207,7 +208,6 @@ export function OptionsMenu<A extends string, C extends string = never>({
       onPointerMove={contain}
       onPointerUp={contain}
       onClick={contain}
-      onWheel={contain}
     >
       {spec.map((entry, i) => {
         if (entry.kind === "separator") return <li key={i} role="separator" className="options-separator" />;

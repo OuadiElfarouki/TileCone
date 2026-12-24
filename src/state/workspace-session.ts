@@ -1,12 +1,16 @@
 import type { StoreApi } from "zustand";
 import { compile } from "./compile-epoch";
-import { decodeWorkspace, linkToRestore } from "./share";
-import type { State, WorkspaceRestore } from "./types";
+import { decodeWorkspace, isWorkspaceHash, linkToRestore } from "./share";
+import type { RestoreOutcome, State, WorkspaceRestore } from "./types";
 import { parseWorkspaceDocument, sameSavedWorkspace, serializeWorkspace } from "./workspace-document";
 
 export const AUTOSAVE_KEY = "tilecone.workspace.v1";
 export const RECOVERY_KEY = "tilecone.workspace.recovery";
 type StorageAccess = () => Pick<Storage, "getItem" | "setItem">;
+
+/** An error's message, without the full stop the sentence around it supplies. */
+export const reasonText = (error: unknown): string =>
+  (error instanceof Error ? error.message : String(error)).replace(/\.$/, "");
 
 /** Called once outside React's StrictMode effects. A link or failed recovery
  * preserves the previous save in a second slot before replacing it. */
@@ -52,34 +56,35 @@ export function startWorkspaceSession(store: StoreApi<State>, hash: string, stor
   });
 
   const initialized = (async () => {
-    const attempt = async (workspace: WorkspaceRestore): Promise<"restored" | "failed" | "cancelled"> => {
-      const before = store.getState();
+    const attempt = async (workspace: WorkspaceRestore): Promise<RestoreOutcome> => {
       const pending = store.getState().restoreWorkspaceAsync(workspace);
       const epoch = compile.epoch;
-      const restored = await pending;
-      return stopped || epoch !== compile.epoch || (!restored && !sameSavedWorkspace(before, store.getState()))
-        ? "cancelled" : restored ? "restored" : "failed";
+      const outcome = await pending;
+      return stopped || epoch !== compile.epoch ? { status: "cancelled" } : outcome;
     };
     let restored = false;
     let cancelled = false;
     let fromLink = false;
+    /** The source of a link that decoded but did not restore, and its errors. */
+    let refused: { dsl: string; failure: Extract<RestoreOutcome, { status: "failed" }> } | null = null;
+    let savedProblem: string | null = null;
     const link = decodeWorkspace(hash);
     if (link) {
-      const result = await attempt(linkToRestore(link));
-      restored = result === "restored";
-      fromLink = restored;
-      cancelled = result === "cancelled";
+      const outcome = await attempt(linkToRestore(link));
+      restored = fromLink = outcome.status === "restored";
+      cancelled = outcome.status === "cancelled";
+      if (outcome.status === "failed") refused = { dsl: link.dsl, failure: outcome };
       preserve = expected !== null;
     }
     if (!restored && !cancelled && expected !== null) {
       try {
-        const result = await attempt(parseWorkspaceDocument(expected));
-        restored = result === "restored";
-        cancelled = result === "cancelled";
-        if (!restored && !cancelled) throw new Error("Graph restoration failed");
-      } catch {
+        const outcome = await attempt(parseWorkspaceDocument(expected));
+        restored = outcome.status === "restored";
+        cancelled = outcome.status === "cancelled";
+        if (outcome.status === "failed") throw new Error(outcome.reason);
+      } catch (error) {
         preserve = true;
-        store.setState({ workspaceNotice: "The saved workspace could not be restored. Its recovery copy has been kept." });
+        savedProblem = `The saved workspace could not be restored: ${reasonText(error)}. Its recovery copy has been kept.`;
       }
     }
     if (!restored && !cancelled && !stopped) {
@@ -89,16 +94,38 @@ export function startWorkspaceSession(store: StoreApi<State>, hash: string, stor
       cancelled = epoch !== compile.epoch;
     }
     if (stopped) return;
+    // What the link described goes in the editor, where its errors can be read
+    // and fixed. A draft typed since startup is the reader's and stays.
+    const staged = refused !== null && !cancelled;
+    if (refused && staged) {
+      const { dsl, failure } = refused;
+      store.setState({
+        draftText: dsl,
+        diagnostics: failure.diagnostics,
+        diagnosticsSource: dsl,
+        loadError: failure.diagnostics.length ? failure.reason : null,
+      });
+    }
+    const shown = cancelled ? "" : ` The canvas shows ${restored ? "your saved workspace" : "an example"}.`;
+    const linkProblem = refused
+      ? `The link could not be restored: ${reasonText(refused.failure.reason)}.${staged ? " Its source is in the editor." : ""}${shown}`
+      : !link && isWorkspaceHash(hash)
+        ? `The link could not be read: it may be incomplete or from another version of the app.${shown}`
+        : null;
+    const notice = [linkProblem, savedProblem].filter(Boolean).join(" ");
+    if (notice) store.setState({ workspaceNotice: notice });
     ready = true;
     if (restored && !fromLink) store.setState({ autosaveStatus: "saved" });
-    // Once a link has been saved locally its hash can be consumed, so refresh
-    // recovers subsequent edits rather than reopening the original link.
-    if (fromLink) { dirty = true; flush(); }
+    // Once a link, or the source of one that failed, has been saved locally its
+    // hash can be consumed, so refresh recovers subsequent edits rather than
+    // reopening the original link.
+    const consumed = fromLink || staged;
+    if (consumed) { dirty = true; flush(); }
     // Editing during compilation cancels that response. Keep that new draft
     // without letting the startup fallback replace it, and keep the unrestored
     // save as the recovery copy.
     if (cancelled) { preserve ||= expected !== null; dirty = true; flush(); }
-    return fromLink && store.getState().autosaveStatus === "saved";
+    return consumed && store.getState().autosaveStatus === "saved";
   })();
   return { initialized, flush, stop: () => { flush(); stopped = true; clearTimeout(timer); unsubscribe(); } };
 }

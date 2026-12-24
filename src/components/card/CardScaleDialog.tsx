@@ -21,7 +21,7 @@ export function CardScaleDialog({ name, scale, onApply, onClose }: {
   return createPortal(<dialog ref={dialog} className="card-scale-dialog" role="dialog" aria-modal="true" aria-label={`display size for ${name}`}
     // The portal is outside the card in the DOM but inside it in React, so
     // events are contained here before they reach the card and graph handlers.
-    onKeyDown={contain} onPointerMove={contain} onPointerUp={contain} onWheel={contain}
+    onKeyDown={contain} onPointerMove={contain} onPointerUp={contain}
     onContextMenu={contain}
     onPointerDown={(event) => { event.stopPropagation(); pressedBackdrop.current = event.target === event.currentTarget; }}
     onClick={(event) => { event.stopPropagation(); if (pressedBackdrop.current && event.target === event.currentTarget) onClose(); }}

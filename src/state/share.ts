@@ -118,6 +118,9 @@ export function encodeWorkspace(state: WorkspaceLink): string {
   return btoa(unescape(encodeURIComponent(JSON.stringify(state))));
 }
 
+/** Whether a location hash is meant as a workspace link, readable or not. */
+export const isWorkspaceHash = (hash: string): boolean => /^#?s=/.test(hash);
+
 /**
  * Parse a `#s=` payload. Returns null for anything malformed rather than
  * throwing or repairing: a link that cannot be trusted should fall back to the

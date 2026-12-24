@@ -78,6 +78,16 @@ export type KeptPlan = {
   unwritten: readonly string[];
 };
 
+/**
+ * How a restore ended. `cancelled` means something newer replaced it, so there
+ * is nothing to report; `failed` left the workspace untouched and says why, with
+ * the compiler's diagnostics when the source is what failed.
+ */
+export type RestoreOutcome =
+  | { status: "restored" }
+  | { status: "cancelled" }
+  | { status: "failed"; reason: string; diagnostics: CompilerDiagnostic[] };
+
 export type WorkspaceRestore = {
   dsl: string;
   /** An unrun (possibly invalid) draft restored beside the last built source. */
@@ -423,7 +433,7 @@ export type State = {
   applyDSLAsync: (text: string) => Promise<boolean>;
   /** Compile, validate, and install a shared workspace as one transaction. */
   restoreWorkspace: (workspace: WorkspaceRestore) => boolean;
-  restoreWorkspaceAsync: (workspace: WorkspaceRestore) => Promise<boolean>;
+  restoreWorkspaceAsync: (workspace: WorkspaceRestore) => Promise<RestoreOutcome>;
   setSelection: (tensorId: string, region: Region, compose?: Compose) => void;
   clearSelection: () => void;
   undoWorkspace: () => void;

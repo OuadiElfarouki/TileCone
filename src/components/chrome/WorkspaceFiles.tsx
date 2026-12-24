@@ -1,7 +1,7 @@
 import React, { useRef, useState } from "react";
 import { useStore } from "../../state/store";
 import { MAX_WORKSPACE_BYTES, parseWorkspaceDocument, sameSavedWorkspace, serializeWorkspace } from "../../state/workspace-document";
-import { RECOVERY_KEY } from "../../state/workspace-session";
+import { reasonText, RECOVERY_KEY } from "../../state/workspace-session";
 import { WorkspaceStatus } from "./WorkspaceStatus";
 
 export function download(text: string, name: string): void {
@@ -31,10 +31,10 @@ export function WorkspaceFiles(): React.ReactElement {
       const workspace = parseWorkspaceDocument(await read());
       if (!sameSavedWorkspace(before, useStore.getState()))
         throw new Error("The workspace changed while reading. Open the file again to replace it.");
-      const restored = await useStore.getState().restoreWorkspaceAsync(workspace);
-      if (!restored) throw new Error(sameSavedWorkspace(before, useStore.getState())
-        ? "This workspace could not be restored. Your current work is unchanged."
-        : "Opening was cancelled because the workspace changed.");
+      const outcome = await useStore.getState().restoreWorkspaceAsync(workspace);
+      if (outcome.status === "cancelled") throw new Error("Opening was cancelled because the workspace changed.");
+      if (outcome.status === "failed")
+        throw new Error(`This workspace could not be restored: ${reasonText(outcome.reason)}. Your current work is unchanged.`);
       if (location.hash.startsWith("#s=")) history.replaceState(history.state, "", location.pathname + location.search);
       setMessage({ text: `${label} opened.`, error: false });
     } catch (error) {
