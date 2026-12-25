@@ -244,6 +244,57 @@ describe("stepping a replay by hand", () => {
     expect(useStore.getState().replayPlayback).toMatchObject({ visited: 2, paused: false });
   });
 
+  it("narrows to the family card's slice, follows it to another, and widens on the same run", async () => {
+    const S = useStore.getState;
+    S().applyDSL("X = Tensor(3, 4, 4)\nY = relu(X)\n");
+    S().setPlanTileAt("Y", [1, 2, 4], [0, 0, 0]);
+    S().setViewCfg("Y", { projection: false });
+    await started();
+    render("plan").seek(4); // Y (1, 1, 0)
+    render("plan").setSliceOnly(true);
+    render("plan");
+    const coord = () => S().replayPlayback!.replay.frames[S().replayPlayback!.visited - 1].first.coord;
+    expect(S().replayPlayback).toMatchObject({ visited: 2, paused: true });
+    expect(S().replayPlayback!.replay.frames).toHaveLength(2);
+    expect(coord()).toEqual([1, 1, 0]);
+    S().setViewCfg("Y", { sliders: [2, 0, 0] });
+    render("plan");
+    expect(coord()).toEqual([2, 1, 0]);
+    // Playing, a move to another slice does not stop the walk.
+    render("plan").play();
+    S().setViewCfg("Y", { sliders: [0, 0, 0] });
+    render("plan");
+    expect(S().replayPlayback!.paused).toBe(false);
+    expect(ticks.size).toBe(1);
+    [...ticks.values()][0]();
+    expect(coord()).toEqual([0, 1, 0]);
+    expect(S().replayPlayback!.paused).toBe(true);
+    render("plan").setSliceOnly(false);
+    render("plan");
+    expect(S().replayPlayback).toMatchObject({ visited: 2, whole: undefined });
+    expect(S().replayPlayback!.replay.frames).toHaveLength(6);
+  });
+
+  it("plays one slice at the full replay's pace, over a second at least", () => {
+    expect(replayFrameMs(64, 1, 8)).toBe(replayFrameMs(64, 1));
+    expect(replayFrameMs(512, 1, 64)).toBe(replayFrameMs(512, 1));
+    expect(replayFrameMs(512, 1, 8)).toBe(125);
+    expect(replayFrameMs(512, 1, 1)).toBe(220);
+  });
+
+  it("uses the full replay's pace when a playing walk is kept to a slice", async () => {
+    const S = useStore.getState;
+    S().applyDSL("X = Tensor(8, 8, 4)\nY = relu(X)\n");
+    S().setPlanTileAt("Y", [1, 1, 4], [0, 0, 0]);
+    S().setViewCfg("Y", { projection: false });
+    await started();
+    render("plan").setSliceOnly(true);
+    render("plan");
+    expect(S().replayPlayback!.replay.frames).toHaveLength(8);
+    expect(interval).toHaveBeenLastCalledWith(expect.any(Function), 156);
+    S().setReplaySliceOnly(false);
+  });
+
   it("seeks within the runs, pausing the walk", async () => {
     await started();
     render("plan").seek(3);

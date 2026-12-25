@@ -261,6 +261,8 @@ export type State = {
    * View state, cleared with the graph its tensor ids belong to.
    */
   replayDepth: Record<string, number>;
+  /** Replays walk only the runs on the slice the family's card shows. */
+  replaySliceOnly: boolean;
 
   viewCfgs: Record<string, ViewCfg>;
   /** Px per element for every card in this graph. A property of the resolved
@@ -490,6 +492,9 @@ export type State = {
   setReuseLens: (lens: ReuseLens | null) => void;
   /** Set the replay depth of one family; values below 1 are 1. */
   setReplayDepth: (tensorId: string, depth: number) => void;
+  /** Keep replays to one slice, or not. Turned on during a replay, the slice is
+   *  the one on screen, which the family's card then keeps as its own. */
+  setReplaySliceOnly: (on: boolean) => void;
   updateReplayPlayback: (patch: Partial<ReplayPlayback>) => void;
   /** Tile a produced tensor with these extents, or stop tiling it with `null`. Undoable. */
   setPlanTile: (tensorId: string, tile: number[] | null) => void;

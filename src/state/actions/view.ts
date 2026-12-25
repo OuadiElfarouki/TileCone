@@ -28,6 +28,7 @@ export const viewActions = (set: SetState, get: GetState): Pick<
   | "setLineageFocus"
   | "setPlanStep"
   | "setReplayDepth"
+  | "setReplaySliceOnly"
   | "updateReplayPlayback"
   | "setTileScale"
   | "setFocusNode"
@@ -146,6 +147,17 @@ export const viewActions = (set: SetState, get: GetState): Pick<
     set((state) => ({
       replayDepth: idRecord({ ...state.replayDepth, [tensorId]: Math.max(1, Math.floor(depth)) }),
     })),
+
+  setReplaySliceOnly: (on) => set((state) => {
+    const id = state.replayPlayback?.replay.task.tensorId;
+    const cfg = id === undefined ? undefined : state.viewCfgs[id];
+    const shape = id === undefined ? undefined : state.resolved?.tensors[id]?.resolved;
+    const shown = on && id !== undefined && shape ? followedSliders(state, id, shape, cfg) : null;
+    return {
+      replaySliceOnly: on,
+      ...(shown ? { viewCfgs: idRecord({ ...state.viewCfgs, [id!]: { ...cfg!, sliders: shown } }) } : {}),
+    };
+  }),
 
   updateReplayPlayback: (patch) => set((state) => ({
     replayPlayback: state.replayPlayback

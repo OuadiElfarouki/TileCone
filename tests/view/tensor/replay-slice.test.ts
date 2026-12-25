@@ -4,13 +4,13 @@ import { familyReplay, type FamilyReplay, type ReplayFrame } from "../../../src/
 import { box, fromBox, type Box, type Region } from "../../../src/core/region";
 import { compileDSL } from "../../../src/parse/compiler";
 import { useStore } from "../../../src/state/store";
-import { followedSliders, replaySliders } from "../../../src/view/tensor/replay-slice";
+import { followedSliders, replaySliders, sliceChoice, sliceReplay } from "../../../src/view/tensor/replay-slice";
 
 const SOURCE = `A = Tensor(batch=2, head=4, m=8, k=4)
 W = Tensor(batch=2, head=4, k=4, n=8)
 C = matmul(A, W)
 `;
-const at = (...sliders: number[]) => ({ sliders });
+const at = (...sliders: number[]) => ({ sliders, projection: false });
 
 describe("the slice a replay shows", () => {
   const { resolved } = compileDSL(SOURCE);
@@ -30,6 +30,41 @@ describe("the slice a replay shows", () => {
   it("follows the axes the card hides, whichever plane it draws", () => {
     const last = replay.frames.length;
     expect(replaySliders(replay, last, "C", shape, { sliders: [0, 0, 0, 0], axes: [1, 3] })).toEqual([1, 0, 4, 0]);
+  });
+});
+
+describe("a replay kept to one slice", () => {
+  const { resolved } = compileDSL(SOURCE);
+  const shape = [2, 4, 8, 8];
+  const replayOf = (tile: number[]) =>
+    familyReplay(tilePlan(resolved, { C: tile }), { tensorId: "C", coord: [0, 0, 0, 0] });
+
+  it("walks every run on the slice and no other, counting only those", () => {
+    const whole = replayOf([1, 1, 4, 8]);
+    const kept = sliceReplay(whole, shape, at(1, 2, 0, 0));
+    expect(kept.frames.map((f) => f.first.coord)).toEqual([[1, 2, 0, 0], [1, 2, 1, 0]]);
+    expect(kept.steps).toBe(2);
+    expect(kept.frames.every((f) => whole.frames.includes(f))).toBe(true);
+  });
+
+  it("keeps a tile reaching over several slices, and the replay itself when no run is left out", () => {
+    expect(sliceReplay(replayOf([1, 2, 4, 8]), shape, at(0, 1, 0, 0)).frames.map((f) => f.first.coord))
+      .toEqual([[0, 0, 0, 0], [0, 0, 1, 0]]);
+    const over = replayOf([2, 4, 4, 8]);
+    expect(sliceReplay(over, shape, at(0, 1, 0, 0))).toBe(over);
+  });
+
+  it("does not apply to a card showing every slice, or to a replay of one task", () => {
+    const whole = replayOf([1, 1, 4, 8]);
+    for (const cfg of [{ ...at(0, 0, 0, 0), projection: true }, { ...at(0, 0, 0, 0), unfold: "across" as const }]) {
+      expect(sliceChoice(whole, shape, cfg)).toBe("all-shown");
+      expect(sliceReplay(whole, shape, cfg)).toBe(whole);
+    }
+    expect(sliceChoice({ ...whole, scope: { of: "task", reason: "limit" } }, shape, at(0, 0, 0, 0))).toBe("one-task");
+    expect(sliceChoice(whole, shape, at(0, 0, 0, 0))).toBe("choice");
+    expect(sliceChoice(null, shape, at(0, 0, 0, 0))).toBe("choice"); // before a replay has run
+    expect(sliceChoice(null, [8, 8], at(0, 0))).toBe("none");
+    expect(sliceChoice(null, [1, 8, 8], at(0, 0, 0))).toBe("none");
   });
 });
 
@@ -113,6 +148,19 @@ describe("a card following a replay in the store", () => {
     S().updateReplayPlayback({ visited: 4 });
     expect(shown("C")).toEqual([0, 1, 0, 0]);
     expect(S().viewCfgs.C.sliders).toEqual([1, 1, 0, 0]);
+  });
+
+  it("keeps the slice on screen when the replay is limited to it, and lets the family's card lead", () => {
+    S().setReplaySliceOnly(true);
+    expect(S().viewCfgs.C.sliders).toEqual([0, 1, 0, 0]);
+    expect(S().viewCfgs.A.sliders).toEqual([0, 0, 0, 0]);
+    const whole = S().replayPlayback!.replay;
+    S().updateReplayPlayback({ whole, replay: sliceReplay(whole, [2, 4, 8, 8], S().viewCfgs.C), visited: 1 });
+    expect(shown("C")).toBeNull();
+    expect(shown("A")).toEqual([0, 1, 0, 0]);
+    S().setViewCfg("C", { sliders: [1, 1, 0, 0] });
+    expect(S().replayPlayback!.paused).toBe(false);
+    S().setReplaySliceOnly(false);
   });
 
   it("does not pause for a position on a card the replay is not turning", () => {

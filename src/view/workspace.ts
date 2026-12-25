@@ -80,7 +80,10 @@ export function graphIsInteractive(state: {
  * the plan unchanged.
  */
 export type ReplayPlayback = {
+  /** The runs being walked: all of them, or those on one slice (`whole`). */
   replay: FamilyReplay;
+  /** Every run, while `replay` is narrowed to the slice the family's card shows. */
+  whole?: FamilyReplay;
   /** The plan the frames were computed for. Another plan makes them stale. */
   plan: TilePlan;
   /** Runs walked so far; the last of them is the active one. */

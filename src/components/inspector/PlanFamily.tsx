@@ -11,7 +11,7 @@ import { boxColor, rgbCss } from "../../view/palette";
 import { producerReads, taskName } from "../../view/plan-work";
 import { useDark, useStore } from "../../state/store";
 import { useExplanation } from "../chrome/Explain";
-import { ReplayDepth, ReplayStatus, replayExplanation } from "./PlanReplay";
+import { ReplayDepth, ReplaySlices, ReplayStatus, replayExplanation } from "./PlanReplay";
 import type { PlanReplayControl } from "./usePlanReplay";
 import type { PlanRun } from "./usePlanRun";
 
@@ -193,6 +193,7 @@ export function FamilySection({
           replay={replay}
         />
       )}
+      <ReplaySlices tensor={plan.graph.tensors[task.tensorId]} replay={replay} />
       {replay.error && <p className="hint overlap">Replay failed: {replay.error}</p>}
       {replay.playback && (
         <ReplayStatus

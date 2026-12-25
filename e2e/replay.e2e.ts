@@ -153,3 +153,55 @@ C = matmul(A, W)
   await expect(slider("C", "batch")).toHaveValue("1");
   await expect(slider("C", "head")).toHaveValue("3");
 });
+
+test("a replay can be kept to the slice on screen", async ({ page }) => {
+  await runSource(page, `A = Tensor(batch=2, head=4, m=200, k=64, dtype=float16)
+W = Tensor(batch=2, head=4, k=64, n=128, dtype=float16)
+C = matmul(A, W)
+`);
+  for (const id of ["A", "W", "C"]) await act(page, "setViewCfg", id, { projection: false });
+  await act(page, "setPlanTileAt", "C", [1, 1, 64, 64], [0, 0, 0, 0]);
+  const slider = (id: string, axis: string) =>
+    page.locator(`.tensor-card[data-tensor="${id}"]`).getByLabel(`${axis} slice index`);
+  const position = page.getByRole("slider", { name: "replay task" });
+  const only = controls(page).getByRole("button", { name: "this slice" });
+  await page.getByRole("button", { name: "replay", exact: true }).click();
+  await position.fill("45"); // batch 1, head 1, the fifth of its eight tasks
+  await only.click();
+  await expect(only).toHaveAttribute("aria-pressed", "true");
+  await expect(controls(page)).toContainText("Task C (1, 1, 2, 0) · 5 of 8");
+
+  // Playing to the end stays on the slice.
+  await controls(page).getByRole("button", { name: "play", exact: true }).click();
+  await expect(controls(page)).toContainText("8 of 8");
+  for (const id of ["A", "W", "C"]) await expect(slider(id, "head")).toHaveValue("1");
+
+  // The family's slider moves the replay, and the operands go with it.
+  await slider("C", "head").fill("3");
+  await expect(controls(page)).toContainText("Task C (1, 3, 3, 1) · 8 of 8");
+  for (const id of ["A", "W"]) await expect(slider(id, "head")).toHaveValue("3");
+
+  await only.click();
+  await expect(controls(page)).toContainText("Task C (1, 3, 3, 1) · 64 of 64");
+});
+
+test("the slices to replay are chosen before it starts", async ({ page }) => {
+  await runSource(page, `X = Tensor(batch=2, head=4, m=128, n=128)
+Y = relu(X)
+`);
+  await act(page, "setPlanTileAt", "Y", [1, 1, 64, 64], [0, 0, 0, 0]);
+  await act(page, "setViewCfg", "Y", { projection: true });
+  const slices = page.getByRole("group", { name: "replay slices" });
+  const only = slices.getByRole("button", { name: "this slice" });
+  // A projected card shows every slice, so there is none to keep to.
+  await expect(only).toBeDisabled();
+  await expect(slices).toContainText("Y's card is not in slice");
+  await act(page, "setViewCfg", "Y", { projection: false, sliders: [1, 2, 0, 0] });
+  await only.click();
+  await expect(slices).toContainText("Y at batch 1, head 2");
+  await page.getByRole("button", { name: "replay", exact: true }).click();
+  await expect(controls(page)).toContainText("Task Y (1, 2, 1, 1) · 4 of 4");
+  await expect(controls(page).getByRole("button", { name: "this slice" })).toHaveAttribute("aria-pressed", "true");
+  await slices.getByRole("button", { name: "all" }).click();
+  await expect(controls(page)).toContainText("28 of 32");
+});

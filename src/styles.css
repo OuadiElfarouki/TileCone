@@ -1328,8 +1328,9 @@ textarea.source.error-state { border-color: var(--err); }
 .plan-matrix-row.current { fill: color-mix(in srgb, var(--accent) 18%, transparent); }
 
 .plan-producer-pages { display: flex; align-items: center; gap: 8px; }
-/* The replay depth sits under the family heading it applies to. */
+/* The replay's depth and slices sit under the family heading they apply to. */
 .plan-replay-depth { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; margin: 2px 0 6px; }
+.plan-replay-depth button:disabled { opacity: .4; cursor: default; }
 /* The tasks followed to reach the inspected one, above its heading. */
 .plan-trail { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; margin-bottom: 4px; font-size: var(--t-small); }
 .plan-lineage-level + .plan-lineage-level { margin-top: 6px; }

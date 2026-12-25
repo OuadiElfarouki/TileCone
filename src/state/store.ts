@@ -57,6 +57,7 @@ export const useStore = create<State>((set, get) => {
   replayPlayback: null,
   reuseLens: null,
   replayDepth: idRecord<number>(),
+  replaySliceOnly: false,
   ...NO_PLAN,
   planBudget: DEFAULT_BUDGET,
   planRates: {},

@@ -67,10 +67,46 @@ export function replaySliders(
 }
 
 /**
+ * Whether a replay can be kept to the slice on the family's card: `choice`
+ * where the card draws one slice of several. Otherwise why not - the tensor has
+ * a single slice (`none`), the card shows every slice at once (`all-shown`), or
+ * the replay already covers one task only (`one-task`). Before a replay has run
+ * (`replay` null) its scope is not known, and is taken to be the family.
+ */
+export type SliceChoice = "none" | "all-shown" | "one-task" | "choice";
+export function sliceChoice(
+  replay: FamilyReplay | null,
+  shape: readonly number[] | undefined,
+  cfg: ViewCfg | undefined
+): SliceChoice {
+  if (!shape || !cfg || !hiddenAxes(shape, cfg).some((axis) => shape[axis] > 1)) return "none";
+  if (hiddenMode(cfg) !== "slice") return "all-shown";
+  return replay?.scope.of === "task" ? "one-task" : "choice";
+}
+
+/**
+ * The runs of a replay whose tiles on the family's tensor meet the slice its
+ * card shows, or the replay itself when that leaves none out. The frames are
+ * the same objects, so a position in one replay can be found in the other, and
+ * everything that reads the playback - trail, position - counts only the runs
+ * walked. A run holding several tasks is kept whole when any of them
+ * meets the slice.
+ */
+export function sliceReplay(whole: FamilyReplay, shape: readonly number[] | undefined, cfg: ViewCfg | undefined): FamilyReplay {
+  if (!shape || !cfg || sliceChoice(whole, shape, cfg) !== "choice") return whole;
+  const hidden = hiddenAxes(shape, cfg);
+  const frames = whole.frames.filter(({ region }) => region.boxes.some((box) =>
+    hidden.every((axis) => box[axis].lo <= cfg.sliders[axis] && cfg.sliders[axis] < box[axis].hi)));
+  if (!frames.length || frames.length === whole.frames.length) return whole;
+  return { ...whole, frames, steps: frames.reduce((sum, frame) => sum + frame.steps, 0) };
+}
+
+/**
  * The slider positions a replay holds a card at, or null when the card shows
  * the reader's own: with no replay on screen, on a card that is not sliced,
- * under the reuse lens (which the replay does not draw over), and on a card
- * the reader took over at this run (`ReplayPlayback.released`).
+ * under the reuse lens (which the replay does not draw over), on a card the
+ * reader took over at this run (`ReplayPlayback.released`), and on the family's
+ * card while the replay is kept to its slice, where the card leads the replay.
  */
 export function followedSliders(
   state: {
@@ -86,5 +122,6 @@ export function followedSliders(
   if (!playback || !cfg || inspectorTab !== "plan" || shape.length <= 2 || hiddenMode(cfg) !== "slice") return null;
   if (reuseLens?.tensorId === tensorId && reuseLens.view === inspectorTab) return null;
   if (playback.released?.includes(tensorId)) return null;
+  if (playback.whole && tensorId === playback.replay.task.tensorId) return null;
   return replaySliders(playback.replay, playback.visited, tensorId, shape, cfg);
 }
