@@ -232,6 +232,18 @@ describe("stepping a replay by hand", () => {
     expect(useStore.getState().replayPlayback).toMatchObject({ visited: 3 });
   });
 
+  /* Taking over a slice card pauses from the store, which has no timers. */
+  it("stops walking when the replay is paused outside the hook", async () => {
+    await started();
+    useStore.getState().updateReplayPlayback({ paused: true });
+    [...ticks.values()][0]();
+    expect(useStore.getState().replayPlayback).toMatchObject({ visited: 1, paused: true });
+    expect(ticks.size).toBe(0);
+    render("plan").play();
+    [...ticks.values()][0]();
+    expect(useStore.getState().replayPlayback).toMatchObject({ visited: 2, paused: false });
+  });
+
   it("seeks within the runs, pausing the walk", async () => {
     await started();
     render("plan").seek(3);

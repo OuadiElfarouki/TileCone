@@ -4,6 +4,7 @@ import { Direction, idRecord, viewAnchorIndex } from "../../view/workspace";
 import { revealHidden } from "../selection-edit";
 import { GetState, SetState, State } from "../types";
 import { cardCanResize } from "../../view/tensor/card-size";
+import { followedSliders } from "../../view/tensor/replay-slice";
 import { stepOf, taskSteps } from "../../core/plan/steps";
 import { canonicalize, unionOf, type Region } from "../../core/region";
 
@@ -68,7 +69,16 @@ export const viewActions = (set: SetState, get: GetState): Pick<
     if (next.scale === undefined) delete stored.scale;
     if (next.axes && remapped(shape, next)) stored.axes = [next.axes[0], next.axes[1]];
     else delete stored.axes;
+    // Choosing a slice on a card a replay is turning takes the card over: the
+    // walk stops there, as it does for the transport's own slider, and the
+    // card shows the chosen slice until the replay moves on.
+    const playback = state.replayPlayback;
+    const takeover = playback && cfg.sliders &&
+      followedSliders(state, tensorId, shape, state.viewCfgs[tensorId]) !== null
+      ? { replayPlayback: { ...playback, paused: true, released: [...(playback.released ?? []), tensorId] } }
+      : {};
     set({
+      ...takeover,
       viewCfgs: idRecord({ ...state.viewCfgs, [tensorId]: stored }),
       preview: null,
       ...(state.resizingTensor === tensorId && !cardCanResize(shape, stored, state.graphPx) ? { resizingTensor: null } : {}),
@@ -139,7 +149,14 @@ export const viewActions = (set: SetState, get: GetState): Pick<
 
   updateReplayPlayback: (patch) => set((state) => ({
     replayPlayback: state.replayPlayback
-      ? { ...state.replayPlayback, ...patch }
+      ? {
+          ...state.replayPlayback,
+          // Cards the reader took over follow again once the replay moves.
+          ...(patch.visited !== undefined && patch.visited !== state.replayPlayback.visited
+            ? { released: undefined }
+            : {}),
+          ...patch,
+        }
       : null,
   })),
 

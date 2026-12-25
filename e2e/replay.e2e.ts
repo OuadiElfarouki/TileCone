@@ -97,3 +97,59 @@ test("Space pauses and resumes a replay, from the button that started it", async
   await expect(controls(page).getByRole("button", { name: "play", exact: true })).toBeVisible();
   expect((await snapshot(page)).replayPlayback!.visited).toBeGreaterThanOrEqual(before);
 });
+
+/* A replay of a batched family leaves the plane a slice card draws. The cards
+   turn with it, a press or a slider hands one back to the reader, and clearing
+   returns every card to the slice it was on. */
+test("slice cards turn with the replay and return when it clears", async ({ page }) => {
+  await runSource(page, `A = Tensor(batch=2, head=4, m=200, k=64, dtype=float16)
+W = Tensor(batch=2, head=4, k=64, n=128, dtype=float16)
+C = matmul(A, W)
+`);
+  for (const id of ["A", "W", "C"]) await act(page, "setViewCfg", id, { projection: false });
+  await act(page, "setPlanTileAt", "C", [1, 1, 64, 64], [0, 0, 0, 0]);
+  const slider = (id: string, axis: string) =>
+    page.locator(`.tensor-card[data-tensor="${id}"]`).getByLabel(`${axis} slice index`);
+  const replayButton = page.getByRole("button", { name: "replay", exact: true });
+  const position = page.getByRole("slider", { name: "replay task" });
+  await replayButton.click();
+  // Playing carries every card off head 0 without a slider being touched.
+  for (const id of ["A", "W", "C"]) await expect(slider(id, "head")).not.toHaveValue("0");
+  await page.keyboard.press("Space");
+  await expect(controls(page).getByRole("button", { name: "play", exact: true })).toBeVisible();
+
+  // Task 45 of 64 is batch 1, head 1. Eight tasks share a slice.
+  await position.fill("45");
+  for (const id of ["A", "W", "C"]) {
+    await expect(slider(id, "batch")).toHaveValue("1");
+    await expect(slider(id, "head")).toHaveValue("1");
+  }
+  expect((await snapshot(page)).viewCfgs.C.sliders).toEqual([0, 0, 0, 0]);
+
+  // Playing on, the reader takes C's card: the walk stops, and A holds the run.
+  await controls(page).getByRole("button", { name: "play", exact: true }).click();
+  await slider("C", "head").fill("0");
+  await expect(controls(page).getByRole("button", { name: "play", exact: true })).toBeVisible();
+  await expect(slider("C", "head")).toHaveValue("0");
+  await expect(slider("A", "batch")).toHaveValue("1");
+  await controls(page).getByRole("button", { name: "next task" }).click();
+  await expect(slider("C", "head")).not.toHaveValue("0");
+
+  // Clearing gives A back its own slice, and C the one chosen on it.
+  await controls(page).getByRole("button", { name: "clear replay" }).click();
+  await expect(controls(page)).toHaveCount(0);
+  await expect(slider("A", "batch")).toHaveValue("0");
+  await expect(slider("C", "batch")).toHaveValue("1");
+  await expect(slider("C", "head")).toHaveValue("0");
+
+  // A press inspects the task of the slice on screen, which stays on screen.
+  await replayButton.click();
+  await position.fill("61");
+  await expect(slider("C", "head")).toHaveValue("3");
+  const canvas = (await page.locator('.tensor-card[data-tensor="C"] canvas.tc-front').boundingBox())!;
+  await page.mouse.click(canvas.x + canvas.width * 0.75, canvas.y + 4);
+  await expect.poll(async () => (await snapshot(page)).planTask).toEqual({ tensorId: "C", coord: [1, 3, 0, 1] });
+  await expect(controls(page)).toHaveCount(0);
+  await expect(slider("C", "batch")).toHaveValue("1");
+  await expect(slider("C", "head")).toHaveValue("3");
+});

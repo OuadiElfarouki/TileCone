@@ -95,6 +95,12 @@ export type ReplayPlayback = {
    */
   exiting: boolean;
   opacity: number;
+  /**
+   * Slice cards the reader took over at this run, by moving a slider or
+   * pressing the card: they show the reader's slice until the replay moves to
+   * another run (`view/tensor/replay-slice.ts`).
+   */
+  released?: readonly string[];
 };
 /** Defensive share-state bound; far beyond any usable graph arrangement while
  * preventing finite-but-overflowing coordinates from poisoning scene bounds. */

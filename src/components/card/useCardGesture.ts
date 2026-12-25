@@ -26,7 +26,7 @@ import type { useLensPaint } from "./useLensPaint";
  * The pointer on a card's canvas: drawing and cutting tiles, dividing and
  * inspecting tasks in the Plan view, the hover readout and the preview cone.
  */
-export function useCardGesture({ tensor, cfg, geom, canvasRef, interactive, planView, plan, lens }: {
+export function useCardGesture({ tensor, cfg, geom, canvasRef, interactive, planView, plan, lens, following }: {
   tensor: ResolvedTensor;
   cfg: ViewCfg;
   geom: GridGeom;
@@ -35,6 +35,8 @@ export function useCardGesture({ tensor, cfg, geom, canvasRef, interactive, plan
   planView: boolean;
   plan: TilePlan | null;
   lens: ReturnType<typeof useLensPaint>;
+  /** A replay chooses the slice in `cfg`, and would turn it under a press. */
+  following: boolean;
 }) {
   const shape = tensor.resolved;
   const setSelection = useStore((s) => s.setSelection);
@@ -160,6 +162,10 @@ export function useCardGesture({ tensor, cfg, geom, canvasRef, interactive, plan
     if (!cell) return;
     e.preventDefault();
     if (planView && !tensor.producer) return; // a graph input has no tasks to divide
+    // The press takes the slice on screen as the reader's own. Otherwise the
+    // replay could turn the card before the release, which would then inspect
+    // a task of another slice, or the card would leave the task it inspected.
+    if (following) useStore.getState().setViewCfg(tensor.id, { sliders: cfg.sliders });
     (e.target as HTMLElement).setPointerCapture(e.pointerId);
     if (previewKeyRef.current !== null) requestPreview(null);
     previewKeyRef.current = null;

@@ -128,6 +128,8 @@ export function usePlanReplay({
     if (visited >= frames) return;
     const step = replayFrameMs(frames, now.replay.depth);
     playbackTimer.current = window.setInterval(() => {
+      // Taking over a slice card pauses the replay from the store.
+      if (useStore.getState().replayPlayback?.paused) return stopTimers();
       updatePlayback({ visited: ++visited });
       if (visited >= frames) {
         stopTimers();

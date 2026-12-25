@@ -10,7 +10,7 @@ const trails = new WeakMap<FamilyReplay, Map<string, { visited: number; regions:
 
 /** The tiles a frame walks on one tensor: the family's own tiles on the
  * family's tensor, and deeper, the producer tasks its steps move through. */
-const walkedOn = (replay: FamilyReplay, frame: ReplayFrame | undefined, tensorId: string): Region | undefined =>
+export const walkedOn = (replay: FamilyReplay, frame: ReplayFrame | undefined, tensorId: string): Region | undefined =>
   !frame ? undefined : tensorId === replay.task.tensorId ? frame.region : frame.walked.get(tensorId);
 
 /**

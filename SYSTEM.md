@@ -105,6 +105,7 @@ src/
 │   │   ├── movement.ts       rigid tile movement through valid snapped or element origins
 │   │   ├── layers.ts         the card's paint stack as data: cones, stipples, seeds, plan paint
 │   │   ├── replay-paint.ts   family-replay paint over the plan
+│   │   ├── replay-slice.ts   the slice a card shows while a replay plays
 │   │   └── menus.ts          the axis table's menu and a card's view menu
 │   ├── graph/
 │   │   ├── base-layout.ts    structural placement with Dagre
@@ -1049,6 +1050,20 @@ brightness count steps. The active step's tiles are drawn at full strength. Reac
 task does not share is outlined in the hue as well as filled, and an outline too thin to stroke
 fills its rectangle in the border's ink, so a level-2 read one row tall stays visible. What the
 transport says and how the trail fades are in `UI_CONTRACTS.md` (L11).
+
+A slice card follows the replay: `followedSliders` (`view/tensor/replay-slice.ts`) gives the slice
+that shows the active run on the card, and `TensorCard` draws, labels and hit-tests that one. It is
+derived from the replay and its position and never written to `viewCfgs`, so autosave, links and
+undo do not see it and the reader's slice is back when the replay clears. The run's subject on a
+card is the tiles it walks there, else what it reads or computes. The reader's index is kept on
+each axis the run covers, the slice comes from one box of the region, and the first such slice is
+shown when several qualify; a run spanning several slices therefore shows one of them, as any slice
+card does. A card the active run misses stays where the walk last touched it. `setViewCfg` with new
+slider positions on a following card takes it over: the replay pauses and the card is listed in
+`ReplayPlayback.released` until the replay moves to another run. Projected and unfolded cards
+already show every hidden index and are not moved, nor is the card under the reuse lens, which the
+replay does not draw over. A deal outlives later repaints of its card, since a replay frame is
+shorter than a deal; only the next deal, leaving slice mode or culling cancels it.
 
 - `App.tsx` composes the identity header, source panel, graph, and tile inspector. URL state crosses one asynchronous transactional store boundary: the DSL is compiled in the compile Worker and every selected part is validated before any source, graph, settings, or selection state is committed. Failure falls back to a built-in example without exposing a half-restored graph.
 - `WorkspaceHeader.tsx` contains product identity, description, the shortcut-sheet entry point, and the global theme control.

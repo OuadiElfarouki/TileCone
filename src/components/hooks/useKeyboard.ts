@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { useStore } from "../../state/store";
 import { matchesShortcut, SHORTCUTS } from "../../view/shortcuts";
+import { followedSliders } from "../../view/tensor/replay-slice";
 import { hiddenAxisPositioned, viewAxes } from "../../view/tensor/tensor-view";
 import { activeCanvasTool, analysisTarget, focusOperation, graphIsInteractive, InspectorTab, keyboardTile } from "../../view/workspace";
 import { activePlanTrail } from "../../state/plan";
@@ -319,7 +320,8 @@ export function useKeyboard({
         const ax = shape.findIndex((_, axis) =>
           !visible.includes(axis) && hiddenAxisPositioned(shape, cfg, axis));
         if (ax < 0) return;
-        const sliders = cfg.sliders.slice();
+        // On a card a replay is turning, the step is from the slice on screen.
+        const sliders = (followedSliders(s, anchor, shape, cfg) ?? cfg.sliders).slice();
         // A tensor with a tile of its own steps a whole tile on this axis.
         const delta = (e.key === "]" ? 1 : -1) * (cfg.tile?.[ax] ?? 1);
         sliders[ax] = Math.max(0, Math.min(shape[ax] - 1, (sliders[ax] ?? 0) + delta));

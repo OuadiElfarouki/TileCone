@@ -11,6 +11,7 @@ import { DECK_ROOM_PX, DECK_STEP_PX, deckSheets } from "../../view/tensor/deck";
 import { gridGeometry } from "../../view/tensor/grid";
 import { cardDisplayMenu, cardViewMenu, hiddenViewCfg, type CardViewAction, type CardViewChoice } from "../../view/tensor/menus";
 import type { ResizeCorner } from "../../view/tensor/resize";
+import { followedSliders } from "../../view/tensor/replay-slice";
 import { axisName, shapeLabel, shapeReadings } from "../../view/tensor/shape-label";
 import {
   axesWith,
@@ -59,7 +60,19 @@ function TensorCardView({
   const graph = useStore((s) => s.resolved);
   const [scaleEditor, setScaleEditor] = useState<number | null>(null);
   useEffect(() => { setScaleEditor(null); }, [graph, interactive]);
-  const cfg = useStore((s) => s.viewCfgs[tensor.id]);
+  const storedCfg = useStore((s) => s.viewCfgs[tensor.id]);
+  /** The slice a replay holds this card at, as text so that only a change of
+   *  slice renders the card; null while the card shows the reader's own. */
+  const followed = useStore((s) => followedSliders(s, tensor.id, shape, s.viewCfgs[tensor.id])?.join(",") ?? null);
+  const following = followed !== null;
+  /** The view as drawn. Everything on the card reads this one, so the sliders,
+   *  the deck, the paint and a press agree on the slice. */
+  const cfg = useMemo(
+    () => followed === null || followed === storedCfg.sliders.join(",")
+      ? storedCfg
+      : { ...storedCfg, sliders: followed.split(",").map(Number) },
+    [storedCfg, followed]
+  );
   const setViewCfg = useStore((s) => s.setViewCfg);
   const setViewAxes = useStore((s) => s.setViewAxes);
   const resizing = useStore((s) => s.resizingTensor === tensor.id);
@@ -89,7 +102,7 @@ function TensorCardView({
   const ordinal = sliceOrdinal(shape, cfg);
   const sheets = slicing ? deckSheets(ordinal.index, ordinal.count) : 0;
 
-  const gesture = useCardGesture({ tensor, cfg, geom, canvasRef, interactive, planView, plan, lens });
+  const gesture = useCardGesture({ tensor, cfg, geom, canvasRef, interactive, planView, plan, lens, following });
   const { isSelected, approximation } = useCardPaint({
     tensor, cfg, geom, canvasRef, outRef, interactive, planView, plan, lens, gesture,
     slice: slicing ? ordinal.index : null, viewScale, renderScale, rasterize, rasterPixels,
@@ -262,12 +275,14 @@ function TensorCardView({
       {slicing && shape.map((e, ax) => {
         if (ax === rowAxis || ax === colAxis) return null;
         return (
-          <div className="tc-slider" key={ax}>
+          <div className={`tc-slider${following ? " following" : ""}`} key={ax}>
             <span>{nameOf(ax)}</span>
             <input
               type="range"
               aria-label={`${nameOf(ax)} slice index`}
-              title="Displayed slice index"
+              title={following
+                ? "Displayed slice index, following the replay; moving it pauses the replay"
+                : "Displayed slice index"}
               min={0}
               max={e - 1}
               step={1}

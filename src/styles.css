@@ -772,6 +772,9 @@ textarea.source.error-state { border-color: var(--err); }
 }
 .tc-slider input[type="range"]:is(:hover, :focus-visible, :active)::-webkit-slider-thumb { background: var(--accent); }
 .tc-slider input[type="range"]:is(:hover, :focus-visible, :active)::-moz-range-thumb { background: var(--accent); }
+/* A replay is moving this slider. */
+.tc-slider.following input[type="range"]::-webkit-slider-thumb { background: var(--accent); }
+.tc-slider.following input[type="range"]::-moz-range-thumb { background: var(--accent); }
 .tc-slider input[type="range"]:active::-webkit-slider-thumb { cursor: grabbing; }
 .tc-slider input[type="range"]:active::-moz-range-thumb { cursor: grabbing; }
 .tc-slider input[type="range"]:focus-visible { outline-width: 1px; }

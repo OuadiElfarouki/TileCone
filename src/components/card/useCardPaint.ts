@@ -236,15 +236,19 @@ export function useCardPaint({
     });
     // A redraw that changes the slice shown is a deal. Hold the old picture
     // before it is painted over, so it can leave while the new one arrives.
+    // The deal is not cancelled by later repaints: a replay repaints within a
+    // deal's length, and the front canvas can be redrawn while it moves. The
+    // next deal, leaving the deck, or culling ends it.
     const last = dealtRef.current;
     dealtRef.current = slice;
     const way = slice !== null && last !== null && last !== slice && !prefersStill()
       ? (Math.sign(slice - last) as 1 | -1)
       : 0;
     const out = outRef.current;
+    if (slice === null && last !== null) cancelDeal(canvas, out);
     const held = way !== 0 && !!out && holdPicture(canvas, out);
     drawGrid(canvas, shape, cfg, geom, layers, dark, paintRenderScale, drawScale, paint, rasterPixels, heat);
-    if (held && out) return deal(canvas, out, way as 1 | -1);
+    if (held && out) deal(canvas, out, way as 1 | -1);
   }, [
     slice,
     back,
