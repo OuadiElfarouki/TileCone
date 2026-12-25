@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { compileArtifact, layoutArtifact, planArtifact, replayArtifact } from "../../src/worker/analysis-jobs";
+import { planArtifact, replayArtifact } from "../../src/worker/analysis-jobs";
+import { compileArtifact, layoutArtifact } from "../../src/worker/layout-jobs";
 import { FakeWorker } from "./fake-worker";
 
 const CHAIN = `A = Tensor(256, 256, dtype=float16)

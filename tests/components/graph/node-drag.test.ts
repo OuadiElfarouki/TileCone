@@ -3,6 +3,7 @@ import React, { createElement, isValidElement, ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { GraphView } from "../../../src/components/graph/GraphView";
 import { useStore } from "../../../src/state/store";
+import { applyPlaced } from "./placed-graph";
 
 vi.mock("../../../src/state/store", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../../src/state/store")>();
@@ -80,7 +81,7 @@ const pointer = (x: number, held: { ctrlKey?: boolean; metaKey?: boolean } = {})
 }) as unknown as React.PointerEvent<HTMLDivElement>;
 
 beforeEach(() => {
-  useStore.getState().applyDSL("X = Tensor(8)\nY = relu(X)\n");
+  applyPlaced("X = Tensor(8)\nY = relu(X)\n");
   useStore.getState().setCanvasTool("select");
   useStore.getState().setSelectedOp(null);
   // Layout effects do not run in this handler-only server-render harness.
@@ -391,7 +392,7 @@ describe("node drag transaction boundaries", () => {
       const props = operationProps();
       props.onPointerDownCapture!(pointer(0));
       props.onPointerMove!(pointer(5));
-      useStore.getState().applyDSL("X = Tensor(16)\nY = relu(X)\n");
+      applyPlaced("X = Tensor(16)\nY = relu(X)\n");
       const before = useStore.getState();
       props.onPointerMove!(pointer(10));
       props[finish]!(pointer(10));

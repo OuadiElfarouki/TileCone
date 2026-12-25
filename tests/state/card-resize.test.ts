@@ -2,11 +2,10 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { useStore } from "../../src/state/store";
 import { serializeWorkspace, parseWorkspaceDocument } from "../../src/state/workspace-document";
 import { workspaceToLink, encodeWorkspace, decodeWorkspace, linkToRestore } from "../../src/state/share";
-import { layoutArtifact } from "../../src/worker/analysis-jobs";
-import { buildGraphScene } from "../../src/view/graph/graph-scene";
+import { layoutArtifact } from "../../src/worker/layout-jobs";
+import { buildGraphScene, type BaseGraphLayout } from "../../src/view/graph/graph-scene";
 import { cardShapeView, type CardShapeView } from "../../src/view/tensor/card-size";
 import { displayedCards } from "../../src/view/tensor/resize";
-import type { BaseGraphLayout } from "../../src/view/graph/graph-scene";
 import { box, fromBox } from "../../src/core/region";
 
 const SOURCE = "X = Tensor(8, 16, dtype=float32)\nY = relu(X)\n";

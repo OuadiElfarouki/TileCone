@@ -1,9 +1,15 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import type { ResolvedGraph } from "../../core/graph";
 import type { BaseGraphLayout } from "../../view/graph/graph-scene";
 import type { CardShapeView } from "../../view/tensor/card-size";
-import { layoutArtifact } from "../../worker/analysis-jobs";
 import { analysisWorkerAvailable, cancelLayout, isAnalysisCancelled, layoutInWorker } from "../../state/analysis-worker-client";
+
+type LayoutRequest = Parameters<typeof layoutInWorker>[0];
+
+/** Place a graph where there is no Worker. The job is loaded on use because it
+ * brings in Dagre, which a page with a Worker never runs. */
+const layoutHere = async ({ graph, graphPx, views }: LayoutRequest): Promise<BaseGraphLayout> =>
+  (await import("../../worker/layout-jobs")).layoutArtifact(graph, graphPx, views);
 
 /** Commit only the current layout request. Keep the previous placement usable
  * while a remap runs, and isolate it from the plan/reuse worker queue. `views`
@@ -16,11 +22,6 @@ export function useGraphLayout(
   views: Record<string, CardShapeView>,
 ) {
   const needsLayout = !!graph && (!defaultLayout || Object.keys(views).length > 0);
-  const workerEnabled = analysisWorkerAvailable();
-  const synchronous = useMemo(
-    () => graph && needsLayout && !workerEnabled ? layoutArtifact(graph, graphPx, views) : null,
-    [graph, needsLayout, workerEnabled, graphPx, views],
-  );
   type Request = { graph: ResolvedGraph; views: typeof views; graphPx: number };
   const [completed, setCompleted] = useState<(Request & { layout: BaseGraphLayout }) | null>(null);
   const [failed, setFailed] = useState<(Request & { message: string }) | null>(null);
@@ -28,11 +29,12 @@ export function useGraphLayout(
   const matches = (request: Request | null) => request?.graph === graph && request.views === views && request.graphPx === graphPx;
 
   useEffect(() => {
-    if (!graph || !needsLayout || !workerEnabled) return;
+    if (!graph || !needsLayout) return;
     let live = true;
     const request = { graph, views, graphPx };
     setFailed(null);
-    void layoutInWorker({ ...request, graphId }).then((layout) => {
+    const place = analysisWorkerAvailable() ? layoutInWorker : layoutHere;
+    void place({ ...request, graphId }).then((layout) => {
       if (live) setCompleted({ ...request, layout });
     }).catch((error: unknown) => {
       if (!live) return;
@@ -40,11 +42,11 @@ export function useGraphLayout(
       else setFailed({ ...request, message: error instanceof Error ? error.message : String(error) });
     });
     return () => { live = false; cancelLayout(); };
-  }, [graph, needsLayout, workerEnabled, graphId, graphPx, views, attempt]);
+  }, [graph, needsLayout, graphId, graphPx, views, attempt]);
 
   return {
-    layout: synchronous ?? (needsLayout && completed?.graph === graph ? completed.layout : defaultLayout),
-    pending: workerEnabled && needsLayout && !matches(completed) && !matches(failed),
+    layout: needsLayout && completed?.graph === graph ? completed.layout : defaultLayout,
+    pending: needsLayout && !matches(completed) && !matches(failed),
     error: matches(failed) ? failed!.message : null,
   };
 }

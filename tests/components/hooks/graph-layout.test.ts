@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { useGraphLayout } from "../../../src/components/hooks/useGraphLayout";
-import * as jobs from "../../../src/worker/analysis-jobs";
+import * as jobs from "../../../src/worker/layout-jobs";
 
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
@@ -23,19 +23,21 @@ describe("graph layout render", () => {
     expect(layout).not.toHaveBeenCalled();
   });
 
-  it("retains deterministic layout for headless callers without Worker support", () => {
+  it("reports a page without Worker support as pending until the job has run", () => {
     const compiled = jobs.compileArtifact("X = Tensor(4, 32, 256)\nY = relu(X)\n");
     if (!compiled.ok) throw new Error(compiled.diagnostics[0].message);
     const { resolved, artifact } = compiled;
     vi.stubGlobal("Worker", undefined);
-    const views = { X: { axes: [0, 1] as [number, number] } };
-    const expected = jobs.layoutArtifact(resolved, artifact.graphPx, views);
-    function Probe() {
-      const state = useGraphLayout(resolved, null, null, artifact.graphPx, views);
-      expect(state.layout).toEqual(expected);
-      expect(state.pending).toBe(false);
+    const seen: ReturnType<typeof useGraphLayout>[] = [];
+    function Probe({ layout }: { layout: typeof artifact.layout | null }) {
+      seen.push(useGraphLayout(resolved, layout, null, artifact.graphPx, {}));
       return null;
     }
-    renderToStaticMarkup(createElement(Probe));
+    renderToStaticMarkup(createElement(Probe, { layout: null }));
+    renderToStaticMarkup(createElement(Probe, { layout: artifact.layout }));
+    expect(seen).toEqual([
+      { layout: null, pending: true, error: null },
+      { layout: artifact.layout, pending: false, error: null },
+    ]);
   });
 });

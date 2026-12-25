@@ -3,48 +3,7 @@ import { planReport, taskSupplyOf, type PlanReport } from "../core/plan/interfac
 import { familyOf, tilePlan, type TaskRef } from "../core/plan/plan";
 import { familyReplay, type FamilyReplay } from "../core/plan/replay";
 import { type Sweep, type SweepOptions, sweepPlans } from "../core/plan/sweep";
-import { tryCompileDSL, type CompilerDiagnostic } from "../parse/compiler";
-import type { CompileArtifact, PlanRestoreArtifact, PlanRestoreRequest } from "./analysis-protocol";
-import { tensorCardSize, type CardShapeView } from "../view/tensor/card-size";
-import { buildBaseGraphLayout } from "../view/graph/graph-scene";
-import { graphScale, planeExtents } from "../view/tensor/tiling";
-import { viewAxes } from "../view/tensor/tensor-view";
-
-const graphPlanes = (resolved: ResolvedGraph): { rows: number; cols: number }[] =>
-  Object.values(resolved.tensors).map((tensor) => {
-    const shape = tensor.resolved;
-    const { rowAxis, colAxis } = viewAxes(shape);
-    return planeExtents(shape, rowAxis, colAxis);
-  });
-
-/** Structural placement for a graph's card footprints: each card's chosen
- * plane and hidden-axis reading, keyed by tensor, default when absent. This job
- * uses no selection or viewport state and can run independently of query
- * analysis. */
-export function layoutArtifact(
-  graph: ResolvedGraph,
-  graphPx: number,
-  views: Record<string, CardShapeView> = {},
-) {
-  return buildBaseGraphLayout(graph, (tensor) => tensorCardSize(tensor, graphPx, views[tensor.id]));
-}
-
-/** Compile, infer, and structurally lay out a graph. Safe to call in a Worker
- * because every returned field is structured-cloneable. */
-export function compileArtifact(source: string):
-  | { ok: true; artifact: CompileArtifact; resolved: ResolvedGraph }
-  | { ok: false; diagnostics: CompilerDiagnostic[] } {
-  const result = tryCompileDSL(source);
-  if (!result.ok) return result;
-  const { graph, resolved } = result.program;
-  const graphPx = graphScale(graphPlanes(resolved));
-  const layout = layoutArtifact(resolved, graphPx);
-  return {
-    ok: true,
-    resolved,
-    artifact: { graph, resolved, graphPx, layout, warnings: result.program.warnings },
-  };
-}
+import type { PlanRestoreArtifact, PlanRestoreRequest } from "./analysis-protocol";
 
 export function planArtifact(
   graph: ResolvedGraph,

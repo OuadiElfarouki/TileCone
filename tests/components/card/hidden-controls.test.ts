@@ -16,6 +16,7 @@ vi.mock("react", async (original) => {
     ...actual,
     useState: (value: unknown) => [value, () => {}],
     useMemo: (factory: () => unknown) => factory(),
+    useCallback: (fn: unknown) => fn,
     useRef: (value: unknown) => ({ current: value === null && probe.refs < 2
       ? probe.refs++ === 0 ? probe.front : probe.out : value }),
     useEffect: (callback: () => void, deps: unknown[]) => { probe.effects.push({ callback, deps }); },

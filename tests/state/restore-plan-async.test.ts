@@ -1,7 +1,8 @@
 /** Restore is a single compile-lane transaction, isolated from inspector queries. */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { compileArtifact, planArtifact, planRestoreArtifact } from "../../src/worker/analysis-jobs";
+import { planArtifact, planRestoreArtifact } from "../../src/worker/analysis-jobs";
+import { compileArtifact } from "../../src/worker/layout-jobs";
 import type { AnalysisRequest } from "../../src/worker/analysis-protocol";
 import { FakeWorker } from "./fake-worker";
 
@@ -177,5 +178,34 @@ describe("restoring a shared plan through the Worker", () => {
       expect(fallback).not.toHaveBeenCalled();
       expect(useStore.getState().planSupply?.producerGroups[0].count).toBe(100000000);
     } finally { fallback.mockRestore(); }
+  });
+
+  it("hands the graph from before an expansion back to the Worker under its own id", async () => {
+    const { useStore } = await import("../../src/state/store");
+    const S = () => useStore.getState();
+    const answered = new Set<number>();
+    const build = async (graphId: number, source: string) => {
+      const request = await pending("compile", answered);
+      const result = compileArtifact(source);
+      if (!result.ok) throw new Error(result.diagnostics[0].message);
+      request.worker.respond({ id: request.request.id, kind: "compile", result: { ok: true, graphId, artifact: result.artifact } });
+    };
+    const source = "X = Tensor(4, 8)\nY = softmax(X, axis=-1)\n";
+    const building = S().applyDSLAsync(source);
+    await build(21, source);
+    await building;
+    const original = S().resolved;
+
+    S().expandNodeInPlace(S().graph!.nodes[0].id);
+    const expansion = FakeWorker.instances.flatMap((w) => w.messages).filter((m) => m.kind === "compile").pop()!;
+    await build(22, (expansion as { source: string }).source);
+    await vi.waitFor(() => expect(S().workerGraphId).toBe(22));
+
+    S().undoWorkspace();
+    expect(S().resolved).toBe(original);
+    expect(S().workerGraphId).toBe(21);
+    const query = FakeWorker.instances.filter((w) => w.name === "tilecone-query" && !w.terminated);
+    expect(query).toHaveLength(1);
+    expect(query[0].messages).toMatchObject([{ kind: "register", graphId: 21 }]);
   });
 });

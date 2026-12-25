@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ViewModeBar } from "../../../src/components/chrome/ViewModeBar";
-import { canStartGraphPan } from "../../../src/components/graph/GraphView";
+import { canStartGraphPan } from "../../../src/components/graph/useGraphViewport";
 import { useStore } from "../../../src/state/store";
 import { canvasHint } from "../../../src/view/workspace";
 

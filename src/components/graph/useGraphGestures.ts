@@ -136,7 +136,7 @@ export function useGraphGestures({ sceneRef, baseLayoutRef, tfRef, movedRef, int
     setBlockedNode(null);
     setDragging(true);
     return true;
-  }, [setDragging]);
+  }, [setDragging, movedRef, sceneRef]);
 
   const cardPointRef = useRef<{ x: number; y: number } | null>(null);
   const applyCardMove = useCallback(() => {
@@ -165,7 +165,7 @@ export function useGraphGestures({ sceneRef, baseLayoutRef, tfRef, movedRef, int
     movedRef.current = true;
     drag.offset = { dx: drag.offset.dx + accepted.x, dy: drag.offset.dy + accepted.y };
     setNodeOffset(drag.key, drag.offset);
-  }, [setNodeOffset]);
+  }, [setNodeOffset, movedRef, tfRef]);
   const requestCardMove = useFrameThrottle(applyCardMove);
 
   const moveCard = useCallback((e: React.PointerEvent<HTMLElement>) => {
@@ -197,7 +197,7 @@ export function useGraphGestures({ sceneRef, baseLayoutRef, tfRef, movedRef, int
     setMovingNode(null);
     setBlockedNode(null);
     setDragging(false);
-  }, [applyCardMove, commitNodeMove, setDragging, setNodeOffset]);
+  }, [applyCardMove, commitNodeMove, setDragging, setNodeOffset, movedRef]);
 
   const resizePointRef = useRef<{ x: number; y: number } | null>(null);
   const applyResize = useCallback(() => {
@@ -212,7 +212,7 @@ export function useGraphGestures({ sceneRef, baseLayoutRef, tfRef, movedRef, int
     state.setCardGeometry(drag.id, scale, { dx: drag.beforeOffset.dx, dy: drag.beforeOffset.dy + rect.y - drag.placed.y }, false,
       { layout: drag.layout, from: drag.beforeOffsets });
     movedRef.current = true;
-  }, []);
+  }, [movedRef, tfRef]);
   const requestResize = useFrameThrottle(applyResize);
   const finishResize = useCallback((commit: boolean) => {
     const drag = resizeRef.current;
@@ -229,7 +229,7 @@ export function useGraphGestures({ sceneRef, baseLayoutRef, tfRef, movedRef, int
     }
     if (drag.host.hasPointerCapture(drag.pointerId)) drag.host.releasePointerCapture(drag.pointerId);
     setMovingNode(null); setBlockedNode(null); setDragging(false);
-  }, [applyResize, setDragging]);
+  }, [applyResize, setDragging, movedRef]);
   const resizeTarget = useCallback((id: string, corner: ResizeCorner): ResizeTarget | null => {
     const state = useStore.getState();
     const tensor = state.resolved?.tensors[id];
@@ -248,7 +248,7 @@ export function useGraphGestures({ sceneRef, baseLayoutRef, tfRef, movedRef, int
       beforeOffsets: state.nodeOffsets, layout,
       canvas: canvasSize(tensor.resolved, { ...cfg, scale: fromScale }, state.graphPx), measure,
     };
-  }, []);
+  }, [baseLayoutRef, sceneRef]);
 
   const startResize = useCallback((e: React.PointerEvent<HTMLElement>, id: string, corner: ResizeCorner) => {
     if (nodeDragRef.current || resizeRef.current) return;
@@ -259,7 +259,7 @@ export function useGraphGestures({ sceneRef, baseLayoutRef, tfRef, movedRef, int
       host: e.currentTarget, corner, start: { x: e.clientX, y: e.clientY }, viewportMovedBefore: movedRef.current };
     e.currentTarget.setPointerCapture(e.pointerId);
     setMovingNode(nodeKey("tensor", id)); setDragging(true);
-  }, [resizeTarget, setDragging]);
+  }, [resizeTarget, setDragging, movedRef]);
 
   const resizeByKey = useCallback((e: React.KeyboardEvent, id: string, corner: ResizeCorner) => {
     const delta = ARROW_DELTAS[e.key];
@@ -273,7 +273,7 @@ export function useGraphGestures({ sceneRef, baseLayoutRef, tfRef, movedRef, int
     state.setCardGeometry(id, scale, { dx: beforeOffset.dx, dy: beforeOffset.dy + measure(scale).y - placed.y }, !e.repeat,
       { layout, from: beforeOffsets });
     movedRef.current = true;
-  }, [resizeTarget]);
+  }, [resizeTarget, movedRef]);
 
   useEffect(() => {
     if (!interactive || resizeRef.current?.id !== resizingTensor) finishResize(false);
@@ -351,7 +351,7 @@ export function useGraphGestures({ sceneRef, baseLayoutRef, tfRef, movedRef, int
     movedRef.current = true;
     setNodeOffset(key, { dx: before.dx + accepted.x, dy: before.dy + accepted.y });
     commitNodeMove(key, before);
-  }, [commitNodeMove, setNodeOffset]);
+  }, [commitNodeMove, setNodeOffset, movedRef, sceneRef]);
 
   /** Blocked is feedback on the last attempt, so it belongs to the element that
    * made it: leaving clears it rather than leaving a stale mark behind. */

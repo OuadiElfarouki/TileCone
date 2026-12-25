@@ -3,7 +3,7 @@ import React, { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { useGraphGestures } from "../../../src/components/graph/useGraphGestures";
 import { useStore } from "../../../src/state/store";
-import { layoutArtifact } from "../../../src/worker/analysis-jobs";
+import { layoutArtifact } from "../../../src/worker/layout-jobs";
 import { buildGraphScene } from "../../../src/view/graph/graph-scene";
 import { displayedCards } from "../../../src/view/tensor/resize";
 import { cardShapeView, type CardShapeView } from "../../../src/view/tensor/card-size";

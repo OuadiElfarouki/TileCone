@@ -7,6 +7,7 @@ import { SidePanel } from "../../../src/components/chrome/SidePanel";
 import { useStore } from "../../../src/state/store";
 import { graphIsInteractive } from "../../../src/view/workspace";
 import { fromBox } from "../../../src/core/region";
+import { applyPlaced } from "./placed-graph";
 
 // Static rendering reads the current store rather than the server's initial snapshot.
 vi.mock("../../../src/state/store", async (original) => {
@@ -31,7 +32,7 @@ const findOperation = (node: ReactNode): React.HTMLAttributes<HTMLDivElement> | 
 };
 
 beforeEach(() => {
-  useStore.getState().applyDSL(SOURCE);
+  applyPlaced(SOURCE);
   useStore.getState().setSelection("Y", fromBox([{ lo: 0, hi: 2 }]), "replace");
   useStore.getState().setNodeOffset("t:X", { dx: 20, dy: 0 });
   useStore.getState().setInspectorTab("dependencies");
@@ -94,7 +95,7 @@ describe("inactive compiled graph", () => {
     expect(render(GraphView)).not.toContain('inert=""');
     expect(render(SidePanel)).toContain('class="operation-row');
     expect(render(Inspector)).toContain("Cost to compute");
-    useStore.getState().applyDSL("X = Tensor(4)\nZ = exp(X)\n");
+    applyPlaced("X = Tensor(4)\nZ = exp(X)\n");
     expect(graphIsInteractive(useStore.getState())).toBe(true);
     expect(render(GraphView)).not.toContain('class="graph-canvas inactive');
   });

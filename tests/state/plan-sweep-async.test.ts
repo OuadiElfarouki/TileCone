@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { compileArtifact, sweepArtifact } from "../../src/worker/analysis-jobs";
+import { sweepArtifact } from "../../src/worker/analysis-jobs";
+import { compileArtifact } from "../../src/worker/layout-jobs";
 import { FakeWorker } from "./fake-worker";
 
 const DSL = "A = Tensor(4, 4)\nB = Tensor(4, 4)\nY = matmul(A, B)\n";

@@ -1,5 +1,6 @@
 import type { ResolvedGraph } from "../core/graph";
-import { compileArtifact, layoutArtifact, planArtifact, planRestoreArtifact, replayArtifact, sweepArtifact } from "./analysis-jobs";
+import { planArtifact, planRestoreArtifact, replayArtifact, sweepArtifact } from "./analysis-jobs";
+import { compileArtifact, layoutArtifact } from "./layout-jobs";
 import type { AnalysisRequest, AnalysisResponse } from "./analysis-protocol";
 
 type WorkerHost = {

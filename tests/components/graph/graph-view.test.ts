@@ -2,18 +2,16 @@ import { isPrimaryPress } from "../../../src/components/pointer";
 import { compileDSL } from "../../../src/parse/compiler";
 import { focusOperation } from "../../../src/view/workspace";
 import { describe, expect, it } from "vitest";
+import { canSelectOperation, edgePresentation, visibleEntangledTensorIds } from "../../../src/components/graph/GraphView";
+import { canStartGraphPan } from "../../../src/components/graph/useGraphViewport";
 import {
-  canSelectOperation,
-  canStartGraphPan,
-  edgePresentation,
-  fittedTransform,
   centredOn,
+  fittedTransform,
   graphZoomBounds,
   isBackgroundClick,
   lowZoomBound,
   operandFrame,
-  visibleEntangledTensorIds,
-} from "../../../src/components/graph/GraphView";
+} from "../../../src/view/graph/viewport";
 
 const target = (blocked: boolean) => ({
   closest: (selector: string) => {

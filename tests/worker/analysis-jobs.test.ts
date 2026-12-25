@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { shapesOf } from "../../src/core/graph";
-import { compileArtifact, layoutArtifact, planArtifact, planRestoreArtifact, replayArtifact, sweepArtifact } from "../../src/worker/analysis-jobs";
+import { planArtifact, planRestoreArtifact, replayArtifact, sweepArtifact } from "../../src/worker/analysis-jobs";
+import { compileArtifact, layoutArtifact } from "../../src/worker/layout-jobs";
 import { box } from "../../src/core/region";
 
 const CHAIN = `A = Tensor(256, 256, dtype=float16)

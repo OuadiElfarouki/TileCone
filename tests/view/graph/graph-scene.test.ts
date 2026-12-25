@@ -1,10 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { resolveGraph } from "../../../src/core/graph";
-import {
-  buildBaseGraphLayout,
-  buildGraphScene,
-  type BaseGraphLayout,
-} from "../../../src/view/graph/graph-scene";
+import { buildBaseGraphLayout } from "../../../src/view/graph/base-layout";
+import { buildGraphScene, type BaseGraphLayout } from "../../../src/view/graph/graph-scene";
 import { WORLD_MARGIN } from "../../../src/view/graph/graph-geometry";
 import { G } from "../../corpus/harness";
 

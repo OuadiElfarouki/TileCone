@@ -1,19 +1,17 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { DTYPE_BYTES } from "../../core/dtypes";
 import { ResolvedTensor } from "../../core/graph";
 import { elementCount } from "../../core/shapes";
-import { DTYPE_BYTES } from "../../core/dtypes";
-import { useFrameThrottle } from "../hooks/useFrameThrottle";
-import { useDebounced } from "../hooks/useDebounced";
-import { Box, formatBoxIndices, fromBox, iv, subtract } from "../../core/region";
-import { CardCell, paintScale, elementFromEvent, gridGeometry, HeatPaint, Layer, PlanPaint } from "../../view/tensor/grid";
-import { displayTile } from "../../view/tensor/tiling";
-import { lensColor, lensReading, lensReadingText } from "../../view/reuse-lens";
-import { useLensPaint } from "./useLensPaint";
-import { drawGrid } from "./draw-grid";
-import { useDark, useStore } from "../../state/store";
-import { axisName, shapeLabel, shapeReadings } from "../../view/tensor/shape-label";
-import { OVERVIEW_SCALE, overviewTextScale } from "../../view/graph/overview-labels";
+import { useStore } from "../../state/store";
 import { formatBytes } from "../../view/format";
+import { OVERVIEW_SCALE, overviewTextScale } from "../../view/graph/overview-labels";
+import type { MenuHandlers } from "../../view/menu";
+import { viewTags } from "../../view/tensor/card-size";
+import { DECK_ROOM_PX, DECK_STEP_PX, deckSheets } from "../../view/tensor/deck";
+import { gridGeometry } from "../../view/tensor/grid";
+import { cardDisplayMenu, cardViewMenu, hiddenViewCfg, type CardViewAction, type CardViewChoice } from "../../view/tensor/menus";
+import type { ResizeCorner } from "../../view/tensor/resize";
+import { axisName, shapeLabel, shapeReadings } from "../../view/tensor/shape-label";
 import {
   axesWith,
   hiddenAxes,
@@ -22,43 +20,14 @@ import {
   sliceOrdinal,
   viewAxes,
 } from "../../view/tensor/tensor-view";
-import { cardDisplayMenu, cardViewMenu, hiddenViewCfg, type CardViewAction, type CardViewChoice } from "../../view/tensor/menus";
+import { graphIsInteractive, layoutMovable } from "../../view/workspace";
 import { OptionsMenu, useOptionsMenu } from "../chrome/OptionsMenu";
-import type { MenuHandlers } from "../../view/menu";
-import { viewTags } from "../../view/tensor/card-size";
-import type { ResizeCorner } from "../../view/tensor/resize";
-import { DECK_ROOM_PX, DECK_STEP_PX, deckSheets } from "../../view/tensor/deck";
-import { cancelDeal, deal, holdPicture, prefersStill } from "./deal";
-import { seedTile } from "../../view/tensor/tile-spec";
-import { graphIsInteractive, keyboardTile, layoutMovable, nextHue, partHue, partsOn } from "../../view/workspace";
-import { tilesBox } from "../../core/plan/tile-family";
-import { buildPlanPaint, buildLayers, composeCardLayers } from "../../view/tensor/layers";
-import {
-  CellDrag,
-  dragAt,
-  dragMoved,
-  planGesture,
-  planElementFromCell,
-  samePanel,
-  selectionBoxFromDrag,
-  visibleApproximation,
-} from "../../view/tensor/gesture";
-import { buildReplayPaint } from "../../view/tensor/replay-paint";
-import { isPrimaryPress } from "../pointer";
 import { CardScaleDialog } from "./CardScaleDialog";
+import { useCardGesture } from "./useCardGesture";
+import { useCardPaint } from "./useCardPaint";
+import { useLensPaint } from "./useLensPaint";
 
 export { cardSize } from "../../view/tensor/card-size";
-
-/**
- * How long the view must hold still before a card re-rasterises, in ms.
- *
- * Long enough that a continuous wheel gesture rasterises once at its end
- * rather than at each of the 32 paint buckets in an octave, short enough that
- * the sharper raster arrives while the reader is still looking at what they
- * zoomed to. Between the two the CSS transform scales the existing raster, so
- * the picture is never absent, only briefly softer.
- */
-export const ZOOM_SETTLE_MS = 140;
 
 function TensorCardView({
   tensor,
@@ -90,8 +59,7 @@ function TensorCardView({
   const graph = useStore((s) => s.resolved);
   const [scaleEditor, setScaleEditor] = useState<number | null>(null);
   useEffect(() => { setScaleEditor(null); }, [graph, interactive]);
-  const storedCfg = useStore((s) => s.viewCfgs[tensor.id]);
-  const cfg = storedCfg;
+  const cfg = useStore((s) => s.viewCfgs[tensor.id]);
   const setViewCfg = useStore((s) => s.setViewCfg);
   const setViewAxes = useStore((s) => s.setViewAxes);
   const resizing = useStore((s) => s.resizingTensor === tensor.id);
@@ -99,93 +67,17 @@ function TensorCardView({
   /** How the tensor is drawn is its own setting, so it is changed here, on the
    *  card, from a right-click rather than from the inspected tile's table. */
   const viewMenu = useOptionsMenu(interactive);
-  const selection = useStore((s) => s.selection);
-  const backwardRes = useStore((s) => s.backwardRes);
-  const forwardRes = useStore((s) => s.forwardRes);
-  // Subscribe only to this tensor's preview entry. A hover query can touch a
-  // subset of the graph; cards outside it retain `undefined` and do not render.
-  const prev = useStore((s) => s.preview?.backward?.tensors.get(tensor.id));
-  const prevForward = useStore((s) => s.preview?.forward?.tensors.get(tensor.id));
-  /**
-   * The scale this card is rasterised for, which trails the scale it is shown
-   * at while the view is moving.
-   *
-   * Zoom changes both of the paint inputs - the backing-store multiplier and
-   * the fine paint bucket - and a wheel gesture crosses 32 buckets per octave,
-   * so following it live re-rasterised every card in the graph dozens of times
-   * for one gesture. The CSS transform scales what is already drawn in the
-   * meantime, so nothing disappears; the raster catches up once the view
-   * stops. The first value is taken as it arrives, so a card is never blank
-   * and a headless caller sees exactly what it always did.
-   */
-  const [paintAt, setPaintAt] = useState({ view: viewScale, render: renderScale });
-  const settlePaint = useDebounced(setPaintAt, ZOOM_SETTLE_MS);
-  useEffect(() => {
-    if (paintAt.view === viewScale && paintAt.render === renderScale) return;
-    settlePaint({ view: viewScale, render: renderScale });
-  }, [viewScale, renderScale, paintAt, settlePaint]);
-  const drawScale = paintScale(paintAt.view);
-  const paintRenderScale = paintAt.render;
-  const setSelection = useStore((s) => s.setSelection);
-  const setPreviewBox = useStore((s) => s.setPreviewBox);
-  const perBox = useStore((s) => s.perBox);
-  const focusedBox = useStore((s) => s.focusedBox);
-  const keyTile = useStore(keyboardTile);
-  const hiddenBoxes = useStore((s) => s.hiddenBoxes);
-  const direction = useStore((s) => s.direction);
-  const snapToGrid = useStore((s) => s.snapToGrid);
   const axisMode = useStore((s) => s.axisMode);
   const tileScale = useStore((s) => s.tileScale);
   const graphPx = useStore((s) => s.graphPx);
-  const setDragging = useStore((s) => s.setDragging);
-  const showEntangled = useStore((s) => s.showEntangled);
-  const entangledAll = useStore((s) => s.entangled);
-  const inspectorTab = useStore((s) => s.inspectorTab);
-  const planView = inspectorTab === "plan";
-  // Only the family's tensor and the ones some replayed task reaches repaint
-  // on each frame. Unrelated cards keep selecting null and React.memo can
-  // leave their canvases alone. The replay belongs to the Plan view, whose
-  // paint it overlays.
-  const replayPlayback = useStore((s) => {
-    const playback = s.replayPlayback;
-    return playback && s.inspectorTab === "plan" && (
-      playback.replay.task.tensorId === tensor.id ||
-      playback.replay.frames.some((frame) => frame.reach.has(tensor.id))
-    ) ? playback : null;
-  });
+  const planView = useStore((s) => s.inspectorTab === "plan");
   const plan = useStore((s) => s.plan);
-  const planSupply = useStore((s) => s.planSupply);
-  /** The step of the inspected task being shown, while it is still that task
-   * of that plan: what it reaches on this tensor, and whether one is shown. */
-  const stepping = useStore((s) =>
-    s.inspectorTab === "plan" && !!s.planStep && s.planStep.plan === s.plan && s.planStep.task === s.planTask
-  );
-  const stepRegion = useStore((s) =>
-    s.inspectorTab === "plan" && s.planStep && s.planStep.plan === s.plan && s.planStep.task === s.planTask
-      ? s.planStep.reach.get(tensor.id) ?? null
-      : null
-  );
-  /** The tasks of this tensor a lineage row in the Plan view points at. */
-  const lineage = useStore((s) =>
-    s.inspectorTab === "plan" && s.lineageFocus?.tensorId === tensor.id ? s.lineageFocus : null
-  );
   /** The reuse lens, when it is on this card: counts take the place of cones. */
   const lens = useLensPaint(tensor.id);
   const setReuseLens = useStore((s) => s.setReuseLens);
-  const planTaskAt = useStore((s) => s.planTaskAt);
-  const setPlanTileAt = useStore((s) => s.setPlanTileAt);
-
   const canvasRef = useRef<HTMLCanvasElement>(null);
   /** The picture from before a slice change, which the deal carries away. */
   const outRef = useRef<HTMLCanvasElement>(null);
-  /** The slice last drawn, so a redraw knows whether it is a deal. */
-  const dealtRef = useRef<number | null>(null);
-  const previewKeyRef = useRef<string | null>(null);
-  const [drag, setDrag] = useState<CellDrag | null>(null);
-  const [hover, setHover] = useState<string | null>(null);
-  /** The element under the pointer: the Plan view outlines the tile a click takes. */
-  const [hoverCell, setHoverCell] = useState<CardCell | null>(null);
-
   const geom = useMemo(
     () => gridGeometry(shape, cfg, tileScale, graphPx),
     [shape, cfg, tileScale, graphPx]
@@ -197,352 +89,11 @@ function TensorCardView({
   const ordinal = sliceOrdinal(shape, cfg);
   const sheets = slicing ? deckSheets(ordinal.index, ordinal.count) : 0;
 
-  const parts = useMemo(() => partsOn(selection, tensor.id), [selection, tensor.id]);
-  const hues = useMemo(
-    () => selection?.parts.map((_, index) => partHue(selection.parts, index)) ?? [],
-    [selection]
-  );
-  const newHue = useMemo(() => nextHue(selection?.parts ?? []), [selection]);
-  /* One entry per (part, meeting operation) that lands on this card. A part can
-     be entangled with this tensor at more than one node, and those are separate
-     facts, so they are separate layers rather than a union. */
-  const entangled = useMemo(
-    () =>
-      entangledAll?.flatMap((forPart, index) =>
-        forPart
-          .filter((e) => e.tensorId === tensor.id)
-          .map((e) => ({ index, region: e.region }))
-      ) ?? [],
-    [entangledAll, tensor.id]
-  );
-  const isSelected = parts.length > 0;
-  const back = backwardRes?.tensors.get(tensor.id);
-  const fwd = forwardRes?.tensors.get(tensor.id);
-  const dark = useDark();
-
-  /** The extents a click would divide this tensor at while it is untiled. */
-  const planProposal = useMemo(
-    () => seedTile(shape, cfg, displayTile(shape, tileScale)),
-    [shape, cfg, tileScale]
-  );
-
-  const commitPlan = (d: CellDrag) => {
-    if (!tensor.producer) return;
-    const gesture = planGesture(shape, cfg, geom, d, !!plan?.families.has(tensor.id));
-    if (gesture.kind === "inspect") planTaskAt(tensor.id, gesture.element);
-    else setPlanTileAt(tensor.id, gesture.tile, gesture.element);
-  };
-
-  /** The tile the pointer is over, or the band being dragged, in the Plan view. */
-  const planPointer = useMemo(() => {
-    if (!planView || !tensor.producer) return null;
-    const tiled = !!plan?.families.get(tensor.id);
-    const moved = drag && dragMoved(drag);
-    // The tile as it will commit. A tensor that already has a tiling cannot be
-    // redrawn, so a drag over one previews the task it will inspect, not a band.
-    if (drag && moved && !tiled) return fromBox(selectionBoxFromDrag(shape, cfg, geom, drag, true));
-    const cell = drag ? { row: drag.r0, col: drag.c0, panel: drag.p0 } : hoverCell;
-    if (!cell) return null;
-    const extents = plan?.families.get(tensor.id)?.tile ?? planProposal;
-    const element = planElementFromCell(shape, cfg, geom, cell);
-    return fromBox(
-      element.map((index, axis) => {
-        const lo = Math.floor(index / extents[axis]) * extents[axis];
-        return iv(lo, Math.min(lo + extents[axis], shape[axis]));
-      })
-    );
-  }, [planView, tensor.producer, tensor.id, drag, hoverCell, plan, planProposal, shape, cfg, geom]);
-
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    if (!rasterize) {
-      // Setting dimensions releases the previous backing store. Keep the DOM
-      // canvas and its CSS geometry for focus, gestures, and graph placement.
-      if (canvas.width !== 0) canvas.width = 0;
-      if (canvas.height !== 0) canvas.height = 0;
-      cancelDeal(canvas, outRef.current);
-      dealtRef.current = null;
-      return;
-    }
-    let layers: Layer[];
-    let paint: PlanPaint | undefined;
-    const dragRegion = drag ? fromBox(dragToBox(drag)) : null;
-    // The box a click here would take, outlined; the Plan view has its own.
-    const hoverRegion = !planView && !drag && hoverCell && interactive
-      ? fromBox(dragToBox(dragAt(hoverCell)))
-      : null;
-    if (planView) {
-      const planned = buildPlanPaint({
-        tensorId: tensor.id,
-        rowAxis,
-        colAxis,
-        dark,
-        plan,
-        supply: planSupply,
-        proposed: tensor.producer ? planProposal : null,
-        pointer: planPointer,
-        recede: replayPlayback?.opacity ?? 0,
-        step: stepRegion,
-        stepping,
-      });
-      layers = planned.layers;
-      paint = planned.paint;
-      // A lineage row being pointed at outlines the tasks it names here, in
-      // place of the inspected task's direct producers: solid where a task is
-      // reached for certain, dashed where it is only possible. The two sets
-      // are kept apart, since the strokes are translucent and would compound.
-      const lineageFamily = lineage && plan?.families.get(tensor.id);
-      if (lineage && lineageFamily)
-        paint = {
-          ...paint,
-          tiles: [
-            ...lineage.definite.boxes.map((b) => ({ box: tilesBox(lineageFamily, b), definite: true })),
-            ...subtract(lineage.coordinates, lineage.definite).boxes
-              .map((b) => ({ box: tilesBox(lineageFamily, b), definite: false })),
-          ],
-        };
-    } else {
-      layers = buildLayers({
-        tensorId: tensor.id,
-        dark,
-        direction,
-        isSelected,
-        parts,
-        partCount: selection?.parts.length ?? 0,
-        hues,
-        nextHue: newHue,
-        perBox,
-        hiddenBoxes,
-        focusedBox,
-        keyTile,
-        back,
-        fwd,
-        prev,
-        prevForward,
-        dragRegion,
-        hoverRegion,
-        entangled,
-        showEntangled,
-      });
-    }
-
-    // Under the reuse lens this card shows counts instead of cones and
-    // replay fills; its tiles keep their outlines (`composeCardLayers`).
-    const heat: HeatPaint | undefined = lens?.complete
-      ? { pieces: lens.pieces.map((p) => ({ box: p.box, color: lensColor(p.count, lens.max, dark) })), hatch: !lens.exact }
-      : undefined;
-    const replayed = replayPlayback && !lens
-      ? buildReplayPaint({ tensorId: tensor.id, dark, playback: replayPlayback })
-      : null;
-    // The run's producer tiles take the place of the inspected task's, in
-    // the same neutral outline.
-    if (paint && replayed?.tiles.length) paint = { ...paint, tiles: replayed.tiles };
-    layers = composeCardLayers({
-      layers,
-      replay: replayed?.layers ?? [],
-      lens: !!lens,
-      gesture: planView ? planPointer : dragRegion ?? hoverRegion,
-    });
-    // A redraw that changes the slice shown is a deal. Hold the old picture
-    // before it is painted over, so it can leave while the new one arrives.
-    const last = dealtRef.current;
-    dealtRef.current = slicing ? ordinal.index : null;
-    const way = slicing && last !== null && last !== ordinal.index && !prefersStill()
-      ? (Math.sign(ordinal.index - last) as 1 | -1)
-      : 0;
-    const out = outRef.current;
-    const held = way !== 0 && !!out && holdPicture(canvas, out);
-    drawGrid(canvas, shape, cfg, geom, layers, dark, paintRenderScale, drawScale, paint, rasterPixels, heat);
-    if (held && out) return deal(canvas, out, way as 1 | -1);
-  }, [
-    slicing,
-    ordinal.index,
-    back,
-    rasterize,
-    rasterPixels,
-    cfg,
-    dark,
-    direction,
-    drag,
-    entangled,
-    showEntangled,
-    focusedBox,
-    keyTile,
-    fwd,
-    geom,
-    hiddenBoxes,
-    isSelected,
-    replayPlayback,
-    lens,
-    parts,
-    hues,
-    newHue,
-    perBox,
-    drawScale,
-    prev,
-    prevForward,
-    paintRenderScale,
-    selection?.parts.length,
-    shape,
-    snapToGrid,
-    tensor.id,
-    planView,
-    plan,
-    planSupply,
-    planPointer,
-    rowAxis,
-    colAxis,
-    planProposal,
-    tensor.producer,
-    hoverCell,
-    interactive,
-    lineage,
-    stepRegion,
-    stepping,
-  ]);
-
-  useEffect(() => {
-    if (!drag) return;
-    setDragging(true);
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
-      e.preventDefault();
-      setDrag(null); // abandon the rubber-band; the selection is left untouched
-      setDragging(false);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => {
-      window.removeEventListener("keydown", onKey);
-      setDragging(false);
-    };
-  }, [drag, setDragging]);
-
-  /** Drag rectangle in tile-cell coordinates -> element-space box. */
-  function dragToBox(d: CellDrag): Box {
-    // The drag is tracked in elements; snapping is a presentation choice applied
-    // at the end, so turning it off costs no precision that was ever available.
-    return selectionBoxFromDrag(shape, cfg, geom, d, snapToGrid);
-  }
-
-  /** Direct drawing adds by default; Alt turns the gesture into subtraction. */
-  function composeOf(e: React.MouseEvent): "union" | "subtract" | undefined {
-    if (e.altKey) return "subtract";
-    if (e.shiftKey) return "union";
-    return undefined;
-  }
-
-  function commit(box: Box, e: React.MouseEvent) {
-    setSelection(tensor.id, fromBox(box), composeOf(e));
-  }
-
-  /* The preview runs a full dependency query, and pointer events outrun frames
-     by an order of magnitude on a high-polling-rate mouse. Only the last
-     position in a frame can be seen, so only that one is computed.
-     Every preview update goes through this, clears included: a clear that
-     bypassed it would be overtaken by a move still pending for the frame. */
-  const requestPreview = useFrameThrottle((...args: Parameters<typeof setPreviewBox>) => {
-    if (args[0] === null || graphIsInteractive(useStore.getState())) setPreviewBox(...args);
+  const gesture = useCardGesture({ tensor, cfg, geom, canvasRef, interactive, planView, plan, lens });
+  const { isSelected, approximation } = useCardPaint({
+    tensor, cfg, geom, canvasRef, outRef, interactive, planView, plan, lens, gesture,
+    slice: slicing ? ordinal.index : null, viewScale, renderScale, rasterize, rasterPixels,
   });
-
-  useEffect(() => {
-    if (!interactive) {
-      setDrag(null);
-      setHover(null);
-      setHoverCell(null);
-      previewKeyRef.current = null;
-    }
-  }, [interactive]);
-
-  useEffect(() => {
-    setHover(null);
-    if (previewKeyRef.current !== null) {
-      previewKeyRef.current = null;
-      requestPreview(null);
-    }
-  }, [cfg, requestPreview]);
-
-  /**
-   * The Plan view takes a click as "inspect the task here". The element is
-   * resolved as an unsnapped one-element selection, so the task named is the
-   * one under the pointer even when the plan lattice differs from the display
-   * lattice. An untiled produced tensor is tiled first, at the displayed tile
-   * on the visible axes and one element on the others: one task per hidden-axis
-   * index, as a kernel grid usually assigns batch and head.
-   */
-  const onPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (!graphIsInteractive(useStore.getState())) return;
-    if (!isPrimaryPress(e)) return;
-    const cell = elementFromEvent(e, canvasRef.current!, geom);
-    if (!cell) return;
-    e.preventDefault();
-    if (planView && !tensor.producer) return; // a graph input has no tasks to divide
-    (e.target as HTMLElement).setPointerCapture(e.pointerId);
-    if (previewKeyRef.current !== null) requestPreview(null);
-    previewKeyRef.current = null;
-    setDrag(dragAt(cell));
-  };
-
-  const onPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (!graphIsInteractive(useStore.getState())) return;
-    const cell = elementFromEvent(e, canvasRef.current!, geom);
-    // Only a change of cell changes anything drawn. Pointer events outrun the
-    // cells they land in by an order of magnitude on a large card, and a fresh
-    // object for the same cell repainted the canvas for a picture identical to
-    // the one already on it.
-    if (drag && cell && (cell.row !== drag.r1 || cell.col !== drag.c1 || !samePanel(cell.panel, drag.p1)))
-      setDrag({ ...drag, r1: cell.row, c1: cell.col, p1: cell.panel });
-    if (cell) {
-      // A hover is the click that has not happened yet. Both the readout and the
-      // preview cone are therefore built from the box that click would commit,
-      // by the same function the commit uses, so neither can drift from it.
-      const box = dragToBox(dragAt(cell));
-      const key = formatBoxIndices(box);
-      if (lens) {
-        // Under the lens the reading is the element's count, so the position
-        // is the element's too, not the tile a click would take.
-        const element = selectionBoxFromDrag(shape, cfg, geom, dragAt(cell), false);
-        setHover(`(${formatBoxIndices(element)}) · ${
-          lens.complete ? lensReadingText(lensReading(lens, element)) : "counts too fine to draw"
-        }`);
-      } else setHover(`(${key})`);
-      setHoverCell((current) =>
-        current && current.row === cell.row && current.col === cell.col && samePanel(current.panel, cell.panel)
-          ? current
-          : cell
-      );
-      if (planView) return; // the Plan view has no cone preview
-      if (!drag && previewKeyRef.current !== key) {
-        previewKeyRef.current = key;
-        requestPreview(tensor.id, box, storedCfg);
-      }
-    } else {
-      setHover(null);
-      if (previewKeyRef.current !== null) requestPreview(null);
-      previewKeyRef.current = null;
-    }
-  };
-
-  const onPointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (!drag) return;
-    setDrag(null);
-    if (!graphIsInteractive(useStore.getState())) return;
-    if (planView) return commitPlan(drag);
-    commit(dragToBox(drag), e);
-  };
-
-  const cancelPointerDrag = () => {
-    if (!drag) return;
-    setDrag(null);
-    setDragging(false);
-  };
-
-  const onLeave = () => {
-    setHover(null);
-    setHoverCell(null);
-    if (previewKeyRef.current !== null) requestPreview(null);
-    previewKeyRef.current = null;
-  };
 
   const totalBytes = elementCount(shape) * DTYPE_BYTES[tensor.dtype];
   const nameOf = (ax: number) => axisName(tensor, ax);
@@ -555,7 +106,7 @@ function TensorCardView({
       resetSize: () => useStore.getState().setCardScale(tensor.id, 1),
       setSize: () => {
         useStore.getState().setResizingTensor(null);
-        setScaleEditor(storedCfg.scale ?? 1);
+        setScaleEditor(cfg.scale ?? 1);
       },
       makeRoom: () => onMakeRoom?.(tensor.id),
     },
@@ -599,25 +150,7 @@ function TensorCardView({
    * reserves the label's width, so detail changes re-rasterise in place (C4).
    */
   const roleTag = tensor.producer ? null : tensor.role === "weight" ? "weight" : "input";
-  // Exactness is carried by hatching on the canvas; this repeats it in the
-  // header because an over-approximation must never be mistakable for ground
-  // truth, and hatching is easy to miss on a small or sparsely covered card.
-  const planDemand = planView
-    ? [...(planSupply?.demand ?? []), ...(planSupply?.computes ?? [])].filter((d) => d.tensorId === tensor.id)
-    : [];
   const planFamily = planView ? plan?.families.get(tensor.id) : undefined;
-  const approximation = planView
-    ? visibleApproximation(...planDemand.map((d) => d.region))
-    : visibleApproximation(
-    back?.region,
-    fwd?.region,
-    ...(showEntangled
-      ? entangled
-          .filter(({ index }) => !hiddenBoxes.has(index))
-          .map(({ region }) => region)
-      : [])
-  );
-
   // While its menu or size dialog is open, the card shows it is the one being
   // set up, in the grey a card takes while pointed at to move.
   const settingUp = (!!viewMenu.anchor || scaleEditor !== null) && interactive;
@@ -810,12 +343,7 @@ function TensorCardView({
           ref={canvasRef}
           className="tc-front"
           style={{ width: geom.canvasW, height: geom.canvasH, cursor: "crosshair" }}
-          onPointerDown={onPointerDown}
-          onPointerMove={onPointerMove}
-          onPointerUp={onPointerUp}
-          onPointerCancel={cancelPointerDrag}
-          onLostPointerCapture={cancelPointerDrag}
-          onPointerLeave={onLeave}
+          {...gesture.handlers}
         />
         {resizing && onResizeStart && (["top", "bottom"] as const).map((corner) => (
           <button key={corner} className={`tc-resize-handle ${corner}`} data-card-resize={corner}
@@ -825,7 +353,7 @@ function TensorCardView({
             onPointerDown={(event) => onResizeStart(event, tensor.id, corner)}
             onKeyDown={(event) => onResizeKeyDown?.(event, tensor.id, corner)} />
         ))}
-        {hover && <div className="tc-tooltip">{hover}</div>}
+        {gesture.hover && <div className="tc-tooltip">{gesture.hover}</div>}
       </div>
     </div>
   );
