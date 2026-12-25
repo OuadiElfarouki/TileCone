@@ -27,3 +27,9 @@
    items' leading space collapses, so the column gap stands in for it. */
 .plan-time { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 0.3em; }
 .plan-time-term { white-space: nowrap; }
+
+.time-settings { margin: 8px 0 2px; font-size: var(--t-body); }
+.time-settings summary { cursor: pointer; color: var(--accent); }
+.plan-kept li { border-top: 1px solid var(--line); padding: 6px 0; }
+.plan-kept .plan-change { font-size: var(--t-body); line-height: 1.45; overflow-wrap: anywhere; }
+.saved-steps { flex-basis: 100%; color: var(--muted); font-size: var(--t-small); overflow-wrap: anywhere; }

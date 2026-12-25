@@ -261,6 +261,10 @@ export function ConeSection({
   const verdicts = contrib ? [...contrib.values()] : [];
   const partial = verdicts.filter((item) => item.partial).length;
   const completed = verdicts.length - partial;
+  const renderRow = (row: TensorReadout) => (
+    <ConeRow key={row.tensorId} row={row} direction={direction} hue={hue}
+      flags={flags.get(row.tensorId) ?? []} contribution={contrib?.get(row.tensorId)} attr={attr} />
+  );
 
   return (
     <section className="cone-section">
@@ -274,7 +278,8 @@ export function ConeSection({
         >
           <span className={`cone-key ${paint}`} aria-hidden />
           <span className="cone-arrow" aria-hidden>{arrow}</span>
-          <span>{title}</span>
+          <span>{direction === "backward" ? "What it needs" : "What it feeds"}</span>
+          <span className="sr-only"> ({title})</span>
         </button>
         <span className="rollup">
           {rows.length} tensor{rows.length === 1 ? "" : "s"}
@@ -294,17 +299,13 @@ export function ConeSection({
                   </span>
                 </div>
               )}
-              {group.rows.map((row) => (
-                <ConeRow
-                  key={row.tensorId}
-                  row={row}
-                  direction={direction}
-                  hue={hue}
-                  flags={flags.get(row.tensorId) ?? []}
-                  contribution={contrib?.get(row.tensorId)}
-                  attr={attr}
-                />
-              ))}
+              {group.rows.slice(0, 2).map(renderRow)}
+              {group.rows.length > 2 && (
+                <details className="cone-more">
+                  <summary>{group.rows.length - 2} more tensors</summary>
+                  {group.rows.slice(2).map(renderRow)}
+                </details>
+              )}
             </React.Fragment>
           ))
         ) : (

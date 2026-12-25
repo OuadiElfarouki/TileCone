@@ -77,41 +77,42 @@ export function PlanPanel({ replay }: { replay: PlanReplayControl }): React.Reac
 
   return (
     <div className="ins-tabpanel" role="region" id="ins-panel-plan" aria-labelledby="view-plan">
+      {plan && task && family && tensor && node && supply ? (
+        <div className="ins-section">
+          {/* Where this task was reached from, by following producer lists:
+              any step back returns there, Alt+← to the last. */}
+          {trail && (
+            <nav className="plan-trail" aria-label="followed from">
+              {trail.from.map((step, i) => (
+                <React.Fragment key={i}>
+                  <button
+                    className="mini"
+                    onClick={() => back(i)}
+                    title={i === trail.from.length - 1 ? "back to this task (Alt+←)" : "back to this task"}
+                  >
+                    {taskName(nameOf(step.tensorId), step.coord)}
+                  </button>
+                  <span className="muted" aria-hidden>›</span>
+                </React.Fragment>
+              ))}
+              <span className="muted">{taskName(tensor.name, task.coord)}</span>
+            </nav>
+          )}
+          <div className="ins-title">Task {taskName(tensor.name, task.coord)}</div>
+          <p className="plan-op">
+            <code>{`${tensor.name}[${formatBoxIndices(tileBox(family, task.coord))}]`}</code>
+            <span className="muted">
+              {" "}computed by {opLabel(node)} ·{" "}
+              <span title={supply.flops.reasons.join("; ") || undefined}>
+                {formatFigure(supply.flops, fmt)} FLOP
+              </span>
+            </span>
+          </p>
+        </div>
+      ) : null}
       <TiledTensors plan={plan} run={run} />
-      <PlanSweep />
       {plan && task && family && tensor && node && supply ? (
         <>
-          <div className="ins-section">
-            {/* Where this task was reached from, by following producer lists:
-                any step back returns there, Alt+← to the last. */}
-            {trail && (
-              <nav className="plan-trail" aria-label="followed from">
-                {trail.from.map((step, i) => (
-                  <React.Fragment key={i}>
-                    <button
-                      className="mini"
-                      onClick={() => back(i)}
-                      title={i === trail.from.length - 1 ? "back to this task (Alt+←)" : "back to this task"}
-                    >
-                      {taskName(nameOf(step.tensorId), step.coord)}
-                    </button>
-                    <span className="muted" aria-hidden>›</span>
-                  </React.Fragment>
-                ))}
-                <span className="muted">{taskName(tensor.name, task.coord)}</span>
-              </nav>
-            )}
-            <div className="ins-title">Task {taskName(tensor.name, task.coord)}</div>
-            <p className="plan-op">
-              <code>{`${tensor.name}[${formatBoxIndices(tileBox(family, task.coord))}]`}</code>
-              <span className="muted">
-                {" "}computed by {opLabel(node)} ·{" "}
-                <span title={supply.flops.reasons.join("; ") || undefined}>
-                  {formatFigure(supply.flops, fmt)} FLOP
-                </span>
-              </span>
-            </p>
-          </div>
           <section className="ins-section">
             <div className="ins-title">
               <span className="cone-key needs" style={{ color: rgbCss(boxColor(0, dark)) }} aria-hidden />{" "}
@@ -148,6 +149,7 @@ export function PlanPanel({ replay }: { replay: PlanReplayControl }): React.Reac
           <FamilySection plan={plan} task={task} run={run} replay={replay} />
         </>
       ) : null}
+      <PlanSweep />
     </div>
   );
 }

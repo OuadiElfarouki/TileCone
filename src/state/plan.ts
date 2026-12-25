@@ -194,37 +194,40 @@ export function derivePlan(
   return { planTiles: valid, planSteps, planTask: kept, plan, planSupply: kept ? taskSupplyOf(plan, kept) : null };
 }
 
-/**
- * A kept plan from a tiling and its evaluation on the graph it is kept beside.
- *
- * Restoring a shared workspace builds its kept plans this way: the link names
- * tilings, and the figures are measured again rather than read from it. A
- * tiling the graph cannot total is refused, as `keepPlan` refuses to keep one,
- * and a tiling repeated in the list is refused, as `keepPlan` will not keep a
- * tiling twice.
- */
+/** Step choices change payloads even when the whole-plan totals agree. */
+export function samePlanConfiguration(
+  tilesA: Record<string, number[]>, stepsA: Record<string, StepSpec> | undefined,
+  tilesB: Record<string, number[]>, stepsB: Record<string, StepSpec> | undefined
+): boolean {
+  const meaningful = (steps: Record<string, StepSpec> | undefined) => Object.fromEntries(
+    Object.entries(steps ?? {}).filter(([, spec]) =>
+      Object.keys(spec.chunk ?? {}).length || spec.order?.length || spec.accumulator)
+  );
+  return sameTiles(tilesA, tilesB) && sameSteps(meaningful(stepsA), meaningful(stepsB));
+}
+
 export function restoredKeptPlans(
   tilings: readonly Record<string, number[]>[],
-  reports: readonly PlanReport[]
+  reports: readonly PlanReport[],
+  steps: readonly Record<string, StepSpec>[] = []
 ): KeptPlan[] {
-  validateKeptTilings(tilings);
+  validateKeptTilings(tilings, steps);
   return tilings.map((tiles, i) => {
     const { total, unwritten } = reports[i];
     if (!total) throw new Error("a kept tiling has no whole-plan figures on this graph");
-    return { id: i + 1, tiles: idRecord(tiles), total, unwritten };
+    return { id: i + 1, tiles: idRecord(tiles), steps: idRecord(steps[i]), total, unwritten };
   });
 }
 
-/**
- * The checks a list of kept tilings needs before any of them is evaluated: no
- * more than are kept, and none listed twice, as `keepPlan` enforces when
- * keeping. Whether each tiling fits the graph is checked where it is evaluated.
- */
-export function validateKeptTilings(tilings: readonly Record<string, number[]>[]): void {
+/** Check count, alignment and duplicate configurations before evaluation. */
+export function validateKeptTilings(
+  tilings: readonly Record<string, number[]>[], steps: readonly Record<string, StepSpec>[] = []
+): void {
   if (tilings.length > MAX_KEPT_PLANS) throw new Error(`at most ${MAX_KEPT_PLANS} plans are kept`);
+  if (steps.length && steps.length !== tilings.length) throw new Error("kept steps must match kept tilings");
   tilings.forEach((tiles, i) => {
-    if (tilings.slice(0, i).some((earlier) => sameTiles(earlier, tiles)))
-      throw new Error("a kept tiling is listed twice");
+    if (tilings.slice(0, i).some((earlier, j) => samePlanConfiguration(earlier, steps[j], tiles, steps[i])))
+      throw new Error("a kept plan is listed twice");
   });
 }
 

@@ -12,6 +12,7 @@ import {
   isBudget,
   isRates,
   MAX_KEPT_PLANS,
+  samePlanConfiguration,
   planTaskCount,
   presentRates,
   replayDepthOf,
@@ -403,11 +404,11 @@ export const planActions = (set: SetState, get: GetState): Pick<
   /* `report` is the evaluation of the current tiling (`planEvaluation`). It is
      an argument so a caller can keep a report it measured itself. */
   keepPlan: ({ total, unwritten }) => {
-    const { plan, planTiles, keptPlans } = get();
+    const { plan, planTiles, planSteps, keptPlans } = get();
     if (!plan || !total || keptPlans.length >= MAX_KEPT_PLANS) return;
-    if (keptPlans.some((kept) => sameTiles(kept.tiles, planTiles))) return;
+    if (keptPlans.some((kept) => samePlanConfiguration(kept.tiles, kept.steps, planTiles, planSteps))) return;
     const id = (keptPlans[keptPlans.length - 1]?.id ?? 0) + 1;
-    set({ keptPlans: [...keptPlans, { id, tiles: planTiles, total, unwritten }] });
+    set({ keptPlans: [...keptPlans, { id, tiles: planTiles, steps: planSteps, total, unwritten }] });
   },
 
   dropKeptPlan: (id) => {
@@ -420,7 +421,7 @@ export const planActions = (set: SetState, get: GetState): Pick<
     const state = get();
     const { resolved, planTask, planTiles } = state;
     const kept = state.keptPlans.find((k) => k.id === id);
-    if (!resolved || !kept || sameTiles(kept.tiles, planTiles)) return;
+    if (!resolved || !kept || samePlanConfiguration(kept.tiles, kept.steps, planTiles, state.planSteps)) return;
     // The inspected task moves to the kept tiling's tile holding its first
     // element, and is dropped when the kept plan does not tile its tensor.
     const tile = planTask ? kept.tiles[planTask.tensorId] : undefined;
@@ -436,7 +437,7 @@ export const planActions = (set: SetState, get: GetState): Pick<
         : null;
     set({
       workspaceHistory: recordWorkspace(state),
-      ...derivePlan(resolved, kept.tiles, task, state),
+      ...derivePlan(resolved, kept.tiles, task, state, kept.steps ?? {}),
     });
   },
 });

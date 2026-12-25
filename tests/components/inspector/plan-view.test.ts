@@ -325,7 +325,7 @@ describe("kept plans", () => {
   it("keeps the current tiling with its totals, once", () => {
     const report = reportOf();
     S().keepPlan(report);
-    expect(S().keptPlans).toEqual([{ id: 1, tiles: S().planTiles, total: report.total, unwritten: [] }]);
+    expect(S().keptPlans).toEqual([{ id: 1, tiles: S().planTiles, steps: {}, total: report.total, unwritten: [] }]);
     S().keepPlan(report); // the same tiling again
     expect(S().keptPlans).toHaveLength(1);
   });

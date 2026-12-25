@@ -316,6 +316,7 @@ export function restoredWorkspaceState(
   if (task) familyOf(checkedPlan, task);
   const restored = restoredPlan ?? planRestoreArtifact(resolved, {
     tiles: planTiles, task, kept: workspace.keptTilings ?? [],
+    steps: planSteps, keptSteps: workspace.keptSteps,
   });
   const plan = {
     planTiles, planSteps, planTask: task,
@@ -327,7 +328,7 @@ export function restoredWorkspaceState(
   return {
     ...base,
     ...plan,
-    keptPlans: restoredKeptPlans(workspace.keptTilings ?? [], restored.reports),
+    keptPlans: restoredKeptPlans(workspace.keptTilings ?? [], restored.reports, workspace.keptSteps),
     selectedOp: operationForTensor(
       resolved,
       plan.planTask?.tensorId ?? analysisGroup ?? checkedParts[checkedParts.length - 1]?.tensorId ?? null

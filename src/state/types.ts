@@ -28,11 +28,6 @@ import {
 import { WorkspaceSnapshot } from "./history";
 import type { StatedRates } from "./plan";
 
-/**
- * A plan kept for comparison: its tiling, the whole-plan work it was evaluated
- * to, and the graph outputs it does not write, whose work that total leaves out.
- */
-
 /** See `State.focusNode`. */
 export type FocusRequest =
   | { kind: "tensor"; id: string }
@@ -71,9 +66,11 @@ export type ReplayJob =
   | { status: "running"; plan: TilePlan; task: TaskRef; depth: number }
   | { status: "failed"; plan: TilePlan; task: TaskRef; depth: number; message: string };
 
+/** Keep the declarations and evaluated work together for comparison. */
 export type KeptPlan = {
   id: number;
   tiles: Record<string, number[]>;
+  steps?: Record<string, StepSpec>;
   total: Work;
   unwritten: readonly string[];
 };
@@ -120,6 +117,8 @@ export type WorkspaceRestore = {
    * again, so the caller supplies tilings and never figures.
    */
   keptTilings?: Record<string, number[]>[];
+  /** Step declarations aligned with keptTilings; absent entries mean no declarations. */
+  keptSteps?: Record<string, StepSpec>[];
   /** Open on the Plan view rather than whichever view is current. */
   planView?: boolean;
 };
@@ -419,8 +418,8 @@ export type State = {
   /**
    * Plans kept for comparison with the current one, oldest first, at most
    * `MAX_KEPT_PLANS`. Each holds the totals it was evaluated to; the graph
-   * cannot change under them, since replacing it clears them. Not workspace
-   * history, and not part of a share link.
+   * cannot change under them, since replacing it clears them. Links carry
+   * only the tilings and step declarations. Undo skips keeping and dropping.
    */
   keptPlans: KeptPlan[];
 
@@ -551,7 +550,7 @@ export type State = {
   keepPlan: (report: PlanReport) => void;
   /** Stop keeping a plan. */
   dropKeptPlan: (id: number) => void;
-  /** Make a kept plan's tiling the current one. Undoable. */
+  /** Restore a kept tiling and its step declarations. Undoable. */
   restoreKeptPlan: (id: number) => void;
   setFocusNode: (node: FocusRequest | null) => void;
   /** Light one row of the operations list, or clear it with `null`. */

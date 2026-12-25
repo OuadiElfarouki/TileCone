@@ -13,7 +13,6 @@ import {
   workCell,
   workCellTitle,
   workChange,
-  workDirection,
 } from "../../src/view/plan-work";
 
 const chain = () =>
@@ -129,27 +128,23 @@ describe("what a plan changes from a kept one", () => {
     expect(describeTilingChange({ Y: [64, 64] }, { Y: [64, 64] }, isOutput, name)).toEqual([]);
   });
 
-  it("says which exact figures are lower and higher, and compares no bounds", () => {
-    const written = planReport(tilePlan(chain(), { C: [64, 64], Y: [64, 64] })).total!;
-    const fused = planReport(tilePlan(chain(), { Y: [64, 64] })).total!;
-    const { lower, higher } = workDirection(written, fused);
-    expect(lower).toEqual(expect.arrayContaining(["tasks", "dependencies", "written"]));
-    expect(higher).toEqual(expect.arrayContaining(["FLOPs", "recomputed"]));
-    const bounded: Work = { ...fused, flops: { value: fused.flops.value!, status: "upper", reasons: ["test"] } };
-    const both = workDirection(written, bounded);
-    expect([...both.lower, ...both.higher]).not.toContain("FLOPs");
-  });
-
-  it("puts the decisions first and the figures after, in one sentence", () => {
-    const tiles = { C: [64, 64], Y: [64, 64] };
-    const written = planReport(tilePlan(chain(), tiles)).total!;
-    const fused = planReport(tilePlan(chain(), { Y: [64, 64] })).total!;
-    const text = describePlanChange("P1", { tiles, work: written }, { tiles: { Y: [64, 64] }, work: fused }, isOutput, name);
-    expect(text).toMatch(/^From P1, the current plan fuses C into its consumers\. Lower: [^.]*\. Higher: [^.]*recomputed[^.]*\.$/);
-    expect(describePlanChange("P1", { tiles, work: written }, { tiles: { Y: [64, 64] }, work: null }, isOutput, name))
-      .toBe("From P1, the current plan fuses C into its consumers.");
-    expect(describePlanChange("P2", { tiles, work: written }, { tiles, work: written }, isOutput, name))
-      .toBe("P2 is the current plan.");
+  it("explains measured differences and only shows a proven example of repetition", () => {
+    const graph = chain();
+    const snapshot = (tiles: Record<string, number[]>) => {
+      const plan = tilePlan(graph, tiles);
+      return { tiles, plan, work: planReport(plan).total! };
+    };
+    const written = snapshot({ C: [64, 64], Y: [64, 64] });
+    const fused = snapshot({ Y: [64, 64] });
+    const compare = (to: typeof fused) => describePlanChange("P1", written, to, isOutput, name);
+    expect(compare(fused)).toContain("Skipping the write of C saves 128.0 KB.");
+    expect(compare(fused)).toContain("Y (0, 0) and Y (0, 1) both compute C[0:64, 0:256]");
+    const upper = figure(42, "upper", ["test"]);
+    const bounded = compare({ ...fused, work: { ...fused.work, recomputed: upper, read: upper } });
+    expect(bounded).not.toMatch(/Tasks read|recomputed|both compute/);
+    const partial = compare(snapshot({ C: [64, 64] }));
+    expect(partial).toContain("Output coverage differs");
+    expect(partial).not.toMatch(/Writes|Tasks read|recomputed/);
   });
 });
 

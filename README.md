@@ -34,9 +34,9 @@ a SwiGLU block, MoE dispatch, and three worked experiments on tile size, fusion 
 **Dependencies** shows facts about the graph. Draw tiles on the tensor cards, on one tensor or
 several, and each relation gets its own mark: a solid fill for the Backward Cone, a ruling for the
 Forward Cone, a stipple for the Co-access Surface, and a dashed hatch for any region that is an
-over-approximation. The panel lists every tensor in each cone with its slice, its footprint and its
-distance, and notes the constraint each operation puts on tiling: the contraction that must be
-staged, the axis a softmax needs whole.
+over-approximation. **What it needs** and **What it feeds** show the first two tensors of each
+group immediately. Expand a longer group to see every tensor with its slice, footprint and
+distance. Dependency notes explain which contraction to stage or which axis a softmax needs whole.
 
 Forward Cone rows say whether the tile **completes** a downstream region or only **partly**
 contributes to it: a tile covering part of a contracted axis reaches an output without determining
@@ -67,13 +67,15 @@ From there the Plan view can:
 - divide a contraction's reduction into steps, show what one step reads and the accumulator it
   builds, and check the largest step against a byte budget you state. The laws behind those
   figures are shown as expressions, such as `2 · tile[M] · chunk[K] · tile[N]` FLOPs per step;
-- keep two plans beside the current one, with a line saying what changed ("fuses H into its
-  consumers and retiles Y 64×64 → 64×128") and which figures it lowered or raised;
+- keep two plans beside the current one, including chunks, loop order and accumulator dtype.
+  **Restore** brings back all those choices. Compare largest steps under the same budget, see
+  exact changes in logical reads, writes and recomputation, and, where available, see a pair
+  of tasks that compute the same intermediate slice;
 - search for the plans within the budget that no other plan beats on recomputed work, FLOPs, bytes moved
   and the size of the largest task and step;
-- given a FLOP rate and a bandwidth, give a lower bound on time. One of its terms is the largest
-  task: a plan cannot finish before it, so putting all the work in one task earns a bound that many
-  tasks would beat.
+- show a lower bound on time under **Time bound and hardware rates**. Enter a FLOP rate and
+  bandwidth to see the terms. One accounts for the largest task, since a plan cannot finish
+  before that task completes.
 
 These are logical figures for the plan as declared, not measured traffic: execution order,
 working sets and reductions split across tasks are not modelled.

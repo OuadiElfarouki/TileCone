@@ -49,8 +49,7 @@ export function EmptyPanel(): React.ReactElement {
             Co-access Surface
           </dt>
           <dd>
-            Everything on the same level as the tile that is co-accessed with it.
-            Not a hop along the graph; press <kbd>e</kbd> to show it.
+            Other operand elements combined with this tile in the same term, such as the entries of B multiplied by a selected row of A. Press <kbd>e</kbd> to show it.
           </dd>
         </div>
       </dl>

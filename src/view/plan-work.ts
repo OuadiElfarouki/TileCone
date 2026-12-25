@@ -7,6 +7,8 @@
 import { ratioFigure, type Figure } from "../core/metrics";
 import { producerPage, taskSupplyOf, type Work } from "../core/plan/interfaces";
 import type { TaskRef, TilePlan } from "../core/plan/plan";
+import { repeatedComputation } from "../core/plan/repetition";
+import { formatBoxIndices } from "../core/region";
 import { tileOrdinal } from "../core/plan/tile-family";
 import { FIGURE_MARK, fmt, formatBytes, formatFigure } from "./format";
 
@@ -136,45 +138,55 @@ export function describeTilingChange(
     });
 }
 
-/**
- * The rows whose figure is lower, and higher, in `to` than in `from`. Only
- * figures exact on both sides are compared: two bounds do not say which
- * quantity is the larger.
- */
-export function workDirection(from: Work, to: Work): { lower: string[]; higher: string[] } {
-  const lower: string[] = [];
-  const higher: string[] = [];
-  for (const row of WORK_ROWS) {
-    const a = row.figure(from);
-    const b = row.figure(to);
-    if (a.status !== "exact" || b.status !== "exact" || a.value === null || b.value === null) continue;
-    if (b.value < a.value) lower.push(row.label);
-    else if (b.value > a.value) higher.push(row.label);
-  }
-  return { lower, higher };
-}
-
-/**
- * A kept plan against the current one in a sentence: what the current plan
- * changes from it, then which figures that leaves lower and higher.
- */
+/** Only exact differences between plans producing the same outputs are
+ * actionable. A shared slice illustrates repetition without attributing
+ * the entire difference to one operation. */
 export function describePlanChange(
   label: string,
-  from: { tiles: Readonly<Record<string, readonly number[]>>; work: Work },
-  to: { tiles: Readonly<Record<string, readonly number[]>>; work: Work | null },
+  from: { tiles: Record<string, number[]>; work: Work; plan: TilePlan },
+  to: { tiles: Record<string, number[]>; work: Work | null; plan: TilePlan | null },
   isOutput: (tensorId: string) => boolean,
   nameOf: (tensorId: string) => string
 ): string {
   const changes = describeTilingChange(from.tiles, to.tiles, isOutput, nameOf);
-  if (!changes.length) return `${label} is the current plan.`;
-  const list = (items: string[]) =>
-    items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
-  let text = `From ${label}, the current plan ${list(changes)}.`;
-  if (!to.work) return text;
-  const { lower, higher } = workDirection(from.work, to.work);
-  if (lower.length) text += ` Lower: ${lower.join(", ")}.`;
-  if (higher.length) text += ` Higher: ${higher.join(", ")}.`;
-  return text;
+  const list = changes.length < 2 ? changes.join("") : changes.slice(0, -1).join(", ") + " and " + changes[changes.length - 1];
+  const intro = changes.length ? `From ${label}, the current plan ${list}.` : `Same tiling as ${label}, different step settings.`;
+  if (!to.work || !to.plan) return intro;
+  const current = to.plan;
+  if (Object.keys(from.tiles).some(id => isOutput(id) && !current.families.has(id)) ||
+      Object.keys(to.tiles).some(id => isOutput(id) && !from.plan.families.has(id)))
+    return intro + " Output coverage differs. Totals cover different work.";
+  const parts = [intro];
+  for (const key of ["written", "read", "recomputed"] as const) {
+    const before = from.work[key];
+    const after = to.work[key];
+    if (before.status !== "exact" || after.status !== "exact" || before.value === null || after.value === null) continue;
+    const delta = after.value - before.value;
+    if (!delta) continue;
+    const direction = delta < 0 ? "less" : "more";
+    if (key !== "recomputed") {
+      const amount = formatBytes(Math.abs(delta));
+      if (key === "written") {
+        const removed = Object.keys(from.tiles).filter(id => !current.families.has(id));
+        const added = Object.keys(to.tiles).filter(id => !from.plan.families.has(id));
+        if (removed.length === 1 && !added.length)
+          parts.push(`Skipping the write of ${nameOf(removed[0])} saves ${amount}.`);
+        else if (added.length === 1 && !removed.length)
+          parts.push(`Writing ${nameOf(added[0])} adds ${amount}.`);
+        else parts.push(`Writes ${amount} ${direction}.`);
+      } else parts.push(`Tasks read ${amount} ${direction} in total.`);
+      continue;
+    }
+    parts.push(after.value === 0 ? `Eliminates ${fmt(before.value)} recomputed FLOPs.`
+      : `${fmt(Math.abs(delta))} ${delta < 0 ? "fewer" : "more"} recomputed FLOPs.`);
+    const witness = repeatedComputation(delta > 0 ? to.plan : from.plan);
+    if (witness) {
+      const { first, second, tensorId, box } = witness;
+      const name = nameOf(first.tensorId);
+      parts.push(`In ${delta > 0 ? "the current plan" : label}, ${taskName(name, first.coord)} and ${taskName(name, second.coord)} both compute ${nameOf(tensorId)}[${formatBoxIndices(box)}].`);
+    }
+  }
+  return parts.join(" ");
 }
 
 export { readOrder } from "../core/plan/plan";

@@ -62,6 +62,7 @@ C = einsum("ijk,jkl->il", A, B)`);
 
 test("two stated rates give a time bound, and clearing them removes it", async ({ page }) => {
   await tiledGemm(page);
+  await page.getByText("Time bound and hardware rates", { exact: true }).click();
   const compute = page.getByLabel("peak FLOPs per second", { exact: true });
   const memory = page.getByLabel("memory bandwidth in bytes per second", { exact: true });
   await compute.fill("1 T");
@@ -81,6 +82,7 @@ test("two stated rates give a time bound, and clearing them removes it", async (
 
 test("a stated SM count replaces the preset's in the largest-task term", async ({ page }) => {
   await tiledGemm(page);
+  await page.getByText("Time bound and hardware rates", { exact: true }).click();
   const compute = page.getByLabel("peak FLOPs per second", { exact: true });
   const sms = page.getByLabel("streaming multiprocessors", { exact: true });
   await compute.fill("1 T");
@@ -123,6 +125,7 @@ test("the sweep's rows are ordered by the time bound once a rate is stated", asy
   await expect(page.getByText(/^Ordered by recomputed FLOPs/)).toBeVisible();
   await expect(table.getByRole("columnheader", { name: "time ≥" })).toHaveCount(0);
 
+  await page.getByText("Time bound and hardware rates", { exact: true }).click();
   const compute = page.getByLabel("peak FLOPs per second", { exact: true });
   const memory = page.getByLabel("memory bandwidth in bytes per second", { exact: true });
   await compute.fill("1 T");

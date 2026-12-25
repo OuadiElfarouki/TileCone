@@ -40,10 +40,12 @@ function restoreOnThread(set: SetState, workspace: WorkspaceRestore): RestoreOut
     if (!validWorkspaceFields(workspace)) return failed(INVALID_SETTINGS);
     const program = compileDSL(workspace.dsl);
     const resolved = program.resolved;
-    validateKeptTilings(workspace.keptTilings ?? []);
+    validateKeptTilings(workspace.keptTilings ?? [], workspace.keptSteps);
     const restored = planRestoreArtifact(resolved, {
       tiles: workspace.planTiles ?? {}, task: workspace.planTask ?? null,
       kept: workspace.keptTilings ?? [],
+      ...(workspace.planSteps ? { steps: workspace.planSteps } : {}),
+      ...(workspace.keptSteps ? { keptSteps: workspace.keptSteps } : {}),
     });
     set({
       ...restoredWorkspaceState(workspace, program.graph, resolved, undefined, restored),
@@ -178,10 +180,12 @@ export const workspaceActions = (set: SetState, get: GetState): Pick<
     const superseded = () => epoch !== compile.epoch || !sameSavedWorkspace(before, get());
     set({ compiling: true });
     try {
-      validateKeptTilings(workspace.keptTilings ?? []);
+      validateKeptTilings(workspace.keptTilings ?? [], workspace.keptSteps);
       const result = await restoreInWorker(workspace.dsl, {
         tiles: workspace.planTiles ?? {}, task: workspace.planTask ?? null,
         kept: workspace.keptTilings ?? [],
+        ...(workspace.planSteps ? { steps: workspace.planSteps } : {}),
+        ...(workspace.keptSteps ? { keptSteps: workspace.keptSteps } : {}),
       });
       if (superseded()) {
         if (epoch === compile.epoch) set({ compiling: false });

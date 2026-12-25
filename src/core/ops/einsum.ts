@@ -347,7 +347,7 @@ function einsumDependencyNote(eq: string, ctx: NoteCtx): DependencyNoteDraft | n
       severity: 3,
       flags: carriers.map(({ slot, axis }) => ({
         tensorId: ctx.inIds[slot],
-        text: `full ${axisLabel} on axis ${axis} : contracted, never tiled`,
+        text: `full ${axisLabel} on axis ${axis} · contracted across all steps`,
       })),
       // Phrased without an article before the axis name on purpose: the label
       // is user-supplied, so "a K" / "an E" cannot be chosen ahead of time.

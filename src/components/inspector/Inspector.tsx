@@ -238,6 +238,39 @@ function ActiveInspector(): React.ReactElement {
                 [...upstream, ...downstream].flatMap((row) => sliceLines(row)).join("\n")
               }
             />
+            <ConeSection
+              direction="backward"
+              rows={upstream}
+              hue={coneHue("upstream")}
+              flags={findings?.flags ?? new Map()}
+              enabled={showUpstream}
+              onToggle={() => toggleDirection("backward")}
+              empty={upstreamEmpty}
+              attr={attribution}
+            />
+            <ConeSection
+              direction="forward"
+              rows={downstream}
+              hue={coneHue("downstream")}
+              flags={new Map()}
+              contributions={contrib?.byTensor}
+              enabled={showDownstream}
+              onToggle={() => toggleDirection("forward")}
+              empty={downstreamEmpty}
+              attr={attribution}
+            />
+            {direction === "none" && (
+              <p className="view-mode-note" role="status">
+                Figures only · Backward & Forward cones are hidden.
+              </p>
+            )}
+            {showDownstream && contrib?.capped && (
+              <p className="hint">
+                more than {MAX_CONTRIBUTION_PROBES} tensors are fed: the rows above do not
+                say whether this tile completes them or only feeds them
+              </p>
+            )}
+
             {axisIndex !== null && <AxisEditor index={axisIndex} />}
 
             {/* The answer first: what computing this tile costs and what
@@ -298,9 +331,7 @@ function ActiveInspector(): React.ReactElement {
                     </p>
                   )}
                 </div>
-                {/* Why the figures have that size, next to them: the constraint is
-                    what transfers to writing a kernel, and it should not sit
-                    below every row of the cones. */}
+
                 <DependencyNotes
                   findings={findings}
                   hasSelection={enabledBoxes > 0}
@@ -357,39 +388,6 @@ function ActiveInspector(): React.ReactElement {
                   />
                 )}
               </>
-            )}
-
-            <ConeSection
-              direction="backward"
-              rows={upstream}
-              hue={coneHue("upstream")}
-              flags={findings?.flags ?? new Map()}
-              enabled={showUpstream}
-              onToggle={() => toggleDirection("backward")}
-              empty={upstreamEmpty}
-              attr={attribution}
-            />
-            <ConeSection
-              direction="forward"
-              rows={downstream}
-              hue={coneHue("downstream")}
-              flags={new Map()}
-              contributions={contrib?.byTensor}
-              enabled={showDownstream}
-              onToggle={() => toggleDirection("forward")}
-              empty={downstreamEmpty}
-              attr={attribution}
-            />
-            {direction === "none" && (
-              <p className="view-mode-note" role="status">
-                Figures only · Backward & Forward cones are hidden.
-              </p>
-            )}
-            {showDownstream && contrib?.capped && (
-              <p className="hint">
-                more than {MAX_CONTRIBUTION_PROBES} tensors are fed: the rows above do not
-                say whether this tile completes them or only feeds them
-              </p>
             )}
 
             {/* A third relation, so a third section rather than rows folded into

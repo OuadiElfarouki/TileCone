@@ -1,6 +1,6 @@
 import type { Graph, ResolvedGraph } from "../core/graph";
 import type { PlanReport, TaskSupply } from "../core/plan/interfaces";
-import type { TaskRef } from "../core/plan/plan";
+import type { StepSpec, TaskRef } from "../core/plan/plan";
 import type { FamilyReplay } from "../core/plan/replay";
 import type { Sweep, SweepOptions } from "../core/plan/sweep";
 import type { CompilerDiagnostic } from "../parse/compiler";
@@ -24,6 +24,8 @@ export type PlanRestoreRequest = {
   tiles: Record<string, number[]>;
   task: TaskRef | null;
   kept: Record<string, number[]>[];
+  steps?: Record<string, StepSpec>;
+  keptSteps?: Record<string, StepSpec>[];
 };
 
 export type PlanRestoreArtifact = { supply: TaskSupply | null; reports: PlanReport[] };

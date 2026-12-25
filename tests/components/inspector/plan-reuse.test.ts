@@ -212,6 +212,8 @@ describe("what the current plan changes from each kept one", () => {
     S().applyDSL(EXAMPLES.find((example) => example.name === "Experiment: fusion and recomputation")!.dsl);
     const html = render();
     expect(html).toContain("From P1, the current plan fuses H into its consumers and retiles Y 64×64 → 64×128.");
-    expect(html).toMatch(/From P2, the current plan retiles Y 64×64 → 64×128\. Lower: [^.<]*recomputed/);
+    expect(html).toContain("From P2, the current plan retiles Y 64×64 → 64×128.");
+    expect(html).toContain("Eliminates 33.55M recomputed FLOPs.");
+    expect(html).toContain("both compute H[0:64, 0:512]");
   });
 });

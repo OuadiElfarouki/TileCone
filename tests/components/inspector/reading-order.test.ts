@@ -24,7 +24,7 @@ const attention = () => {
 };
 
 describe("the Dependencies panel's reading order", () => {
-  it("states cost and constraints before the cone rows", () => {
+  it("leads with dependencies and folds long groups before cost and constraints", () => {
     const html = attention();
     const at = (text: string) => {
       const index = html.indexOf(text);
@@ -33,7 +33,8 @@ describe("the Dependencies panel's reading order", () => {
     };
     expect(at("Cost to compute")).toBeLessThan(at("Dependency notes"));
     expect(at("Dependency notes")).toBeLessThan(at("Operand reuse"));
-    expect(at("Operand reuse")).toBeLessThan(at("Backward Cone"));
+    expect(at("What it needs")).toBeLessThan(at("Cost to compute"));
+    expect(at("more tensors")).toBeLessThan(at("Cost to compute"));
     expect(at("Backward Cone")).toBeLessThan(at("Forward Cone"));
   });
 

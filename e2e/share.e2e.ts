@@ -96,3 +96,29 @@ test("a link whose source does not compile says so and opens the source in the e
   await cut.close();
   await fresh.close();
 });
+
+test("the same tiling with different chunks survives sharing and restore", async ({ page, browser, context }) => {
+  await page.getByRole("button", { name: "plan with this tile" }).click();
+  const keep = page.getByRole("button", { name: "keep", exact: true });
+  await keep.click();
+  const chunk = page.getByLabel("C chunk along K");
+  await chunk.fill("256");
+  await chunk.press("Enter");
+  await expect(page.locator(".saved-steps")).toContainText("128.0 KB over");
+  await expect(page.locator(".plan-steps-figures")).toContainText("64.0 KBwithin");
+  await keep.click();
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.locator("button.share-btn").click();
+  const link = await page.evaluate(() => navigator.clipboard.readText());
+  const other = await browser.newPage();
+  try {
+    await other.goto(link);
+    const restore = other.getByRole("button", { name: "restore", exact: true });
+    await restore.first().click();
+    await expect(other.getByLabel("C chunk along K")).toHaveValue("all");
+    await restore.last().click();
+    await expect(other.getByLabel("C chunk along K")).toHaveValue("256");
+  } finally {
+    await other.close();
+  }
+});

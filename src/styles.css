@@ -1337,3 +1337,4 @@ textarea.source.error-state { border-color: var(--err); }
 .plan-lineage-head { font-size: var(--t-micro); text-transform: uppercase; letter-spacing: .06em; }
 /* Replay stepping shares the card sliders' look (.tc-slider). */
 .plan-replay-controls { margin: 2px 0 4px; }
+.cone-more > summary { cursor: pointer; color: var(--muted); font-size: var(--t-body); padding: 4px 0; }

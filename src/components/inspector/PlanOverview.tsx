@@ -2,15 +2,16 @@
  * The top of the Plan panel: the tiled tensors with their work, and the whole
  * plan beside the plans kept for comparison.
  */
-import React from "react";
+import React, { useMemo } from "react";
 import type { Figure } from "../../core/metrics";
 import type { PlanReport, Work } from "../../core/plan/interfaces";
-import type { TilePlan } from "../../core/plan/plan";
-import { stagingOf } from "../../core/plan/steps";
+import { tilePlan, type TilePlan } from "../../core/plan/plan";
+import { familyPayload, stagingOf } from "../../core/plan/steps";
 import { fmt, formatBytes, formatFigure, formatIntensity } from "../../view/format";
 import { describePlanChange, describeTiling, WORK_ROWS, workCell, workCellTitle } from "../../view/plan-work";
-import { sameTiles } from "../../state/history";
-import { AUTO_PLAN_TASKS, MAX_KEPT_PLANS } from "../../state/plan";
+import { DTYPE_TO_DSL } from "../../parse/bind";
+import { budgetVerdict, reducedAxisNames } from "../../view/plan-steps";
+import { samePlanConfiguration, AUTO_PLAN_TASKS, MAX_KEPT_PLANS } from "../../state/plan";
 import { useStore } from "../../state/store";
 import { useExplanation } from "../chrome/Explain";
 import { TensorLaws } from "./PlanLaws";
@@ -42,6 +43,45 @@ function WorkLine({ work }: { work: Work }): React.ReactElement {
   );
 }
 
+function stepSettings(plan: TilePlan, id: string): string {
+  const stage = stagingOf(plan, id);
+  if (!stage.staged) return "";
+  const names = reducedAxisNames(plan, stage);
+  const chunks = stage.reduced.map((axis, i) =>
+    names[i] + " " + (axis.chunk === axis.extent ? "all" : axis.chunk)
+  );
+  return chunks.join(" → ") + " · " + DTYPE_TO_DSL[stage.accumulator];
+}
+
+/** Budget edits update verdicts without traversing the tasks again. */
+function SavedSteps({ plan, current }: { plan: TilePlan; current: TilePlan | null }) {
+  const budget = useStore(s => s.planBudget);
+  const rows = useMemo(() => [...plan.families.keys()].map(id => ({
+    id, settings: stepSettings(plan, id), payload: familyPayload(plan, id),
+  })), [plan]);
+  const measure = (figure: Figure, limit?: number) => {
+    const verdict = budgetVerdict(figure, limit);
+    return formatFigure(figure, formatBytes) + (verdict && verdict !== "unknown" ? " " + verdict : "");
+  };
+  return <div className="saved-steps">{rows.map(({ id, settings, payload }) => {
+    const next = current?.families.has(id) ? stepSettings(current, id) : "";
+    return (
+      <div key={id}>
+        <b>{plan.graph.tensors[id].name}</b> {settings} · {payload.stepsPerTask} {payload.stepsPerTask === 1 ? "step" : "steps"}/task
+        {payload.status === "measured" ? (
+          <>
+            {" · largest step "}<span title={payload.stepBytes.reasons.join("; ")}>{measure(payload.stepBytes, budget.stepBytes)}</span>
+            {payload.accumulatorBytes && <span title={payload.accumulatorBytes.reasons.join("; ")}>
+              {" · accumulator "}{measure(payload.accumulatorBytes, budget.accumulatorBytes)}
+            </span>}
+          </>
+        ) : <span> · largest step not measured ({payload.reason})</span>}
+        {next && next !== settings && <div>Current {plan.graph.tensors[id].name} · {next}</div>}
+      </div>
+    );
+  })}</div>;
+}
+
 /**
  * The whole plan in the figures plans are compared by, beside the plans kept
  * for comparison. Every row is always shown, so the columns line up.
@@ -54,18 +94,28 @@ function PlanTotals({ report }: { report: PlanReport | null }): React.ReactEleme
   const dropKeptPlan = useStore((s) => s.dropKeptPlan);
   const restoreKeptPlan = useStore((s) => s.restoreKeptPlan);
   const nameOf = (tensorId: string) => resolved.tensors[tensorId].name;
-  const isOutput = (tensorId: string) => !resolved.consumers[tensorId]?.length;
+  const current = useStore(s => s.plan);
+  const steps = useStore(s => s.planSteps);
+  const saved = useMemo(() => kept.map(k => tilePlan(resolved, k.tiles, k.steps)), [resolved, kept]);
   const total = report?.total ?? null;
 
-  const same = kept.find((k) => sameTiles(k.tiles, planTiles));
+  const same = kept.find(k => samePlanConfiguration(k.tiles, k.steps, planTiles, steps));
+  const changes = useMemo(() => kept.map((k, i) => k === same ? `P${k.id} is the current plan.` :
+    describePlanChange(
+      `P${k.id}`,
+      { tiles: k.tiles, work: k.total, plan: saved[i] },
+      { tiles: planTiles, work: total, plan: current },
+      id => !resolved.consumers[id]?.length,
+      id => resolved.tensors[id].name
+    )), [kept, saved, current, planTiles, total, resolved, same]);
   const full = kept.length >= MAX_KEPT_PLANS;
   const keepTitle = !total
     ? "evaluate the plan to keep its figures"
     : same
-      ? `this tiling is kept as P${same.id}`
+      ? `this plan is kept as P${same.id}`
       : full
         ? `at most ${MAX_KEPT_PLANS} plans are kept: remove one to keep this one`
-        : "keep this plan's figures, to compare it with the next tiling";
+        : "keep tiling and step settings for comparison";
   const columns = [
     ...kept.map((k) => ({ key: `P${k.id}`, work: k.total as Work | null, unwritten: k.unwritten })),
     { key: "current", work: total, unwritten: report?.unwritten ?? [] },
@@ -142,20 +192,17 @@ function PlanTotals({ report }: { report: PlanReport | null }): React.ReactEleme
           </>
         )}
       </div>
-      {/* The bound divides the current plan's own work; a kept plan's column
-          gets none. */}
-      {total && <PlanRates total={total} />}
       {kept.length > 0 && (
         <ul className="plan-list plan-kept">
-          {kept.map((k) => (
+          {kept.map((k, i) => (
             <li key={k.id}>
               <span className="plan-compare-head">P{k.id}</span>
               <span className="muted plan-kept-tiling">{describeTiling(k.tiles, nameOf)}</span>
               <button
                 className="mini"
                 onClick={() => restoreKeptPlan(k.id)}
-                disabled={sameTiles(k.tiles, planTiles)}
-                title="make this tiling the current plan"
+                disabled={k === same}
+                title="restore this tiling and its step settings"
               >
                 restore
               </button>
@@ -167,15 +214,8 @@ function PlanTotals({ report }: { report: PlanReport | null }): React.ReactEleme
               >
                 ×
               </button>
-              <span className="hint plan-change">
-                {describePlanChange(
-                  `P${k.id}`,
-                  { tiles: k.tiles, work: k.total },
-                  { tiles: planTiles, work: total },
-                  isOutput,
-                  nameOf
-                )}
-              </span>
+              <span className="plan-change">{changes[i]}</span>
+              {k !== same && <SavedSteps plan={saved[i]} current={current} />}
             </li>
           ))}
         </ul>
@@ -202,6 +242,7 @@ export function TiledTensors({ plan, run }: { plan: TilePlan | null; run: PlanRu
   const setPlanTile = useStore((s) => s.setPlanTile);
   const families = plan ? [...plan.families.values()] : [];
   const reports = new Map(run.report?.families.map((r) => [r.tensorId, r]) ?? []);
+  const rates = useStore(s => s.planRates);
   const keptCount = useStore((s) => s.keptPlans.length);
   // A report is about the plan it was evaluated for, and there is none to
   // show while nothing is tiled; kept plans are still shown, to restore one.
@@ -238,9 +279,8 @@ export function TiledTensors({ plan, run }: { plan: TilePlan | null; run: PlanRu
         </span>
       </div>
       {explain.panel}
-      <PlanBudget />
       <AddPlanTensor />
-      <p className="hint">Any positive whole-number tile extent; edge tasks are clipped.</p>
+      <PlanBudget />
       {families.length === 0 ? (
         <p className="hint">Nothing is tiled yet. Graph inputs have no tasks and cannot be tiled.</p>
       ) : (
@@ -307,6 +347,12 @@ export function TiledTensors({ plan, run }: { plan: TilePlan | null; run: PlanRu
         </>
       )}
       {(total || keptCount > 0) && <PlanTotals report={plan ? run.report : null} />}
+      {/* A new tiling temporarily clears the report. Keep the disclosure mounted
+          so evaluating or installing a sweep row preserves the user's choice. */}
+      <details className="time-settings" hidden={!total}>
+        <summary>Time bound and hardware rates{(rates.bytesPerSecond || rates.flopsPerSecond) && " · active"}</summary>
+        {total && <PlanRates total={total} />}
+      </details>
     </div>
   );
 }

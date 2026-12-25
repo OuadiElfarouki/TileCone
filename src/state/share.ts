@@ -54,11 +54,12 @@ export type WorkspaceLink = {
   /** Optional: the inspected task, as its tensor and tile coordinate. */
   task?: { t: string; at: number[] };
   /**
-   * Optional: the tilings kept for comparison, oldest first. Only the tilings
-   * travel. Their figures are measured again when the link is opened, so a
+   * Optional: the tilings kept for comparison, oldest first. Step declarations
+   * travel separately. Their figures are measured again when the link is opened, so a
    * link cannot assert figures the graph does not produce.
    */
   kept?: Record<string, number[]>[];
+  keptSteps?: NonNullable<WorkspaceLink["steps"]>[];
   /**
    * Optional: how tiled tensors divide their reductions into steps, per tensor:
    * `c` the chunk per reduced axis, `o` the loop order, `a` the accumulator
@@ -240,6 +241,9 @@ export function parseWorkspaceLink(value: unknown): WorkspaceLink | null {
     if (raw.kept !== undefined && (
       !Array.isArray(raw.kept) || raw.kept.length > MAX_KEPT_PLANS || !raw.kept.every(isTiling)
     )) return null;
+    if (raw.keptSteps !== undefined && (
+      !Array.isArray(raw.keptSteps) || raw.keptSteps.length !== raw.kept?.length || !raw.keptSteps.every(isStepsLink)
+    )) return null;
     if (raw.tab !== undefined && raw.tab !== "plan") return null;
     if (raw.budget !== undefined && !isBudget(spelledOut(raw.budget, BUDGET_KEYS))) return null;
     if (raw.rates !== undefined) {
@@ -264,6 +268,7 @@ export function parseWorkspaceLink(value: unknown): WorkspaceLink | null {
       sel,
       ...(raw.plan ? { plan: raw.plan } : {}),
       ...(raw.task ? { task: raw.task } : {}),
+      ...(raw.keptSteps?.length ? { keptSteps: raw.keptSteps } : {}),
       ...(raw.kept?.length ? { kept: raw.kept } : {}),
       ...(raw.steps && Object.keys(raw.steps).length ? { steps: raw.steps } : {}),
       ...(raw.budget ? { budget: raw.budget } : {}),
@@ -303,6 +308,25 @@ function isStepsLink(value: unknown): value is NonNullable<WorkspaceLink["steps"
   });
 }
 
+function encodeSteps(steps?: Record<string, StepSpec>): NonNullable<WorkspaceLink["steps"]> {
+  return Object.fromEntries(
+    Object.entries(steps ?? {}).flatMap(([id, spec]) => {
+      const entry = {
+        ...(spec.chunk && Object.keys(spec.chunk).length ? { c: { ...spec.chunk } } : {}),
+        ...(spec.order?.length ? { o: [...spec.order] } : {}),
+        ...(spec.accumulator ? { a: spec.accumulator } : {}),
+      };
+      return Object.keys(entry).length ? [[id, entry]] : [];
+    })
+  );
+}
+
+function decodeSteps(steps: NonNullable<WorkspaceLink["steps"]>): Record<string, StepSpec> {
+  return Object.fromEntries(Object.entries(steps).filter(([, spec]) => Object.keys(spec).length).map(([id, { c, o, a }]) => [
+    id, { ...(c ? { chunk: c } : {}), ...(o ? { order: o } : {}), ...(a !== undefined ? { accumulator: a as DType } : {}) },
+  ]));
+}
+
 /** The plan, the inspected task, the kept tilings and the Plan view, in link
  *  form. Each is left out when there is none, so a link without a plan reads
  *  exactly as one written before plans could be shared. */
@@ -315,20 +339,12 @@ export function planToLink(state: {
   /** Absent where the caller has no rates to write. */
   planRates?: StatedRates;
   planTask: TaskRef | null;
-  keptPlans: readonly { tiles: Record<string, number[]> }[];
+  keptPlans: readonly { tiles: Record<string, number[]>; steps?: Record<string, StepSpec> }[];
   inspectorTab: InspectorTab;
-}): Pick<WorkspaceLink, "plan" | "steps" | "budget" | "rates" | "task" | "kept" | "tab"> {
+}): Pick<WorkspaceLink, "plan" | "steps" | "budget" | "rates" | "task" | "kept" | "keptSteps" | "tab"> {
   const tiled = Object.keys(state.planTiles).length > 0;
-  const steps = Object.fromEntries(
-    Object.entries(state.planSteps ?? {}).flatMap(([id, spec]) => {
-      const entry = {
-        ...(spec.chunk && Object.keys(spec.chunk).length ? { c: { ...spec.chunk } } : {}),
-        ...(spec.order?.length ? { o: [...spec.order] } : {}),
-        ...(spec.accumulator ? { a: spec.accumulator } : {}),
-      };
-      return Object.keys(entry).length ? [[id, entry]] : [];
-    })
-  );
+  const steps = encodeSteps(state.planSteps);
+  const keptSteps = state.keptPlans.map((k) => encodeSteps(k.steps));
   return {
     ...(tiled ? { plan: { ...state.planTiles } } : {}),
     ...(tiled && Object.keys(steps).length ? { steps } : {}),
@@ -353,6 +369,7 @@ export function planToLink(state: {
     ...(tiled && state.planTask
       ? { task: { t: state.planTask.tensorId, at: [...state.planTask.coord] } }
       : {}),
+    ...(keptSteps.some((spec) => Object.keys(spec).length) ? { keptSteps } : {}),
     ...(state.keptPlans.length ? { kept: state.keptPlans.map((k) => ({ ...k.tiles })) } : {}),
     ...(state.inspectorTab === "plan" ? { tab: "plan" as const } : {}),
   };
@@ -383,18 +400,8 @@ export function linkToRestore(link: WorkspaceLink): WorkspaceRestore {
       ...(p.h !== undefined ? { hue: p.h } : {}),
     })) ?? null,
     planTiles: link.plan,
-    ...(link.steps
-      ? {
-          planSteps: Object.fromEntries(
-            Object.entries(link.steps).filter(([, spec]) => Object.keys(spec).length).map(([id, { c, o, a }]) => [
-              id,
-              // The dtype is checked with the rest of the declaration, against
-              // the graph; a link can only say it is a string.
-              { ...(c ? { chunk: c } : {}), ...(o ? { order: o } : {}), ...(a ? { accumulator: a as DType } : {}) },
-            ])
-          ),
-        }
-      : {}),
+    ...(link.steps ? { planSteps: decodeSteps(link.steps) } : {}),
+    ...(link.keptSteps ? { keptSteps: link.keptSteps.map(decodeSteps) } : {}),
     ...(link.budget
       ? { planBudget: { stepBytes: link.budget.s, ...(link.budget.a === undefined ? {} : { accumulatorBytes: link.budget.a }) } }
       : {}),
