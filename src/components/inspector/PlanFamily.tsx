@@ -10,6 +10,7 @@ import { demandDetail, demandSummary } from "../../view/demand";
 import { boxColor, rgbCss } from "../../view/palette";
 import { producerReads, taskName } from "../../view/plan-work";
 import { useDark, useStore } from "../../state/store";
+import { Fold } from "./Fold";
 import { useExplanation } from "../chrome/Explain";
 import { ReplayDepth, ReplaySlices, ReplayStatus, replayExplanation } from "./PlanReplay";
 import type { PlanReplayControl } from "./usePlanReplay";
@@ -168,10 +169,10 @@ export function FamilySection({
   };
 
   return (
-    <div className="ins-section">
-      <div className="ins-title with-action">
-        Across all {family.count} {name} task{family.count === 1 ? "" : "s"}
-        <span className="ins-title-actions">
+    <Fold
+      title={`Across all ${family.count} ${name} task${family.count === 1 ? "" : "s"}`}
+      actions={
+        <>
           <button
             className="mini"
             data-replay-keys
@@ -182,27 +183,33 @@ export function FamilySection({
             {replay.pending ? "preparing…" : "replay"}
           </button>
           {explain.button}
-        </span>
-      </div>
-      {explain.panel}
-      {replay.depthLimit > 1 && (
-        <ReplayDepth
-          tensorId={task.tensorId}
-          name={name}
-          nameOf={(tensorId) => plan.graph.tensors[tensorId].name}
-          replay={replay}
-        />
-      )}
-      <ReplaySlices tensor={plan.graph.tensors[task.tensorId]} replay={replay} />
-      {replay.error && <p className="hint overlap">Replay failed: {replay.error}</p>}
-      {replay.playback && (
-        <ReplayStatus
-          playback={replay.playback}
-          name={name}
-          nameOf={(tensorId) => plan.graph.tensors[tensorId].name}
-          replay={replay}
-        />
-      )}
+        </>
+      }
+      /* What a replay needs stays in reach; the demand figures and the matrix open. */
+      lead={
+        <>
+          {explain.panel}
+          {replay.depthLimit > 1 && (
+            <ReplayDepth
+              tensorId={task.tensorId}
+              name={name}
+              nameOf={(tensorId) => plan.graph.tensors[tensorId].name}
+              replay={replay}
+            />
+          )}
+          <ReplaySlices tensor={plan.graph.tensors[task.tensorId]} replay={replay} />
+          {replay.error && <p className="hint overlap">Replay failed: {replay.error}</p>}
+          {replay.playback && (
+            <ReplayStatus
+              playback={replay.playback}
+              name={name}
+              nameOf={(tensorId) => plan.graph.tensors[tensorId].name}
+              replay={replay}
+            />
+          )}
+        </>
+      }
+    >
       {run.error ? (
         <p className="hint overlap">Plan analysis failed: {run.error}</p>
       ) : run.evaluating ? (
@@ -242,6 +249,6 @@ export function FamilySection({
           })}
         </>
       )}
-    </div>
+    </Fold>
   );
 }

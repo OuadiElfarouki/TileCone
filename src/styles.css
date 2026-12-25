@@ -968,7 +968,7 @@ textarea.source.error-state { border-color: var(--err); }
    they sit one step below the two directional headings instead of matching them. */
 .ins-title { margin-bottom: 4px; color: var(--muted); font: 600 var(--t-body)/1.3 var(--mono); }
 /* Headings that pair a name with an action become a row; the rest stay text. */
-.ins-title.with-action { display: flex; align-items: baseline; justify-content: space-between; }
+.ins-title.with-action { display: flex; align-items: baseline; justify-content: space-between; gap: 5px; }
 .ins-title.with-action .mini { font-weight: 400; }
 .ins-title-actions { display: inline-flex; align-items: baseline; gap: 4px; }
 
@@ -1300,8 +1300,14 @@ textarea.source.error-state { border-color: var(--err); }
    total always shows every row, so two plans read one after the other line up. */
 .plan-work { flex: 1 0 100%; font-size: var(--t-micro); }
 .plan-work > span { white-space: nowrap; }
-.plan-computed > summary { cursor: pointer; }
-.plan-computed-explain { float: right; margin-top: 2px; }
+/* A section heading that opens its section, set as the other headings are. */
+.fold-toggle {
+  display: inline-flex; align-items: baseline; gap: 5px; padding: 0; border: 0; background: none;
+  color: inherit; font: inherit; text-align: left; cursor: pointer;
+}
+.fold-toggle:hover { color: var(--ink); }
+.fold-mark { color: var(--accent); }
+.fold-note { color: var(--muted); font: 400 var(--t-small)/1.4 var(--sans); white-space: nowrap; }
 .plan-total-head {
   display: flex; align-items: baseline; justify-content: space-between;
   margin: 7px 0 2px; padding-top: 5px; border-top: 1px dashed var(--line);

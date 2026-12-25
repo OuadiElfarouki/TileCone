@@ -27,6 +27,7 @@ import {
 } from "../../view/plan-steps";
 import { useStore } from "../../state/store";
 import { DraftField } from "../chrome/DraftField";
+import { Fold } from "./Fold";
 import { useExplanation } from "../chrome/Explain";
 import "./PlanSteps.css";
 
@@ -34,7 +35,7 @@ const bytesText = (f: Figure) => formatFigure(f, formatBytes);
 
 /** Where a payload stands against the budget, as a word beside the figure. The
  * figure carries the number; this says which side of the stated limit it is on. */
-function VerdictMark({ verdict, limit, what }: { verdict: Verdict | null; limit: number | undefined; what: string }): React.ReactElement | null {
+export function VerdictMark({ verdict, limit, what }: { verdict: Verdict | null; limit: number | undefined; what: string }): React.ReactElement | null {
   if (!verdict || limit === undefined || verdict === "unknown") return null;
   return (
     <span
@@ -218,12 +219,12 @@ export function TaskStepsSection({ plan, task }: { plan: TilePlan; task: TaskRef
   const nameOf = (tensorId: string) => plan.graph.tensors[tensorId].name;
 
   return (
-    <section className="ins-section">
-      <div className="ins-title with-action">
-        Steps
-        <span className="ins-title-actions">{explain.button}</span>
-      </div>
-      {explain.panel}
+    <Fold
+      title="Steps"
+      note={count === 1 ? "one step" : `showing ${index + 1} of ${count}`}
+      actions={explain.button}
+      lead={explain.panel}
+    >
       {!staged || !step || !payload ? (
         <p className="hint">
           One step: {"reason" in steps ? steps.reason : ""}. What this task reads, above, is what it
@@ -338,6 +339,6 @@ export function TaskStepsSection({ plan, task }: { plan: TilePlan; task: TaskRef
           )}
         </>
       )}
-    </section>
+    </Fold>
   );
 }

@@ -53,6 +53,19 @@ export function sweepSummary(sweep: Sweep): string {
   return `${shown} unbeaten · ${plural(counts.measured, "tile extent")} measured over ${sets} · ${plural(counts.overBudget, "extent")} over the budget`;
 }
 
+/**
+ * A finished sweep in a few words, for its closed section's heading. It keeps
+ * apart what the lines under the rows do: nothing measured is not a finding
+ * about the budget, and a search a limit cut short is marked as partial.
+ */
+export function sweepHeading({ counts, rows }: Pick<Sweep, "rows"> & { counts: Sweep["counts"] }): string {
+  if (counts.measured === 0) return "nothing measured";
+  const found = !rows.length ? "none fit"
+    : counts.unbeaten > rows.length ? `${rows.length} of ${plural(counts.unbeaten, "plan")}`
+    : plural(rows.length, "plan");
+  return sweepCaveats(counts).length ? `${found} · partial search` : found;
+}
+
 /** Compare effective steps, including defaults, without measuring either plan. */
 export function rowIsCurrent(
   row: Pick<SweepRow, "tiles">,

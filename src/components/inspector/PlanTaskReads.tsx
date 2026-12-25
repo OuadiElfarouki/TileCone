@@ -12,6 +12,7 @@ import { count, formatBoxIndices, unionOf } from "../../core/region";
 import { FIGURE_MARK, fmt, formatBytes, formatFigure } from "../../view/format";
 import { taskName } from "../../view/plan-work";
 import { useStore } from "../../state/store";
+import { Fold } from "./Fold";
 import { useExplanation } from "../chrome/Explain";
 
 function ProducerRow({
@@ -163,8 +164,13 @@ export function ComputedSection({ plan, computes, stepped }: { plan: TilePlan; c
     "computed in this task",
     <>Not tiled, so this task computes them itself rather than reading them. Materializing one writes it to memory in tasks of its own, and this task reads it.</>
   );
-  const contents = <>
-      {explain.panel}
+  return (
+    <Fold
+      title={stepped ? "Computed over the whole task" : "Computed in this task"}
+      note={computes.length === 1 ? plan.graph.tensors[computes[0].tensorId].name : `${computes.length} tensors`}
+      actions={explain.button}
+      lead={explain.panel}
+    >
       {computes.map(({ tensorId, region }) => {
         const tensor = plan.graph.tensors[tensorId];
         return (
@@ -187,17 +193,6 @@ export function ComputedSection({ plan, computes, stepped }: { plan: TilePlan; c
           </div>
         );
       })}
-    </>;
-  return stepped ? (
-    <details className="ins-section plan-computed">
-      <summary className="ins-title">Computed over the whole task</summary>
-      <div className="plan-computed-explain">{explain.button}</div>
-      {contents}
-    </details>
-  ) : (
-    <section className="ins-section">
-      <div className="ins-title with-action">Computed in this task{explain.button}</div>
-      {contents}
-    </section>
+    </Fold>
   );
 }

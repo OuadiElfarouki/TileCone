@@ -7,6 +7,7 @@ import { recordWorkspace, sameNumbers, sameTask, sameTiles } from "../history";
 import {
   activePlanTrail,
   AUTO_PLAN_TASKS,
+  checkedSteps,
   derivePlan,
   inspectTask,
   isBudget,
@@ -102,18 +103,16 @@ export const planActions = (set: SetState, get: GetState): Pick<
     const state = get();
     const { resolved, planSteps, planTask } = state;
     if (!resolved || !state.planTiles[tensorId]) return;
+    // An unsupported declaration changes nothing. One that only spells out the
+    // defaults is none, and clears what was declared: kept, it would take an
+    // undo step and read as another plan.
+    const own = steps ? checkedSteps(resolved, state.planTiles, tensorId, steps) : {};
+    if (!own) return;
     const declared = idRecord(planSteps);
-    // A declaration that declares nothing is none: it would otherwise sit in
-    // the state and take an undo step while changing no plan.
-    if (steps && !Object.keys(steps.chunk ?? {}).length && !steps.order?.length && !steps.accumulator)
-      steps = null;
-    if (steps) declared[tensorId] = steps;
-    else if (tensorId in declared) delete declared[tensorId];
-    else return;
+    delete declared[tensorId];
+    Object.assign(declared, own);
     const next = derivePlan(resolved, state.planTiles, planTask, state, declared);
-    // `derivePlan` drops what the graph does not support, and an unsupported
-    // declaration is then indistinguishable from none: nothing to record.
-    if (next.planSteps === planSteps || (steps && !next.planSteps[tensorId])) return;
+    if (next.planSteps === planSteps) return;
     set({ workspaceHistory: recordWorkspace(state), ...next });
   },
 

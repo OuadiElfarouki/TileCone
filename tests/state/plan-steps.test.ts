@@ -95,14 +95,15 @@ describe("step declarations", () => {
     S().setPlanSteps("Y", { chunk: { k: 8 }, order: ["k"], accumulator: "f16" });
     S().selectPlanTask({ tensorId: "Y", coord: [1, 0] });
     const link = workspaceToLink(S());
-    expect(link.steps).toEqual({ Y: { c: { k: 8 }, o: ["k"], a: "f16" } });
+    // The one loop order there is declares nothing, so it is not stored.
+    expect(link.steps).toEqual({ Y: { c: { k: 8 }, a: "f16" } });
     const decoded = decodeWorkspace(`#s=${encodeWorkspace(link)}`)!;
     expect(decoded.steps).toEqual(link.steps);
 
     S().loadExample(0);
     expect(S().planSteps).toEqual({});
     expect(S().restoreWorkspace(linkToRestore(decoded))).toBe(true);
-    expect(S().planSteps).toEqual({ Y: { chunk: { k: 8 }, order: ["k"], accumulator: "f16" } });
+    expect(S().planSteps).toEqual({ Y: { chunk: { k: 8 }, accumulator: "f16" } });
     expect(S().planTask).toEqual({ tensorId: "Y", coord: [1, 0] });
     expect((stagingOf(S().plan!, "Y") as Staged).accumulator).toBe("f16");
   });

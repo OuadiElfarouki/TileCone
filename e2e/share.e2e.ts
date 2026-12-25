@@ -104,7 +104,9 @@ test("the same tiling with different chunks survives sharing and restore", async
   const chunk = page.getByLabel("C chunk along K");
   await chunk.fill("256");
   await chunk.press("Enter");
-  await expect(page.locator(".saved-steps")).toContainText("128.0 KB over");
+  await expect(page.locator(".plan-compare")).toContainText("128.0 KBover");
+  await expect(page.locator(".plan-change")).toContainText(
+    "sets C's K chunk all → 256. Largest step shrinks from 128.0 KB to 64.0 KB, now within the 99.0 KB budget.");
   await expect(page.locator(".plan-steps-figures")).toContainText("64.0 KBwithin");
   await keep.click();
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);

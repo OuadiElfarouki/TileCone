@@ -6,9 +6,10 @@ import { stagingOf } from "../../core/plan/steps";
 import type { SweepRow } from "../../core/plan/sweep";
 import { fmt, formatBytes, formatFigure } from "../../view/format";
 import { reducedAxisNames } from "../../view/plan-steps";
-import { orderSweepRows, rowIsCurrent, sweepCaveats, sweepOrderNote, sweepSummary } from "../../view/plan-sweep";
+import { orderSweepRows, rowIsCurrent, sweepCaveats, sweepHeading, sweepOrderNote, sweepSummary } from "../../view/plan-sweep";
 import { formatSeconds, timeBoundRates } from "../../view/plan-time";
 import { useStore } from "../../state/store";
+import { Fold } from "./Fold";
 import { useExplanation } from "../chrome/Explain";
 
 /** A row's plan in words: each tiled tensor with its extents, and its chunks
@@ -84,12 +85,14 @@ export function PlanSweep(): React.ReactElement {
   );
 
   return (
-    <div className="ins-section">
-      <div className="ins-title with-action">
-        Plans within the budget
-        <span className="ins-title-actions">{explain.button}</span>
-      </div>
-      {explain.panel}
+    <Fold
+      title="Plans within the budget"
+      note={sweep.status === "running" ? "measuring…" : sweep.status === "failed" ? "search failed"
+        : sweep.status === "done" ? sweepHeading(sweep.result) : undefined}
+      actions={explain.button}
+      lead={explain.panel}
+      startOpen={sweep.status !== "idle"}
+    >
       {sweep.status === "idle" && (
         <p className="hint">
           The plans within {formatBytes(budget.stepBytes)} per step
@@ -220,6 +223,6 @@ export function PlanSweep(): React.ReactElement {
           ))}
         </>
       )}
-    </div>
+    </Fold>
   );
 }

@@ -6,6 +6,7 @@ import { lensRamp, sameLens, type ReuseLens } from "../../view/reuse-lens";
 import type { InspectorTab } from "../../view/workspace";
 import { rgbCss } from "../../view/palette";
 import { useDark, useStore } from "../../state/store";
+import { Fold } from "./Fold";
 import { useLensPaint } from "../card/useLensPaint";
 
 /**
@@ -61,18 +62,37 @@ export function OperandReuse({
      operations is three rows; the total counts operations alongside, so the
      number is not read as distinct tensors. */
   const operations = new Set(reused.map((row) => row.nodeId)).size;
-  return (
-    <div className="ins-section">
-      <div className={`ins-title${toggle ? " with-action" : ""}`}>
-        {title}
-        {toggle && (
-          <span className="ins-title-actions">
-            <button className="mini" aria-expanded={open} onClick={() => setExpanded(!open)}>
-              {open ? "hide" : "show all"}
-            </button>
-          </span>
+  const all = toggle && (
+    <button className="mini" aria-expanded={open} onClick={() => setExpanded(!open)}>
+      {open ? "hide" : "show all"}
+    </button>
+  );
+  const reuseRow = (row: OperandReads) => {
+    const on = sameLens(lens, keyOf(row));
+    return (
+      <li key={`${row.nodeId}:${row.tensorId}`} className={on ? "lens-on" : undefined}>
+        <code>{nameOf(row.tensorId)}</code>
+        <span className="muted">via {readsOperation(row, nameOf)}</span>
+        <button
+          className="reads-figures lens-toggle"
+          aria-pressed={on}
+          title={`${readsDetail(row)}\n${on
+            ? "click again or press Esc to clear the shading"
+            : `shade ${nameOf(row.tensorId)}'s card by how many of these outputs use each element`}`}
+          onClick={() => setReuseLens(on ? null : keyOf(row))}
+        >
+          {readsSummary(row)}
+        </button>
+        {!row.exact && (
+          <span className="badge approx" title={row.reasons.join("; ")}>≈</span>
         )}
-      </div>
+        {on && <LensLegend row={row} nameOf={nameOf} />}
+      </li>
+    );
+  };
+  const lit = reused.find((row) => sameLens(lens, keyOf(row)));
+  const rows = (
+    <>
       {reads.length === 0 ? (
         <p className="hint">{empty}</p>
       ) : !open && most ? (
@@ -84,29 +104,7 @@ export function OperandReuse({
         </p>
       ) : reused.length > 0 ? (
         <ul className="reuse-list">
-          {reused.map((row) => {
-            const on = sameLens(lens, keyOf(row));
-            return (
-              <li key={`${row.nodeId}:${row.tensorId}`} className={on ? "lens-on" : undefined}>
-                <code>{nameOf(row.tensorId)}</code>
-                <span className="muted">via {readsOperation(row, nameOf)}</span>
-                <button
-                  className="reads-figures lens-toggle"
-                  aria-pressed={on}
-                  title={`${readsDetail(row)}\n${on
-                    ? "click again or press Esc to clear the shading"
-                    : `shade ${nameOf(row.tensorId)}'s card by how many of these outputs use each element`}`}
-                  onClick={() => setReuseLens(on ? null : keyOf(row))}
-                >
-                  {readsSummary(row)}
-                </button>
-                {!row.exact && (
-                  <span className="badge approx" title={row.reasons.join("; ")}>≈</span>
-                )}
-                {on && <LensLegend row={row} nameOf={nameOf} />}
-              </li>
-            );
-          })}
+          {reused.map(reuseRow)}
         </ul>
       ) : (
         <p className="hint">Every operand element here is used by one output.</p>
@@ -116,6 +114,27 @@ export function OperandReuse({
           Used once: {once.text}
         </p>
       )}
+    </>
+  );
+  // Under Plan the section follows the task's reads and the comparison, and
+  // opens on request as the sections beside it do. The lit row stays on screen
+  // when it closes: the card is still shaded, and the row is its legend and switch.
+  return view === "plan" ? (
+    <Fold
+      title={title}
+      note={most ? `up to ${formatFigure(most.max, fmt)} uses` : "none"}
+      closed={lit && <ul className="reuse-list">{reuseRow(lit)}</ul>}
+    >
+      {all}
+      {rows}
+    </Fold>
+  ) : (
+    <div className="ins-section">
+      <div className={`ins-title${toggle ? " with-action" : ""}`}>
+        {title}
+        {all && <span className="ins-title-actions">{all}</span>}
+      </div>
+      {rows}
     </div>
   );
 }

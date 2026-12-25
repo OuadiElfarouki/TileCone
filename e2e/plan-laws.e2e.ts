@@ -109,6 +109,7 @@ test("a stated SM count replaces the preset's in the largest-task term", async (
 test("the sweep keeps a declared accumulator dtype in the rows it installs", async ({ page }) => {
   await tiledGemm(page);
   await act(page, "setPlanSteps", "Y", { chunk: { k: 16 }, accumulator: "f16" });
+  await page.getByRole("button", { name: /Plans within the budget/ }).click();
   await page.getByRole("button", { name: "these tensors", exact: true }).click();
   const table = page.getByRole("table", { name: "plans within the budget" });
   await expect(table).toBeVisible();
@@ -119,6 +120,7 @@ test("the sweep keeps a declared accumulator dtype in the rows it installs", asy
 
 test("the sweep's rows are ordered by the time bound once a rate is stated", async ({ page }) => {
   await tiledGemm(page);
+  await page.getByRole("button", { name: /Plans within the budget/ }).click();
   await page.getByRole("button", { name: "these tensors", exact: true }).click();
   const table = page.getByRole("table", { name: "plans within the budget" });
   await expect(table).toBeVisible();
@@ -151,4 +153,36 @@ test("the sweep's rows are ordered by the time bound once a rate is stated", asy
   }
   await expect.poll(async () => (await state(page)).planRates).toEqual({});
   await expect(page.getByText(/^Ordered by recomputed FLOPs/)).toBeVisible();
+});
+
+test("closing operand reuse keeps the switch of the lit operand", async ({ page }) => {
+  await tiledGemm(page);
+  await act(page, "selectPlanTask", { tensorId: "Y", coord: [0, 0] });
+  const heading = page.getByRole("button", { name: /Operand reuse in this task/ });
+  const lit = page.locator(".lens-toggle[aria-pressed=true]:visible");
+  await heading.click();
+  await page.locator(".lens-toggle:visible").first().click();
+  await expect(lit).toHaveCount(1);
+  await heading.click();
+  await expect(heading).toHaveAttribute("aria-expanded", "false");
+  await expect(lit).toHaveCount(1);
+  await expect(page.locator(".lens-legend:visible")).toHaveCount(1);
+  await lit.click();
+  await expect(page.locator(".lens-toggle:visible")).toHaveCount(0);
+});
+
+test("a closed sweep that measured nothing does not report on the budget", async ({ page }) => {
+  await runSource(page, `X = Tensor(2048, dtype=float16)
+H = relu(X)
+S = H[::2]
+Y = relu(S)`);
+  await act(page, "setPlanTile", "Y", [64]);
+  await act(page, "setInspectorTab", "plan");
+  const heading = page.getByRole("button", { name: /Plans within the budget/ });
+  await heading.click();
+  await page.getByRole("button", { name: "these tensors", exact: true }).click();
+  await expect(page.getByText("The sweep measured nothing", { exact: false })).toBeVisible();
+  await heading.click();
+  await expect(page.getByText(/^nothing measured/)).toBeVisible();
+  await expect(page.getByText(/found$/)).toHaveCount(0);
 });

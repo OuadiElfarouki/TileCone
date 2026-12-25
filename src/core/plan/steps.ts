@@ -223,6 +223,32 @@ export function stagingOf(plan: TilePlan, tensorId: string): Staging {
   return internalOf(plan, tensorId).staging;
 }
 
+/**
+ * A plan's step declarations with what the defaults already say left out: a
+ * chunk of the whole axis, the operation's own loop order, the default
+ * accumulator. Two spellings of one plan are then one value, for keeping,
+ * undo and links alike. Throws as `stagingOf` does.
+ */
+export function canonicalSteps(plan: TilePlan): Record<string, StepSpec> {
+  const out = Object.create(null) as Record<string, StepSpec>;
+  for (const tensorId of plan.steps.keys()) {
+    const staging = stagingOf(plan, tensorId);
+    if (!staging.staged) continue;
+    const chunk = Object.fromEntries(
+      staging.reduced.filter((axis) => axis.chunk !== axis.extent).map((axis) => [axis.label, axis.chunk]));
+    const order = staging.reduced.map((axis) => axis.label);
+    const own = staging.domain.axes.filter((axis) => axis.role === "reduced").map((axis) => axis.label);
+    const spec: StepSpec = {
+      ...(Object.keys(chunk).length ? { chunk } : {}),
+      ...(order.some((label, i) => label !== own[i]) ? { order } : {}),
+      ...(staging.accumulator !== defaultAccumulator(plan.graph.tensors[staging.output].dtype)
+        ? { accumulator: staging.accumulator } : {}),
+    };
+    if (Object.keys(spec).length) out[tensorId] = spec;
+  }
+  return out;
+}
+
 /** Check every step declaration of a plan against its graph. */
 export function checkSteps(plan: TilePlan): void {
   for (const tensorId of plan.steps.keys()) stagingOf(plan, tensorId);

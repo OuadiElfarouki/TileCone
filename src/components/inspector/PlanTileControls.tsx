@@ -2,25 +2,10 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import type { ResolvedGraph, ResolvedTensor } from "../../core/graph";
 import { checkTile } from "../../core/plan/plan";
 import { useStore } from "../../state/store";
-import { axisName } from "../../view/tensor/shape-label";
+import { planAxisNames } from "../../view/tensor/shape-label";
 import { defaultPlanTile } from "../../view/tensor/seeds";
 import { DraftField } from "../chrome/DraftField";
 import "./PlanTileControls.css";
-
-/** Names distinguish axes while preferring what the author wrote. */
-export function planAxisNames(tensor: ResolvedTensor): string[] {
-  const preferred = tensor.resolved.map((_, axis) => {
-    const named = tensor.axisNames?.[axis];
-    if (named) return named;
-    const symbolic = tensor.symShape[axis];
-    return tensor.symProven[axis] && typeof symbolic === "string" ? symbolic : axisName(tensor, axis);
-  });
-  const names = preferred.map((name, axis) =>
-    preferred.filter((other) => other === name).length === 1 ? name : `ax${axis}`
-  );
-  // An author's name can itself be another axis's positional fallback.
-  return new Set(names).size === names.length ? names : names.map((_, axis) => `ax${axis}`);
-}
 
 export function parseTileExtent(text: string): number | null {
   if (!/^\s*\d+\s*$/.test(text)) return null;

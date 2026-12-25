@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { Inspector } from "../../../src/components/inspector/Inspector";
 import { replayExplanation } from "../../../src/components/inspector/PlanReplay";
 import { useStore } from "../../../src/state/store";
+import { producerNode } from "../../../src/core/graph";
 import { familyReplay } from "../../../src/core/plan/replay";
 import { DEFAULT_PLAN_LIMITS } from "../../../src/core/plan/limits";
 import { EXAMPLES } from "../../../src/examples/index";
@@ -39,6 +40,23 @@ describe("operand reuse in the Plan view", () => {
     expect(html).toContain("4 uses per element");
     expect(html).toContain("8 uses per element");
     expect(html).not.toContain("via matmul → C");
+  });
+
+  it("keeps the lit operand, its legend and its switch while the section is closed", () => {
+    // The section is closed in this markup: what precedes its hidden body is what is on screen.
+    const visible = () => {
+      const html = render();
+      const from = html.indexOf("Operand reuse in this task");
+      return html.slice(from, html.indexOf('class="fold-body"', from));
+    };
+    expect(visible()).not.toContain("lens-toggle");
+    S().setReuseLens({ view: "plan", nodeId: producerNode(S().resolved!, "Y")!.id, tensorId: "W" });
+    expect(visible().match(/lens-toggle/g)).toHaveLength(1);
+    expect(visible()).toMatch(/aria-pressed="true"/);
+    expect(visible()).toContain("<code>W</code>");
+    expect(visible()).toContain("lens-legend");
+    S().setReuseLens(null);
+    expect(visible()).not.toContain("lens-toggle");
   });
 
   it("shows the fused operand's own reuse once the tasks compute it", () => {
@@ -87,7 +105,7 @@ describe("family replay in the Plan view", () => {
 
   it("offers a replay beside the family figures", () => {
     const html = render();
-    expect(html).toMatch(/Across all 16 Y tasks<span class="ins-title-actions"><button[^>]*>replay<\/button>/);
+    expect(html).toMatch(/Across all 16 Y tasks<\/span><\/button><span class="ins-title-actions"><button[^>]*>replay<\/button>/);
   });
 
   it("says how many tasks a run holds when the family is cut into runs", () => {
@@ -215,5 +233,18 @@ describe("what the current plan changes from each kept one", () => {
     expect(html).toContain("From P2, the current plan retiles Y 64×64 → 64×128.");
     expect(html).toContain("Eliminates 33.55M recomputed FLOPs.");
     expect(html).toContain("both compute H[0:64, 0:512]");
+    // The saving and what it costs are in one sentence group.
+    expect(html).toContain("Largest step grows from 208.0 KB to 272.0 KB, still over the 99.0 KB budget.");
+    expect(html).toContain("Accumulator grows from 16.0 KB to 32.0 KB.");
+  });
+
+  it("lines up the largest step and accumulator with the other figures, and only when comparing", () => {
+    S().applyDSL(EXAMPLES.find((example) => example.name === "Experiment: fusion and recomputation")!.dsl);
+    const table = () => render().match(/<div class="plan-compare"[^]*?<ul/)?.[0] ?? render();
+    const row = (label: string) => table().split(`>${label}</span>`)[1].split('<span class="muted"')[0].replace(/<[^>]*>/g, " ").split(/\s+/).join(" ").trim();
+    expect(row("largest step")).toContain("128.0 KB over 208.0 KB over 272.0 KB over");
+    expect(row("accumulator")).toContain("32.0 KB 16.0 KB 32.0 KB");
+    for (const kept of S().keptPlans) S().dropKeptPlan(kept.id);
+    expect(render()).not.toContain("plan-compare-verdict");
   });
 });

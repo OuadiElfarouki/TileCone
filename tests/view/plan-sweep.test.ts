@@ -5,7 +5,7 @@ import { DEFAULT_PLAN_LIMITS } from "../../src/core/plan/limits";
 import { tilePlan } from "../../src/core/plan/plan";
 import { figure, type Figure } from "../../src/core/metrics";
 import type { Work } from "../../src/core/plan/interfaces";
-import { orderSweepRows, rowIsCurrent, sweepCaveats, sweepOrderNote, sweepSummary } from "../../src/view/plan-sweep";
+import { orderSweepRows, rowIsCurrent, sweepCaveats, sweepHeading, sweepOrderNote, sweepSummary } from "../../src/view/plan-sweep";
 
 const counts = (over: Partial<Sweep["counts"]> = {}): Sweep["counts"] => ({
   fusionSets: 1, fusionSetsTotal: 1, setsInexact: 0, setsSkipped: 0, measured: 10, overTasks: 0, overBudget: 0,
@@ -53,6 +53,31 @@ describe("what a sweep left out", () => {
     const caveat = sweepCaveats(result.counts).find((text) => text.includes("capped chunk search"))!;
     expect(caveat).toContain(`${result.counts.chunkingsCapped} candidate tile extents`);
     expect(caveat).not.toContain("listed");
+  });
+});
+
+describe("a closed sweep's heading", () => {
+  const heading = (rows: number, over: Partial<Sweep["counts"]>) =>
+    sweepHeading({ rows: Array(rows).fill({}) as Sweep["rows"], counts: counts(over) });
+
+  it("tells nothing measured from nothing fitting", () => {
+    expect(heading(0, { measured: 0, unbeaten: 0, overTasks: 12 })).toBe("nothing measured");
+    expect(heading(0, { unbeaten: 0, overBudget: 10 })).toBe("none fit");
+  });
+
+  it("counts the plans, and says when a limit cut the search or the list short", () => {
+    expect(heading(1, { unbeaten: 1 })).toBe("1 plan");
+    expect(heading(8, { unbeaten: 8 })).toBe("8 plans");
+    expect(heading(8, { unbeaten: 8, overTasks: 3 })).toBe("8 plans · partial search");
+    expect(heading(8, { unbeaten: 20 })).toBe("8 of 20 plans");
+    expect(heading(0, { unbeaten: 0, setsSkipped: 2 })).toBe("none fit · partial search");
+  });
+
+  it("does not report a budget finding for a program the sweep cannot measure", () => {
+    const strided = compileDSL("X = Tensor(2048, dtype=float16)\nH = relu(X)\nS = H[::2]\nY = relu(S)").resolved;
+    const result = sweepPlans(strided, { budget: { stepBytes: 1e9 }, tiled: [["Y"]] });
+    expect(result.counts.measured).toBe(0);
+    expect(sweepHeading(result)).toBe("nothing measured");
   });
 });
 

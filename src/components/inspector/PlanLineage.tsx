@@ -8,6 +8,7 @@ import { count } from "../../core/region";
 import { FIGURE_MARK, formatBytes, formatFigure } from "../../view/format";
 import { taskName } from "../../view/plan-work";
 import { useStore } from "../../state/store";
+import { Fold } from "./Fold";
 import { useExplanation } from "../chrome/Explain";
 
 const levelNote = (level: number) =>
@@ -46,12 +47,13 @@ export function LineageSection({
   const levels = [...new Set(rows.map((row) => row.level))];
   const name = (row: LineageRow) => plan.graph.tensors[row.tensorId].name;
   return (
-    <section className="ins-section" aria-label="upstream to the inputs">
-      <div className="ins-title with-action">
-        Upstream, to the inputs
-        {explain.button}
-      </div>
-      {explain.panel}
+    <Fold
+      title="Upstream, to the inputs"
+      label="upstream to the inputs"
+      note={`${levels.length} level${levels.length === 1 ? "" : "s"}`}
+      actions={explain.button}
+      lead={explain.panel}
+    >
       {levels.map((level) => (
         <div className="plan-lineage-level" key={level}>
           <div className="plan-lineage-head muted">
@@ -113,6 +115,6 @@ export function LineageSection({
           </ul>
         </div>
       ))}
-    </section>
+    </Fold>
   );
 }

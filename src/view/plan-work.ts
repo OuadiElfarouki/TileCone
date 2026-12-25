@@ -7,10 +7,14 @@
 import { ratioFigure, type Figure } from "../core/metrics";
 import { producerPage, taskSupplyOf, type Work } from "../core/plan/interfaces";
 import type { TaskRef, TilePlan } from "../core/plan/plan";
-import { repeatedComputation } from "../core/plan/repetition";
+import { addedRepetition } from "../core/plan/repetition";
+import { stagingOf } from "../core/plan/steps";
 import { formatBoxIndices } from "../core/region";
+import { DTYPE_TO_DSL } from "../parse/bind";
 import { tileOrdinal } from "../core/plan/tile-family";
 import { FIGURE_MARK, fmt, formatBytes, formatFigure } from "./format";
+import { budgetVerdict, type PlanPayload, reducedAxisNames } from "./plan-steps";
+import { planAxisNames } from "./tensor/shape-label";
 
 export type WorkRow = {
   label: string;
@@ -138,9 +142,37 @@ export function describeTilingChange(
     });
 }
 
+/** What the current plan's step settings change from another's, for the
+ * tensors both tile: chunks, loop order and accumulator dtype. */
+export function describeStepChange(from: TilePlan, to: TilePlan, nameOf: (tensorId: string) => string): string[] {
+  return [...to.families.keys()].filter((id) => from.families.has(id)).flatMap((id) => {
+    const a = stagingOf(from, id);
+    const b = stagingOf(to, id);
+    if (!a.staged || !b.staged) return [];
+    const name = nameOf(id);
+    const names = reducedAxisNames(to, b);
+    const extent = (axis: { chunk: number; extent: number }) => (axis.chunk === axis.extent ? "all" : String(axis.chunk));
+    const parts = b.reduced.flatMap((axis, i) => {
+      const before = a.reduced.find((other) => other.axis === axis.axis);
+      return !before || before.chunk === axis.chunk ? []
+        : [`sets ${name}'s ${names[i]} chunk ${extent(before)} → ${extent(axis)}`];
+    });
+    if (a.reduced.some((axis, i) => axis.axis !== b.reduced[i]?.axis)) parts.push(`loops ${name} over ${names.join(", ")}`);
+    if (a.accumulator !== b.accumulator)
+      parts.push(`accumulates ${name} in ${DTYPE_TO_DSL[b.accumulator]} rather than ${DTYPE_TO_DSL[a.accumulator]}`);
+    return parts;
+  });
+}
+
+/** Whether two plans write the same graph outputs, so that their figures
+ * cover the same work. */
+export const sameOutputs = (a: TilePlan, b: TilePlan, isOutput: (tensorId: string) => boolean): boolean =>
+  [...a.families.keys()].every((id) => !isOutput(id) || b.families.has(id)) &&
+  [...b.families.keys()].every((id) => !isOutput(id) || a.families.has(id));
+
 /** Only exact differences between plans producing the same outputs are
- * actionable. A shared slice illustrates repetition without attributing
- * the entire difference to one operation. */
+ * actionable. A shared slice illustrates repetition the change added or
+ * removed, without attributing the entire difference to one operation. */
 export function describePlanChange(
   label: string,
   from: { tiles: Record<string, number[]>; work: Work; plan: TilePlan },
@@ -148,13 +180,15 @@ export function describePlanChange(
   isOutput: (tensorId: string) => boolean,
   nameOf: (tensorId: string) => string
 ): string {
-  const changes = describeTilingChange(from.tiles, to.tiles, isOutput, nameOf);
-  const list = changes.length < 2 ? changes.join("") : changes.slice(0, -1).join(", ") + " and " + changes[changes.length - 1];
-  const intro = changes.length ? `From ${label}, the current plan ${list}.` : `Same tiling as ${label}, different step settings.`;
-  if (!to.work || !to.plan) return intro;
   const current = to.plan;
-  if (Object.keys(from.tiles).some(id => isOutput(id) && !current.families.has(id)) ||
-      Object.keys(to.tiles).some(id => isOutput(id) && !from.plan.families.has(id)))
+  const changes = [
+    ...describeTilingChange(from.tiles, to.tiles, isOutput, nameOf),
+    ...(current ? describeStepChange(from.plan, current, nameOf) : []),
+  ];
+  const list = changes.length < 2 ? changes.join("") : changes.slice(0, -1).join(", ") + " and " + changes[changes.length - 1];
+  const intro = changes.length ? `From ${label}, the current plan ${list}.` : `The current plan has the same tiles and steps as ${label}.`;
+  if (!to.work || !current) return intro;
+  if (!sameOutputs(from.plan, current, isOutput))
     return intro + " Output coverage differs. Totals cover different work.";
   const parts = [intro];
   for (const key of ["written", "read", "recomputed"] as const) {
@@ -179,14 +213,40 @@ export function describePlanChange(
     }
     parts.push(after.value === 0 ? `Eliminates ${fmt(before.value)} recomputed FLOPs.`
       : `${fmt(Math.abs(delta))} ${delta < 0 ? "fewer" : "more"} recomputed FLOPs.`);
-    const witness = repeatedComputation(delta > 0 ? to.plan : from.plan);
+    const [repeating, other] = delta > 0 ? [current, from.plan] : [from.plan, current];
+    const witness = addedRepetition(repeating, other);
     if (witness) {
-      const { first, second, tensorId, box } = witness;
+      const { first, second, axis, tensorId, box } = witness;
       const name = nameOf(first.tensorId);
       parts.push(`In ${delta > 0 ? "the current plan" : label}, ${taskName(name, first.coord)} and ${taskName(name, second.coord)} both compute ${nameOf(tensorId)}[${formatBoxIndices(box)}].`);
+      if (delta > 0) {
+        const { tile, shape } = repeating.families.get(first.tensorId)!;
+        const wide = Math.min(2 * tile[axis], shape[axis]);
+        parts.push(`Widening ${name} on ${planAxisNames(repeating.graph.tensors[first.tensorId])[axis]} from ${tile[axis]} to ${wide} puts both in one task.`);
+      }
     }
   }
   return parts.join(" ");
+}
+
+/**
+ * What a change of plan does to the largest step and accumulator, which the
+ * whole-plan figures leave out: a plan that stops recomputing by widening its
+ * tiles pays for it here. Said only between exact figures; the comparison
+ * table shows the bounded ones with their marks.
+ */
+export function describePayloadChange(from: PlanPayload, to: PlanPayload, budget: { stepBytes: number; accumulatorBytes?: number }): string {
+  const rows = [
+    ["Largest step", from.step, to.step, budget.stepBytes],
+    ["Accumulator", from.accumulator, to.accumulator, budget.accumulatorBytes],
+  ] as const;
+  return rows.flatMap(([what, before, after, limit]) => {
+    if (before?.status !== "exact" || after?.status !== "exact" || before.value === null || after.value === null || before.value === after.value) return [];
+    const verdict = budgetVerdict(after, limit);
+    const still = verdict === budgetVerdict(before, limit);
+    return [`${what} ${after.value > before.value ? "grows" : "shrinks"} from ${formatBytes(before.value)} to ${formatBytes(after.value)}${
+      verdict && limit !== undefined ? `, ${still ? "still" : "now"} ${verdict} the ${formatBytes(limit)} budget` : ""}.`];
+  }).join(" ");
 }
 
 export { readOrder } from "../core/plan/plan";

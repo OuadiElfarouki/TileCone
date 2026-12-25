@@ -4,7 +4,7 @@ import type { CompilerDiagnostic } from "../parse/compiler";
 import { validateSelection } from "../core/executor";
 import { Graph, ResolvedGraph } from "../core/graph";
 import { familyOf, tilePlan } from "../core/plan/plan";
-import { checkSteps } from "../core/plan/steps";
+import { canonicalSteps } from "../core/plan/steps";
 import { DEFAULT_BUDGET } from "../core/plan/presets";
 import { fromBox } from "../core/region";
 import { EXAMPLES } from "../examples/index";
@@ -310,9 +310,9 @@ export function restoredWorkspaceState(
   if (!isBudget(planBudget)) throw new Error("invalid budget");
   const planRates = workspace.planRates ?? {};
   if (!isRates(planRates)) throw new Error("invalid rates");
-  const planSteps = idRecord(workspace.planSteps);
+  // `canonicalSteps` checks every declaration as it reads it.
+  const planSteps = canonicalSteps(tilePlan(resolved, planTiles, idRecord(workspace.planSteps)));
   const checkedPlan = tilePlan(resolved, planTiles, planSteps);
-  checkSteps(checkedPlan);
   if (task) familyOf(checkedPlan, task);
   const restored = restoredPlan ?? planRestoreArtifact(resolved, {
     tiles: planTiles, task, kept: workspace.keptTilings ?? [],
@@ -328,7 +328,7 @@ export function restoredWorkspaceState(
   return {
     ...base,
     ...plan,
-    keptPlans: restoredKeptPlans(workspace.keptTilings ?? [], restored.reports, workspace.keptSteps),
+    keptPlans: restoredKeptPlans(resolved, workspace.keptTilings ?? [], restored.reports, workspace.keptSteps),
     selectedOp: operationForTensor(
       resolved,
       plan.planTask?.tensorId ?? analysisGroup ?? checkedParts[checkedParts.length - 1]?.tensorId ?? null

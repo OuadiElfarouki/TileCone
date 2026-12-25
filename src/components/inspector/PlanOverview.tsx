@@ -6,17 +6,16 @@ import React, { useMemo } from "react";
 import type { Figure } from "../../core/metrics";
 import type { PlanReport, Work } from "../../core/plan/interfaces";
 import { tilePlan, type TilePlan } from "../../core/plan/plan";
-import { familyPayload, stagingOf } from "../../core/plan/steps";
+import { stagingOf } from "../../core/plan/steps";
 import { fmt, formatBytes, formatFigure, formatIntensity } from "../../view/format";
-import { describePlanChange, describeTiling, WORK_ROWS, workCell, workCellTitle } from "../../view/plan-work";
-import { DTYPE_TO_DSL } from "../../parse/bind";
-import { budgetVerdict, reducedAxisNames } from "../../view/plan-steps";
+import { describePayloadChange, describePlanChange, describeTiling, sameOutputs, WORK_ROWS, workCell, workCellTitle } from "../../view/plan-work";
+import { budgetVerdict, type PlanPayload, planPayload } from "../../view/plan-steps";
 import { samePlanConfiguration, AUTO_PLAN_TASKS, MAX_KEPT_PLANS } from "../../state/plan";
 import { useStore } from "../../state/store";
 import { useExplanation } from "../chrome/Explain";
 import { TensorLaws } from "./PlanLaws";
 import { PlanBudget, PlanRates } from "./PlanBudgetRates";
-import { TensorSteps } from "./PlanSteps";
+import { TensorSteps, VerdictMark } from "./PlanSteps";
 import { AddPlanTensor, PlanTileAxes } from "./PlanTileControls";
 import type { PlanRun } from "./usePlanRun";
 
@@ -43,43 +42,37 @@ function WorkLine({ work }: { work: Work }): React.ReactElement {
   );
 }
 
-function stepSettings(plan: TilePlan, id: string): string {
-  const stage = stagingOf(plan, id);
-  if (!stage.staged) return "";
-  const names = reducedAxisNames(plan, stage);
-  const chunks = stage.reduced.map((axis, i) =>
-    names[i] + " " + (axis.chunk === axis.extent ? "all" : axis.chunk)
+/** The largest step or accumulator of each compared plan, with its side of the
+ * shared budget under the figure. */
+function PayloadRow({ label, title, columns, pick, limit }: {
+  label: string;
+  title: string;
+  columns: readonly { key: string; payload: PlanPayload | null }[];
+  pick: (payload: PlanPayload) => Figure | null;
+  limit: number | undefined;
+}): React.ReactElement {
+  return (
+    <>
+      <span className="muted" title={title}>{label}</span>
+      {columns.map(({ key, payload }) => {
+        const figure = payload && pick(payload);
+        return (
+          <span
+            key={key}
+            className="num"
+            title={payload?.unmeasured ? `not measured: ${payload.unmeasured}` : figure?.reasons.join("; ") || undefined}
+          >
+            {figure ? formatFigure(figure, formatBytes) : payload?.unmeasured ? <span className="muted">not measured</span> : "–"}
+            {figure && (
+              <span className="plan-compare-verdict">
+                <VerdictMark verdict={budgetVerdict(figure, limit)} limit={limit} what={`the ${label} of ${key}`} />
+              </span>
+            )}
+          </span>
+        );
+      })}
+    </>
   );
-  return chunks.join(" → ") + " · " + DTYPE_TO_DSL[stage.accumulator];
-}
-
-/** Budget edits update verdicts without traversing the tasks again. */
-function SavedSteps({ plan, current }: { plan: TilePlan; current: TilePlan | null }) {
-  const budget = useStore(s => s.planBudget);
-  const rows = useMemo(() => [...plan.families.keys()].map(id => ({
-    id, settings: stepSettings(plan, id), payload: familyPayload(plan, id),
-  })), [plan]);
-  const measure = (figure: Figure, limit?: number) => {
-    const verdict = budgetVerdict(figure, limit);
-    return formatFigure(figure, formatBytes) + (verdict && verdict !== "unknown" ? " " + verdict : "");
-  };
-  return <div className="saved-steps">{rows.map(({ id, settings, payload }) => {
-    const next = current?.families.has(id) ? stepSettings(current, id) : "";
-    return (
-      <div key={id}>
-        <b>{plan.graph.tensors[id].name}</b> {settings} · {payload.stepsPerTask} {payload.stepsPerTask === 1 ? "step" : "steps"}/task
-        {payload.status === "measured" ? (
-          <>
-            {" · largest step "}<span title={payload.stepBytes.reasons.join("; ")}>{measure(payload.stepBytes, budget.stepBytes)}</span>
-            {payload.accumulatorBytes && <span title={payload.accumulatorBytes.reasons.join("; ")}>
-              {" · accumulator "}{measure(payload.accumulatorBytes, budget.accumulatorBytes)}
-            </span>}
-          </>
-        ) : <span> · largest step not measured ({payload.reason})</span>}
-        {next && next !== settings && <div>Current {plan.graph.tensors[id].name} · {next}</div>}
-      </div>
-    );
-  })}</div>;
 }
 
 /**
@@ -97,6 +90,11 @@ function PlanTotals({ report }: { report: PlanReport | null }): React.ReactEleme
   const current = useStore(s => s.plan);
   const steps = useStore(s => s.planSteps);
   const saved = useMemo(() => kept.map(k => tilePlan(resolved, k.tiles, k.steps)), [resolved, kept]);
+  const budget = useStore(s => s.planBudget);
+  // Apart from the sentences below, so a budget edit repeats neither the
+  // measurement nor the search for repeated work.
+  const savedPayloads = useMemo(() => saved.map(planPayload), [saved]);
+  const payload = useMemo(() => (kept.length && current ? planPayload(current) : null), [kept.length, current]);
   const total = report?.total ?? null;
 
   const same = kept.find(k => samePlanConfiguration(k.tiles, k.steps, planTiles, steps));
@@ -120,6 +118,8 @@ function PlanTotals({ report }: { report: PlanReport | null }): React.ReactEleme
     ...kept.map((k) => ({ key: `P${k.id}`, work: k.total as Work | null, unwritten: k.unwritten })),
     { key: "current", work: total, unwritten: report?.unwritten ?? [] },
   ];
+  const payloads = columns.map((c, i) => ({ key: c.key, payload: i < kept.length ? savedPayloads[i] : payload }));
+  const isOutput = (id: string) => !resolved.consumers[id]?.length;
   const works = columns.flatMap((c) => (c.work ? [c.work] : []));
   const figures = works.flatMap((w) => WORK_ROWS.map((row) => row.figure(w)));
   const explain = useExplanation(
@@ -173,6 +173,24 @@ function PlanTotals({ report }: { report: PlanReport | null }): React.ReactEleme
             ))}
           </React.Fragment>
         ))}
+        {kept.length > 0 && (
+          <>
+            <PayloadRow
+              label="largest step"
+              title="the most any one step of the plan reads, over every tiled tensor"
+              columns={payloads}
+              pick={(p) => p.step}
+              limit={budget.stepBytes}
+            />
+            <PayloadRow
+              label="accumulator"
+              title="the largest running sum any task holds, over every tiled tensor"
+              columns={payloads}
+              pick={(p) => p.accumulator}
+              limit={budget.accumulatorBytes}
+            />
+          </>
+        )}
         {/* A plan that skips an output looks cheaper for doing less of the
             program. The row is shown whenever any plan here does, so that
             reading stays beside the figures it qualifies. */}
@@ -214,8 +232,11 @@ function PlanTotals({ report }: { report: PlanReport | null }): React.ReactEleme
               >
                 ×
               </button>
-              <span className="plan-change">{changes[i]}</span>
-              {k !== same && <SavedSteps plan={saved[i]} current={current} />}
+              <span className="plan-change">
+                {changes[i]}
+                {k !== same && payload && current && sameOutputs(saved[i], current, isOutput) &&
+                  ` ${describePayloadChange(savedPayloads[i], payload, budget)}`}
+              </span>
             </li>
           ))}
         </ul>

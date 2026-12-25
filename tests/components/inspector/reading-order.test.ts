@@ -55,6 +55,22 @@ describe("the Dependencies panel's reading order", () => {
   });
 });
 
+describe("the Plan panel's reading order", () => {
+  it("puts what the task reads before the tiling, and folds what follows the comparison", () => {
+    useStore.getState().applyDSL(EXAMPLES.find((example) => example.name === "Experiment: fusion and recomputation")!.dsl);
+    const html = renderToStaticMarkup(createElement(Inspector));
+    const order = ["Task Y (1, 0)", "Reads", "Tiled tensors", "whole plan", "Steps", "Computed in this task",
+      "Upstream, to the inputs", "Operand reuse in this task", "Across all 4 Y tasks", "Plans within the budget"]
+      .map((text) => html.indexOf(text));
+    expect(order.every((at) => at >= 0)).toBe(true);
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    expect(html.match(/class="fold-toggle" aria-expanded="false"/g)).toHaveLength(6);
+    expect(html).not.toContain('class="fold-toggle" aria-expanded="true"');
+    // The replay starts from the closed section's heading.
+    expect(html).toMatch(/Across all 4 Y tasks[^]*?>replay<\/button>[^]*?class="fold-body" hidden/);
+  });
+});
+
 describe("a compact summary on a layer", () => {
   it("states each constraint in one line, its full account behind it", () => {
     const html = attention();

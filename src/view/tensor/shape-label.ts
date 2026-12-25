@@ -82,3 +82,19 @@ export function shapeReadings(tensor: ResolvedTensor): { label: string; value: s
 export function hasSymbolicShape(tensor: ResolvedTensor): boolean {
   return shapeLabel(tensor, "symbolic") !== shapeLabel(tensor, "numeric");
 }
+
+/** What the Plan view calls each axis of a tiled tensor, in its tile fields and
+ * in sentences about them: distinct, preferring what the author wrote. */
+export function planAxisNames(tensor: ResolvedTensor): string[] {
+  const preferred = tensor.resolved.map((_, axis) => {
+    const named = tensor.axisNames?.[axis];
+    if (named) return named;
+    const symbolic = tensor.symShape[axis];
+    return tensor.symProven[axis] && typeof symbolic === "string" ? symbolic : axisName(tensor, axis);
+  });
+  const names = preferred.map((name, axis) =>
+    preferred.filter((other) => other === name).length === 1 ? name : `ax${axis}`
+  );
+  // An author's name can itself be another axis's positional fallback.
+  return new Set(names).size === names.length ? names : names.map((_, axis) => `ax${axis}`);
+}

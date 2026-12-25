@@ -60,6 +60,7 @@ test("a sweep row stops being current when its accumulator changes", async ({ pa
   await act(page, "setInspectorTab", "plan");
   await act(page, "runSweep", "current");
   await act(page, "installSweepRow", 0);
+  await page.getByRole("button", { name: /Plans within the budget/ }).click();
   const table = page.getByRole("table", { name: "plans within the budget" });
   await expect(table.locator(".plan-sweep-row.current")).toHaveCount(1);
   await page.evaluate(() => {
@@ -79,6 +80,9 @@ Y = einsum("abcd,abcd->", A, B)`);
   await act(page, "setPlanBudget", { stepBytes: 64, accumulatorBytes: 4 });
   await act(page, "setInspectorTab", "plan");
   await act(page, "runSweep", "current");
+  // A sweep already run opens its section with the panel, so open it only if closed.
+  const sweep = page.getByRole("button", { name: /Plans within the budget/ });
+  if ((await sweep.getAttribute("aria-expanded")) === "false") await sweep.click();
   await expect(page.getByText("capped chunk search", { exact: true })).toBeVisible();
   await expect(page.getByText(/fewer steps or a smaller step payload may exist/)).toBeVisible();
 });
@@ -89,13 +93,14 @@ test("whole-task computed detail opens by keyboard and stays open between steps"
   await act(page, "setPlanSteps", "Y", { chunk: { k: 2 } });
   await act(page, "selectPlanTask", { tensorId: "Y", coord: [0, 0] });
   await act(page, "setInspectorTab", "plan");
-  const summary = page.getByText("Computed over the whole task", { exact: true });
-  const detail = page.locator("details.plan-computed");
-  await expect(detail).not.toHaveAttribute("open", "");
-  await summary.focus();
-  await summary.press("Enter");
-  await expect(detail).toHaveAttribute("open", "");
-  await expect(detail.getByRole("button", { name: "materialize", exact: true })).toBeVisible();
+  const heading = page.getByRole("button", { name: "Computed over the whole task" });
+  const materialize = page.getByRole("button", { name: "materialize", exact: true });
+  await expect(heading).toHaveAttribute("aria-expanded", "false");
+  await expect(materialize).toBeHidden();
+  await heading.focus();
+  await heading.press("Enter");
+  await expect(heading).toHaveAttribute("aria-expanded", "true");
+  await expect(materialize).toBeVisible();
   await act(page, "setPlanStep", 1);
-  await expect(detail).toHaveAttribute("open", "");
+  await expect(heading).toHaveAttribute("aria-expanded", "true");
 });

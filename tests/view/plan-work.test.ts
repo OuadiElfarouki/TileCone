@@ -5,7 +5,9 @@ import { tilePlan } from "../../src/core/plan/plan";
 import { compileDSL } from "../../src/parse/compiler";
 import { FIGURE_MARK } from "../../src/view/format";
 import {
+  describePayloadChange,
   describePlanChange,
+  describeStepChange,
   describeTiling,
   describeTilingChange,
   producerReads,
@@ -139,12 +141,80 @@ describe("what a plan changes from a kept one", () => {
     const compare = (to: typeof fused) => describePlanChange("P1", written, to, isOutput, name);
     expect(compare(fused)).toContain("Skipping the write of C saves 128.0 KB.");
     expect(compare(fused)).toContain("Y (0, 0) and Y (0, 1) both compute C[0:64, 0:256]");
+    expect(compare(fused)).toContain("Widening Y on ax1 from 64 to 128 puts both in one task.");
     const upper = figure(42, "upper", ["test"]);
     const bounded = compare({ ...fused, work: { ...fused.work, recomputed: upper, read: upper } });
     expect(bounded).not.toMatch(/Tasks read|recomputed|both compute/);
     const partial = compare(snapshot({ C: [64, 64] }));
     expect(partial).toContain("Output coverage differs");
     expect(partial).not.toMatch(/Writes|Tasks read|recomputed/);
+  });
+});
+
+describe("the example given for more recomputation", () => {
+  const graph = compileDSL(`A = Tensor(m=64, k=64)
+B = Tensor(k=64, n=128)
+W = Tensor(n=128, p=128)
+C = Tensor(i=16, j=16)
+D = Tensor(j=16, l=16)
+V = Tensor(l=16, q=16)
+H = matmul(A, B)
+Y = matmul(H, W)
+G = matmul(C, D)
+Z = matmul(G, V)
+`).resolved;
+  const snapshot = (tiles: Record<string, number[]>) => {
+    const plan = tilePlan(graph, tiles);
+    return { tiles, plan, work: planReport(plan).total! };
+  };
+  const wide = snapshot({ Y: [64, 64], Z: [8, 16] });
+  const narrow = snapshot({ Y: [64, 64], Z: [8, 8] });
+  const compare = (from: typeof wide, to: typeof wide) => describePlanChange("P1", from, to, () => true, (id) => id);
+
+  it("comes from the branch that changed, and names axes as the tile fields do", () => {
+    const text = compare(wide, narrow);
+    expect(text).toContain("more recomputed FLOPs. In the current plan, Z (0, 0) and Z (0, 1) both compute G[0:8, 0:16].");
+    expect(text).toContain("Widening Z on q from 8 to 16 puts both in one task.");
+    expect(text).not.toContain("Y (");
+  });
+
+  it("does not offer the unchanged branch when the recomputation is removed", () => {
+    const text = compare(narrow, wide);
+    expect(text).toContain("In P1, Z (0, 0) and Z (0, 1) both compute G");
+    expect(text).not.toMatch(/Widening|Y \(/);
+  });
+});
+
+describe("what a plan changes in its steps", () => {
+  const graph = compileDSL('A = Tensor(i=8, j=8, k=8, dtype=float16)\nY = einsum("ijk->i", A)').resolved;
+  const plan = (steps?: Parameters<typeof tilePlan>[2]) => tilePlan(graph, { Y: [4] }, steps);
+  const Y = Object.keys(plan().graph.tensors).find((id) => plan().graph.tensors[id].name === "Y")!;
+  const name = () => "Y";
+
+  it("names chunks, loop order and accumulator dtype", () => {
+    const next = plan({ [Y]: { chunk: { j: 4 }, order: ["k", "j"], accumulator: "f16" } });
+    expect(describeStepChange(plan(), next, name)).toEqual([
+      "sets Y's j chunk all → 4", "loops Y over k, j", "accumulates Y in float16 rather than float32",
+    ]);
+    expect(describeStepChange(next, plan(), name)[0]).toBe("sets Y's j chunk 4 → all");
+    expect(describeStepChange(plan(), plan(), name)).toEqual([]);
+  });
+
+  it("does not call a chunk of the whole axis a change", () => {
+    expect(describeStepChange(plan(), plan({ [Y]: { chunk: { j: 8 } } }), name)).toEqual([]);
+  });
+
+  it("says which side of the budget the largest step ends on, between exact figures only", () => {
+    const payload = (kb: number, status: "exact" | "upper" = "exact") =>
+      ({ step: figure(kb * 1024, status), accumulator: null, unmeasured: null });
+    const budget = { stepBytes: 99 * 1024 };
+    expect(describePayloadChange(payload(128), payload(64), budget))
+      .toBe("Largest step shrinks from 128.0 KB to 64.0 KB, now within the 99.0 KB budget.");
+    expect(describePayloadChange(payload(64), payload(128), budget)).toContain("grows from 64.0 KB to 128.0 KB, now over");
+    expect(describePayloadChange(payload(32), payload(64), budget)).toContain("still within");
+    expect(describePayloadChange(payload(64), payload(64), budget)).toBe("");
+    expect(describePayloadChange(payload(64), payload(128, "upper"), budget)).toBe("");
+    expect(describePayloadChange(payload(64), { step: null, accumulator: null, unmeasured: "many" }, budget)).toBe("");
   });
 });
 

@@ -5,6 +5,35 @@ import { encodeWorkspace, decodeWorkspace, linkToRestore, workspaceToLink } from
 import { parseWorkspaceDocument, serializeWorkspace } from "../../src/state/workspace-document";
 
 const state = () => useStore.getState();
+it("treats a declaration of the defaults as none", () => {
+  state().applyDSL('A = Tensor(8, 8, 8, dtype=float16)\nY = einsum("ijk->i", A)');
+  state().setPlanTile("Y", [4]);
+  state().keepPlan(planReport(state().plan!));
+  const undo = state().workspaceHistory.length;
+  state().setPlanSteps("Y", { chunk: { j: 8 }, order: ["j", "k"], accumulator: "f32" });
+  expect(state().planSteps).toEqual({});
+  expect(state().workspaceHistory).toHaveLength(undo);
+  state().keepPlan(planReport(state().plan!));
+  expect(state().keptPlans).toHaveLength(1);
+
+  // A mixed declaration keeps only what it changes, and the defaults clear it.
+  state().setPlanSteps("Y", { chunk: { j: 4, k: 8 } });
+  expect(state().planSteps.Y).toEqual({ chunk: { j: 4 } });
+  state().setPlanSteps("Y", { chunk: { j: 99 } });
+  expect(state().planSteps.Y).toEqual({ chunk: { j: 4 } });
+  state().setPlanSteps("Y", { chunk: { j: 8 } });
+  expect(state().planSteps).toEqual({});
+
+  // A saved workspace may hold both spellings: one plan is restored.
+  const saved = workspaceToLink(state());
+  expect(state().restoreWorkspace({
+    ...linkToRestore(saved), planSteps: { Y: { chunk: { k: 8 } } },
+    keptTilings: [{ Y: [4] }, { Y: [4] }], keptSteps: [{}, { Y: { chunk: { j: 8 } } }],
+  })).toBe(true);
+  expect(state().planSteps).toEqual({});
+  expect(state().keptPlans).toHaveLength(1);
+});
+
 it("compares step choices independently of the tiling and restores them transactionally", () => {
   state().applyDSL('A = Tensor(8, 8, 8, dtype=float16)\nY = einsum("ijk->i", A)');
   state().setPlanTile("Y", [4]);

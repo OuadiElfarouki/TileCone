@@ -5,7 +5,7 @@ import { PlanReport, taskSupplyOf } from "../core/plan/interfaces";
 import { checkTile, StepSpec, TaskRef, TilePlan, tilePlan } from "../core/plan/plan";
 import type { Budget } from "../core/plan/sweep";
 import { replayDepthLimit } from "../core/plan/replay";
-import { stagingOf } from "../core/plan/steps";
+import { canonicalSteps } from "../core/plan/steps";
 import { isTile, PlanError } from "../core/plan/tile-family";
 import { defaultPlanTile } from "../view/tensor/seeds";
 import { idRecord, operationForTensor } from "../view/workspace";
@@ -120,6 +120,19 @@ export function activePlanTrail(
   return valid ? trail : null;
 }
 
+/** One tensor's step declaration as the store holds it, empty when it only
+ * spells out the defaults, or null when this tiling does not support it. */
+export function checkedSteps(
+  resolved: ResolvedGraph, tiles: Record<string, number[]>, tensorId: string, spec: StepSpec
+): Record<string, StepSpec> | null {
+  try {
+    return canonicalSteps(tilePlan(resolved, tiles, { [tensorId]: spec }));
+  } catch (e) {
+    if (!(e instanceof PlanError)) throw e;
+    return null;
+  }
+}
+
 /**
  * The checked plan and the inspected task's supply for one graph.
  *
@@ -173,14 +186,7 @@ export function derivePlan(
      that outdated it, as an invalid tile is dropped above. */
   const fitting = idRecord<StepSpec>();
   for (const [tensorId, spec] of Object.entries(steps)) {
-    if (!valid[tensorId]) continue;
-    try {
-      stagingOf(tilePlan(resolved, valid, { [tensorId]: spec }), tensorId);
-      fitting[tensorId] = spec;
-    } catch (e) {
-      if (!(e instanceof PlanError)) throw e;
-      // outdated by the tiling; dropped
-    }
+    if (valid[tensorId]) Object.assign(fitting, checkedSteps(resolved, valid, tensorId, spec));
   }
   // Keep the object the caller holds when nothing was dropped, so an unchanged
   // declaration is the same value to anything comparing by identity.
@@ -194,29 +200,33 @@ export function derivePlan(
   return { planTiles: valid, planSteps, planTask: kept, plan, planSupply: kept ? taskSupplyOf(plan, kept) : null };
 }
 
-/** Step choices change payloads even when the whole-plan totals agree. */
+/** Step choices change payloads even when the whole-plan totals agree. Both
+ * declarations are canonical (`canonicalSteps`), as the store holds them. */
 export function samePlanConfiguration(
   tilesA: Record<string, number[]>, stepsA: Record<string, StepSpec> | undefined,
   tilesB: Record<string, number[]>, stepsB: Record<string, StepSpec> | undefined
 ): boolean {
-  const meaningful = (steps: Record<string, StepSpec> | undefined) => Object.fromEntries(
-    Object.entries(steps ?? {}).filter(([, spec]) =>
-      Object.keys(spec.chunk ?? {}).length || spec.order?.length || spec.accumulator)
-  );
-  return sameTiles(tilesA, tilesB) && sameSteps(meaningful(stepsA), meaningful(stepsB));
+  return sameTiles(tilesA, tilesB) && sameSteps(stepsA ?? {}, stepsB ?? {});
 }
 
 export function restoredKeptPlans(
+  resolved: ResolvedGraph,
   tilings: readonly Record<string, number[]>[],
   reports: readonly PlanReport[],
-  steps: readonly Record<string, StepSpec>[] = []
+  declared: readonly Record<string, StepSpec>[] = []
 ): KeptPlan[] {
-  validateKeptTilings(tilings, steps);
-  return tilings.map((tiles, i) => {
+  validateKeptTilings(tilings, declared);
+  const plans: KeptPlan[] = [];
+  tilings.forEach((tiles, i) => {
     const { total, unwritten } = reports[i];
     if (!total) throw new Error("a kept tiling has no whole-plan figures on this graph");
-    return { id: i + 1, tiles: idRecord(tiles), steps: idRecord(steps[i]), total, unwritten };
+    const steps = canonicalSteps(tilePlan(resolved, tiles, declared[i]));
+    // A workspace saved before declarations were canonical can hold one plan
+    // under two spellings. That is no reason to refuse it: the first is kept.
+    if (plans.some((plan) => samePlanConfiguration(plan.tiles, plan.steps, tiles, steps))) return;
+    plans.push({ id: plans.length + 1, tiles: idRecord(tiles), steps, total, unwritten });
   });
+  return plans;
 }
 
 /** Check count, alignment and duplicate configurations before evaluation. */

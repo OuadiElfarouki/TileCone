@@ -6,7 +6,8 @@
 import { DTYPES, dtypeFamily, type DType } from "../core/dtypes";
 import { nodeById } from "../core/graph";
 import type { StepSpec, TilePlan } from "../core/plan/plan";
-import { defaultAccumulator, type Staged } from "../core/plan/steps";
+import { type Figure, maxFigures } from "../core/metrics";
+import { defaultAccumulator, familyPayload, type Staged } from "../core/plan/steps";
 import { formatBytes } from "./format";
 
 /**
@@ -149,6 +150,28 @@ export function parseBytes(text: string): number | null {
   if (unit === undefined) return null;
   const bytes = Math.round(Number(match[1]) * unit);
   return Number.isSafeInteger(bytes) && bytes >= 1 ? bytes : null;
+}
+
+/** The largest step and accumulator over every tiled tensor of a plan, or why
+ * they were not measured. `accumulator` is null where no task has one. */
+export type PlanPayload = { step: Figure | null; accumulator: Figure | null; unmeasured: string | null };
+
+export function planPayload(plan: TilePlan): PlanPayload {
+  const steps: Figure[] = [];
+  const accumulators: Figure[] = [];
+  for (const id of plan.families.keys()) {
+    const payload = familyPayload(plan, id);
+    // The others' maximum would read as the plan's, which could be larger.
+    if (payload.status === "unmeasured")
+      return { step: null, accumulator: null, unmeasured: `${plan.graph.tensors[id].name}: ${payload.reason}` };
+    steps.push(payload.stepBytes);
+    if (payload.accumulatorBytes) accumulators.push(payload.accumulatorBytes);
+  }
+  return {
+    step: steps.length ? maxFigures(steps) : null,
+    accumulator: accumulators.length ? maxFigures(accumulators) : null,
+    unmeasured: null,
+  };
 }
 
 /** Where a payload stands against the stated budget. A payload that is only an
