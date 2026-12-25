@@ -5,15 +5,15 @@
  */
 
 import { ratioFigure, type Figure } from "../core/metrics";
-import { producerPage, taskSupplyOf, type Work } from "../core/plan/interfaces";
+import { producerPage, taskSupplyOf, type PlanTotal, type Work } from "../core/plan/interfaces";
 import type { TaskRef, TilePlan } from "../core/plan/plan";
 import { addedRepetition } from "../core/plan/repetition";
-import { stagingOf } from "../core/plan/steps";
+import { budgetVerdict, stagingOf } from "../core/plan/steps";
 import { formatBoxIndices } from "../core/region";
 import { DTYPE_TO_DSL } from "../parse/bind";
 import { tileOrdinal } from "../core/plan/tile-family";
 import { FIGURE_MARK, fmt, formatBytes, formatFigure } from "./format";
-import { budgetVerdict, type PlanPayload, reducedAxisNames } from "./plan-steps";
+import { type PlanPayload, reducedAxisNames } from "./plan-steps";
 import { planAxisNames } from "./tensor/shape-label";
 
 export type WorkRow = {
@@ -175,8 +175,8 @@ export const sameOutputs = (a: TilePlan, b: TilePlan, isOutput: (tensorId: strin
  * removed, without attributing the entire difference to one operation. */
 export function describePlanChange(
   label: string,
-  from: { tiles: Record<string, number[]>; work: Work; plan: TilePlan },
-  to: { tiles: Record<string, number[]>; work: Work | null; plan: TilePlan | null },
+  from: { tiles: Record<string, number[]>; work: PlanTotal; plan: TilePlan },
+  to: { tiles: Record<string, number[]>; work: PlanTotal | null; plan: TilePlan | null },
   isOutput: (tensorId: string) => boolean,
   nameOf: (tensorId: string) => string
 ): string {
@@ -213,16 +213,17 @@ export function describePlanChange(
     }
     parts.push(after.value === 0 ? `Eliminates ${fmt(before.value)} recomputed FLOPs.`
       : `${fmt(Math.abs(delta))} ${delta < 0 ? "fewer" : "more"} recomputed FLOPs.`);
-    const [repeating, other] = delta > 0 ? [current, from.plan] : [from.plan, current];
+    const live = { plan: current, work: to.work };
+    const [repeating, other] = delta > 0 ? [live, from] : [from, live];
     const witness = addedRepetition(repeating, other);
     if (witness) {
       const { first, second, axis, tensorId, box } = witness;
       const name = nameOf(first.tensorId);
       parts.push(`In ${delta > 0 ? "the current plan" : label}, ${taskName(name, first.coord)} and ${taskName(name, second.coord)} both compute ${nameOf(tensorId)}[${formatBoxIndices(box)}].`);
       if (delta > 0) {
-        const { tile, shape } = repeating.families.get(first.tensorId)!;
+        const { tile, shape } = current.families.get(first.tensorId)!;
         const wide = Math.min(2 * tile[axis], shape[axis]);
-        parts.push(`Widening ${name} on ${planAxisNames(repeating.graph.tensors[first.tensorId])[axis]} from ${tile[axis]} to ${wide} puts both in one task.`);
+        parts.push(`Widening ${name} on ${planAxisNames(current.graph.tensors[first.tensorId])[axis]} from ${tile[axis]} to ${wide} puts both in one task.`);
       }
     }
   }

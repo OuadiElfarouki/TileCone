@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { compileDSL } from "../../src/parse/compiler";
-import { tilePlan } from "../../src/core/plan/plan";
+import { fitChunks } from "../../src/core/plan/chunking";
+import { DEFAULT_PLAN_LIMITS } from "../../src/core/plan/limits";
+import { tilePlan, type StepSpec } from "../../src/core/plan/plan";
 import { stagingOf, type Staged } from "../../src/core/plan/steps";
 import { formatBytes } from "../../src/view/format";
 import {
-  accumulatorChoices, budgetVerdict, defaultOrder, formatBudgetBytes, parseBudgetBytes, parseBytes, parseChunk, parseOrder,
+  accumulatorChoices, chunkFitText, defaultOrder, formatBudgetBytes, parseBudgetBytes, parseBytes, parseChunk, parseOrder,
   reducedAxisNames, withAccumulator, withChunk, withOrder,
 } from "../../src/view/plan-steps";
 
@@ -86,22 +88,6 @@ describe("a byte count as typed", () => {
   });
 });
 
-describe("a payload against the budget", () => {
-  it("says within or over only when the figure can establish it", () => {
-    const exact = (value: number) => ({ value, status: "exact" });
-    expect(budgetVerdict(exact(100), undefined)).toBeNull();
-    expect(budgetVerdict(exact(100), 100)).toBe("within");
-    expect(budgetVerdict(exact(101), 100)).toBe("over");
-    // An upper bound under the limit proves within; over the limit it proves nothing.
-    expect(budgetVerdict({ value: 90, status: "upper" }, 100)).toBe("within");
-    expect(budgetVerdict({ value: 120, status: "upper" }, 100)).toBe("unknown");
-    expect(budgetVerdict({ value: 120, status: "lower" }, 100)).toBe("over");
-    expect(budgetVerdict({ value: 90, status: "lower" }, 100)).toBe("unknown");
-    expect(budgetVerdict({ value: 90, status: "approximate" }, 100)).toBe("unknown");
-    expect(budgetVerdict({ value: null, status: "unknown" }, 100)).toBe("unknown");
-  });
-});
-
 describe("a loop order and an accumulator dtype as declared", () => {
   const src = 'A = Tensor(batch=2, rows=3, cols=4, dtype=float16)\nB = Tensor(3, 4, 5, dtype=float16)\nC = einsum("ijk,jkl->il", A, B)';
   const plan = tilePlan(compileDSL(src).resolved, { C: [1, 2] });
@@ -126,5 +112,42 @@ describe("a loop order and an accumulator dtype as declared", () => {
     // Every declaration these build is one the engine accepts.
     for (const spec of [withOrder(chunked, ["k", "j"], staging)!, withAccumulator(chunked, "f16", plan, staging)!])
       expect(stagingOf(tilePlan(plan.graph, { C: [1, 2] }, { C: spec }), "C").staged).toBe(true);
+  });
+});
+
+describe("what to do about a step over the budget, in words", () => {
+  const said = (src: string, tile: number[], stepBytes: number, spec?: StepSpec, limits = DEFAULT_PLAN_LIMITS) => {
+    const plan = tilePlan(compileDSL(src).resolved, { C: tile }, spec ? { C: spec } : {});
+    const staging = stagingOf(plan, "C") as Staged;
+    return chunkFitText(fitChunks(plan, "C", stepBytes, { limits })!, staging, reducedAxisNames(plan, staging));
+  };
+  const GEMM = "K = 8\nA = Tensor(4, K, dtype=float16)\nB = Tensor(K, 6, dtype=float16)\nC = matmul(A, B)";
+  const TWO = 'A = Tensor(x=2, p=4, q=8, dtype=float16)\nB = Tensor(p=4, q=8, y=2, dtype=float16)\nC = einsum("xpq,pqy->xy", A, B)';
+
+  it("names the chunk as the chunk field does, with the largest step it gives", () => {
+    expect(said(GEMM, [2, 2], 32)).toBe("chunk K 4 fits: 2 steps of up to 32 B");
+    // An axis the source never named has no name beside its field either.
+    expect(said(GEMM.replace("K = 8\n", "").replace(/K/g, "8"), [2, 2], 32)).toBe("chunk 4 fits: 2 steps of up to 32 B");
+    // Steps differ in size where the chunk leaves a tail or the last tile is smaller.
+    expect(said(GEMM.replace("K = 8", "K = 7"), [3, 4], 56)).toBe("chunk K 4 fits: 2 steps of up to 56 B");
+  });
+
+  it("names only the axes whose chunk would change", () => {
+    expect(said(TWO, [1, 1], 64)).toBe("chunk q 4 fits: 2 steps of up to 64 B");
+    // p is declared at 1 and would go back to all; q is declared at 6.
+    expect(said(TWO, [1, 1], 64, { chunk: { p: 1, q: 6 } })).toBe("chunk p all, q 4 fits: 2 steps of up to 64 B");
+  });
+
+  it("says that none fits only where that is proven, and suggests nothing unmeasured", () => {
+    expect(said(GEMM, [4, 6], 19)).toBe("no chunk fits: at chunk 1 a step still reads 20 B");
+    // The diagonal is covered by 600 elements of A, a marked superset; B adds one row.
+    const diagonal = 'A = Tensor(300, 300, 4, dtype=float16)\nB = Tensor(4, 2, dtype=float16)\nC = einsum("iik,kj->ij", A, B)';
+    expect(said(diagonal, [300, 2], 1024)).toBe("no chunk is known to fit: at chunk 1 a step reads ≤\u202f1.2 KB");
+  });
+
+  it("says what was not checked rather than that nothing fits", () => {
+    const fused = "X = Tensor(4, 4, dtype=float16)\nW = Tensor(4, 8, dtype=float16)\nV = Tensor(8, 4, dtype=float16)\nH = matmul(X, W)\nC = matmul(H, V)";
+    expect(said(fused, [1, 1], 48, undefined, { ...DEFAULT_PLAN_LIMITS, payloadEvaluations: 16 }))
+      .toBe("chunks not all checked: the next would take 16 tasks of 2 steps to measure");
   });
 });

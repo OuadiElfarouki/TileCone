@@ -70,7 +70,7 @@ From there the Plan view can:
 - keep two plans beside the current one, including chunks, loop order and accumulator dtype.
   **Restore** brings back all those choices. Compare largest steps under the same budget, see
   exact changes in logical reads, writes and recomputation, and, where available, see a pair
-  of tasks that compute the same intermediate slice;
+  of tasks that compute the same intermediate slice in a family whose recomputation changed;
 - search for the plans within the budget that no other plan beats on recomputed work, FLOPs, bytes moved
   and the size of the largest task and step;
 - show a lower bound on time under **Time bound and hardware rates**. Enter a FLOP rate and

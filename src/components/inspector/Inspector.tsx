@@ -1,11 +1,12 @@
 import React, { useMemo } from "react";
 import { MAX_CONTRIBUTION_PROBES } from "../../core/contribution";
-import { sumFigures } from "../../core/metrics";
+import { type AggregateReadout, type Figure, sumFigures } from "../../core/metrics";
 import { formatBoxIndices } from "../../core/region";
 import { fmt, formatBytes, formatFigure } from "../../view/format";
 import { demandDetail, demandSummary } from "../../view/demand";
 import { aggregateColors, boxColor, rgbCss } from "../../view/palette";
 import { SHORTCUTS } from "../../view/shortcuts";
+import { figureChange, lastTileEdit } from "../../view/tile-change";
 import { graphIsInteractive, MAX_PER_BOX_PROPS, partHue, partsOn } from "../../view/workspace";
 import { useDark, useStore } from "../../state/store";
 import { AxisEditor } from "./AxisEditor";
@@ -32,6 +33,27 @@ export function Inspector(): React.ReactElement {
   );
   return <ActiveInspector />;
 }
+
+/* Summed through the figure algebra rather than by adding three numbers, so
+   the total inherits the weakest of the three claims instead of presenting
+   itself as whatever the last one was. It is every byte the cone touches,
+   not what is live at one time, so it is not called a working set. */
+const footprintOf = (metrics: AggregateReadout): Figure =>
+  sumFigures([metrics.inputBytes, metrics.intermediateBytes, metrics.outputBytes]);
+
+/** The cost block's rows. */
+const COSTS: { label: string; title?: string; figure: (metrics: AggregateReadout) => Figure; format: (value: number) => string }[] = [
+  { label: "FLOPs", figure: (m) => m.flops, format: fmt },
+  { label: "input bytes", figure: (m) => m.inputBytes, format: formatBytes },
+  { label: "intermediate", figure: (m) => m.intermediateBytes, format: formatBytes },
+  { label: "output bytes", figure: (m) => m.outputBytes, format: formatBytes },
+  {
+    label: "footprint",
+    title: "every byte the cone touches: inputs, intermediates and outputs together, not what is live at one time",
+    figure: footprintOf,
+    format: formatBytes,
+  },
+];
 
 /** Unmounting retires pending analysis and replay timers with the active view. */
 function ActiveInspector(): React.ReactElement {
@@ -69,6 +91,8 @@ function ActiveInspector(): React.ReactElement {
    *  one, so a hover outside the group cannot reach any of it. */
   const focusedBox = groupFocus(parts, rawFocus, activeTensorId);
   const selectGroup = useStore((s) => s.selectAnalysisGroup);
+  const history = useStore((s) => s.workspaceHistory);
+  const edit = useMemo(() => lastTileEdit(selection, history), [selection, history]);
   /** The tile the axis table describes: the focused one, else the last drawn in
    *  the group. */
   const axisIndex = focusedBox ?? (activeTensorId
@@ -88,6 +112,7 @@ function ActiveInspector(): React.ReactElement {
     contribution: contrib,
     upstream,
     downstream,
+    change,
   } = useInspectorAnalysis({
     resolved,
     selection,
@@ -98,6 +123,7 @@ function ActiveInspector(): React.ReactElement {
     activeTensorId,
     direction,
     tab,
+    edit,
   });
 
   if (!resolved) return <aside className="inspector" aria-label="Tile inspector" />;
@@ -191,14 +217,6 @@ function ActiveInspector(): React.ReactElement {
      bound in that direction or any other. `formatFigure` writes what each one
      has earned, including the word `unknown` where there is no number. */
 
-  /* Summed through the figure algebra rather than by adding three numbers, so
-     the total inherits the weakest of the three claims instead of presenting
-     itself as whatever the last one was. It is every byte the cone touches,
-     not what is live at one time, so it is not called a working set. */
-  const footprint = metrics
-    ? sumFigures([metrics.inputBytes, metrics.intermediateBytes, metrics.outputBytes])
-    : null;
-
   const nameOf = (tensorId: string) => resolved.tensors[tensorId]?.name ?? tensorId;
 
   const activeTensor = activeTensorId ? resolved.tensors[activeTensorId] : undefined;
@@ -232,6 +250,7 @@ function ActiveInspector(): React.ReactElement {
             {/* The tiles list is the selector for everything below it: it picks
                 which cone the two sections describe, so it sits above them. */}
             <RegionEditor
+              edit={edit}
               activeTensorId={activeTensorId}
               onSelectGroup={selectGroup}
               coneExprs={() =>
@@ -247,6 +266,7 @@ function ActiveInspector(): React.ReactElement {
               onToggle={() => toggleDirection("backward")}
               empty={upstreamEmpty}
               attr={attribution}
+              change={change?.upstream}
             />
             <ConeSection
               direction="forward"
@@ -258,6 +278,7 @@ function ActiveInspector(): React.ReactElement {
               onToggle={() => toggleDirection("forward")}
               empty={downstreamEmpty}
               attr={attribution}
+              change={change?.downstream}
             />
             {direction === "none" && (
               <p className="view-mode-note" role="status">
@@ -297,20 +318,24 @@ function ActiveInspector(): React.ReactElement {
                     )}
                   </div>
                   <div className="kv">
-                    <span>FLOPs</span>
-                    <span title={metrics.flops.reasons.join("; ")}>
-                      {formatFigure(metrics.flops, fmt)}
-                    </span>
-                    <span>input bytes</span>
-                    <span>{formatFigure(metrics.inputBytes, formatBytes)}</span>
-                    <span>intermediate</span>
-                    <span>{formatFigure(metrics.intermediateBytes, formatBytes)}</span>
-                    <span>output bytes</span>
-                    <span>{formatFigure(metrics.outputBytes, formatBytes)}</span>
-                    <span title="every byte the cone touches: inputs, intermediates and outputs together, not what is live at one time">
-                      footprint
-                    </span>
-                    <span>{footprint && formatFigure(footprint, formatBytes)}</span>
+                    {COSTS.map(({ label, title, figure, format }) => {
+                      const now = figure(metrics);
+                      const moved = change?.metrics && figureChange(figure(change.metrics), now, format);
+                      return (
+                        <React.Fragment key={label}>
+                          <span title={title}>{label}</span>
+                          <span title={now.reasons.join("; ")}>
+                            {moved && (
+                              <span className="tile-change" data-change={moved.kind} title={moved.title}>
+                                {moved.text}
+                              </span>
+                            )}
+                            {" "}
+                            {formatFigure(now, format)}
+                          </span>
+                        </React.Fragment>
+                      );
+                    })}
                   </div>
                   {metrics.flops.status === "unknown" && (
                     /* The one qualification a reader cannot act on without
@@ -385,6 +410,7 @@ function ActiveInspector(): React.ReactElement {
                       : "No operation computes this tile: it is on a graph input."}
                     nameOf={nameOf}
                     view="dependencies"
+                    before={change?.reads}
                   />
                 )}
               </>

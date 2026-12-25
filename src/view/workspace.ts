@@ -57,7 +57,7 @@ export function canvasHint(state: {
       : "drag on a produced tensor to divide it into tasks, or click it to use the drawn grid";
   return activeCanvasTool(state) === "move"
     ? "drag a card or operation to move it · Esc returns to drawing tiles"
-    : "drag on a tensor to draw a tile · Shift adds one, Alt subtracts";
+    : "drag on a tensor to add a tile · Alt-drag cuts it · arrow keys move it";
 }
 
 /** Parameter edits keep the built graph interactive, including while resized

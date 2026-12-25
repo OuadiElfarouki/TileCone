@@ -13,11 +13,12 @@
 import { graphOutputs, type ResolvedGraph } from "../graph";
 import { type Figure, layoutsOf } from "../metrics";
 import type { BoundedCone } from "../propagate";
+import { chunksByLabel, choices, extentOptions, searchChunkings } from "./chunking";
 import { planReport, taskSupplyOf, type Work } from "./interfaces";
 import { planLimitsOf, type PlanLimits } from "./limits";
 import { type StepSpec, type TaskRef, taskDemand, tilePlan } from "./plan";
-import { axisSteps, payloadOf, type Staged, stagingOf, stepOf, stepPayload, stepsPositionFree, taskSteps } from "./steps";
-import { PlanError, range, tiles as tilesOf, wholeTile } from "./tile-family";
+import { payloadOf, stagingOf, stepOf, stepPayload, stepsPositionFree, taskSteps } from "./steps";
+import { PlanError, tiles as tilesOf, wholeTile } from "./tile-family";
 
 export type Budget = Readonly<{
   /** Bytes a task may hold of its operands at a time: the limit on what one
@@ -113,22 +114,6 @@ export type Sweep = Readonly<{
   }>;
 }>;
 
-/** Powers of two below an extent, and the extent itself. */
-export function extentOptions(extent: number): number[] {
-  const out: number[] = [];
-  for (let e = 1; e < extent; e *= 2) out.push(e);
-  out.push(extent);
-  return out;
-}
-
-/** One item from each list, every combination, in row-major order. Lazy:
- * tile choices grow exponentially with rank, so a work limit can stop the
- * search without allocating the whole space. */
-function* choices<T>(lists: readonly (readonly T[])[]): Generator<T[]> {
-  for (const index of range(lists.map(() => 0), lists.map((list) => list.length)))
-    yield index.map((i, axis) => lists[axis][i]);
-}
-
 /** The two sums come first: a prune needs an option better on one of them. */
 type Key = readonly [flops: number, read: number, largestTask: number, stepBytes: number];
 
@@ -194,25 +179,6 @@ const exactly = (f: Figure): number => {
   if (f.status !== "exact") throw new Inexact();
   return f.value;
 };
-
-/** Every chunking of the reduced axes, fewest steps first. Past the cap the
- * smallest chunks of every axis are left out, so the whole axis always stays. */
-function chunkingsOf(reduced: Staged["reduced"], cap: number): { list: { chunks: number[]; steps: number }[]; capped: boolean } {
-  const perAxis = reduced.map((axis) => extentOptions(axis.extent).reverse());
-  let capped = false;
-  while (perAxis.reduce((n, list) => n * list.length, 1) > cap) {
-    const longest = perAxis.reduce((best, list, i) => (list.length > perAxis[best].length ? i : best), 0);
-    perAxis[longest].pop();
-    capped = true;
-  }
-  const list = [...choices(perAxis)]
-    .map((chunks) => ({
-      chunks,
-      steps: chunks.reduce((n, c, i) => n * axisSteps(reduced[i].extent, c), 1),
-    }))
-    .sort((a, b) => a.steps - b.steps);
-  return { list, capped };
-}
 
 type Declared = Pick<StepSpec, "order" | "accumulator">;
 
@@ -319,13 +285,10 @@ function measure(
     const positionFree = stepsPositionFree(plan, staging);
     const probed = positionFree ? (tasks.length ? [0] : []) : tasks.map((_, i) => i);
 
-    const specOf = (chunks: number[]): StepSpec | null =>
-      chunks.every((c, i) => c === reduced[i].extent)
-        ? declared ?? null
-        : {
-            ...declared,
-            chunk: Object.fromEntries(reduced.flatMap((axis, i) => (chunks[i] === axis.extent ? [] : [[axis.label, chunks[i]]]))),
-          };
+    const specOf = (chunks: readonly number[]): StepSpec | null => {
+      const chunk = chunksByLabel(reduced, chunks);
+      return Object.keys(chunk).length ? { ...declared, chunk } : declared ?? null;
+    };
     /** The largest payload of a chunking over every probed task and step, or
      * null as soon as one is over the budget. */
     const payloadWithin = (spec: StepSpec | null, steps: number): number | null => {
@@ -343,38 +306,15 @@ function measure(
       return largest;
     };
 
-    const { list, capped } = chunkingsOf(reduced, limits.chunkings);
-    // Fewest steps first; among the chunkings with as few steps as the first
-    // that fits, the smallest payload, then the order tried.
-    let tooMuchWork = false;
-    let best: { spec: StepSpec | null; steps: number; stepBytes: number } | null = null;
-    for (const { chunks, steps } of list) {
-      if (best && steps > best.steps) break;
-      if (!positionFree && tasks.length * steps > limits.stepEvaluations) {
-        // Later chunkings have at least as many steps, so none can be tried.
-        tooMuchWork = true;
-        break;
-      }
-      const spec = specOf(chunks);
-      const stepBytes = payloadWithin(spec, steps);
-      if (stepBytes !== null && (!best || stepBytes < best.stepBytes)) best = { spec, steps, stepBytes };
-    }
-    if (best) {
-      if (capped) counts.chunkingsCapped++;
-      chosen = { spec: best.spec, stepsPerTask: best.steps, stepBytes: best.stepBytes, accumulatorBytes, chunkingCapped: capped };
-    } else if (tooMuchWork) {
-      counts.overSteps++;
-    } else if (capped) {
-      // Nothing tried fits. The smallest payload of all is one element per
-      // reduced axis, which the cap may have left out: if that fits, the
-      // extent is within the budget by a chunking this search did not reach.
-      // An empty axis has no element to take one of; it stays whole.
-      const ones = reduced.map((axis) => Math.min(1, axis.extent));
-      const steps = reduced.reduce((n, axis, i) => n * axisSteps(axis.extent, ones[i]), 1);
-      if (!positionFree && tasks.length * steps > limits.stepEvaluations) counts.overSteps++;
-      else if (payloadWithin(specOf(ones), steps) !== null) counts.cappedUnresolved++;
-      else counts.overBudget++;
-    } else counts.overBudget++;
+    const found = searchChunkings(reduced, limits.chunkings, (chunks, steps) =>
+      !positionFree && tasks.length * steps > limits.stepEvaluations ? "cut" : payloadWithin(specOf(chunks), steps) ?? "over");
+    if (found.status === "fits") {
+      if (found.capped) counts.chunkingsCapped++;
+      chosen = { spec: specOf(found.chunks), stepsPerTask: found.steps, stepBytes: found.stepBytes, accumulatorBytes, chunkingCapped: found.capped };
+    } else if (found.status === "cut") counts.overSteps++;
+    // Within the budget by a chunking this search did not reach.
+    else if (found.status === "capped") counts.cappedUnresolved++;
+    else counts.overBudget++;
   }
   if (!chosen) return null;
   return { tile, ...chosen, tasks: family.count, flops, read, largestTask };

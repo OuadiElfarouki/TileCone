@@ -5,7 +5,10 @@ import { addedRepetition } from "../../../src/core/plan/repetition";
 import { count, fromBox, intersect } from "../../../src/core/region";
 import { compileDSL } from "../../../src/parse/compiler";
 
-const plan = (dsl: string, tiles: Record<string, number[]>) => tilePlan(compileDSL(dsl).resolved, tiles);
+const plan = (dsl: string, tiles: Record<string, number[]>) => {
+  const plan = tilePlan(compileDSL(dsl).resolved, tiles);
+  return { plan, work: planReport(plan).total! };
+};
 const inputs = `A = Tensor(m=128, k=64)
 B = Tensor(k=64, n=128)
 `;
@@ -44,8 +47,8 @@ Y = matmul(H, W)
     const p = plan(right, { Y: [64, 64] });
     const { first, second, tensorId, box } = addedRepetition(p, wholeOf(right))!;
     for (const task of [first, second])
-      expect(count(intersect(taskDemand(p, task).tensors.get(tensorId)!.region, fromBox(box)))).toBe(count(fromBox(box)));
-    expect(planReport(p).total!.recomputed.value).toBeGreaterThan(0);
+      expect(count(intersect(taskDemand(p.plan, task).tensors.get(tensorId)!.region, fromBox(box)))).toBe(count(fromBox(box)));
+    expect(p.work.recomputed.value).toBeGreaterThan(0);
   });
 
   it("is null where nothing repeats, and never names a view", () => {
@@ -112,7 +115,7 @@ Y${i} = matmul(S${i}, W${i})
 `).join("")}`;
     const make = (n: number) => plan(strided, Object.fromEntries([0, 1, 2, 3].map((i) => [`Y${i}`, [240, n]])));
     const [before, after] = [make(64), make(32)];
-    const region = taskDemand(after, { tensorId: "Y0", coord: [0, 0] }).tensors.get("H0")!.region;
+    const region = taskDemand(after.plan, { tensorId: "Y0", coord: [0, 0] }).tensors.get("H0")!.region;
     expect(region).toMatchObject({ exact: true });
     expect(region.boxes).toHaveLength(240);
     const start = performance.now();

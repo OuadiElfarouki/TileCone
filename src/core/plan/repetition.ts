@@ -1,10 +1,13 @@
 import { flopsOver } from "../metrics";
 import { count, fromBox, intersect, isEmpty, type Box, type Region } from "../region";
+import type { PlanTotal } from "./interfaces";
 import { taskDemand, type TaskRef, type TilePlan } from "./plan";
 import type { TileFamily } from "./tile-family";
 
 /** Two tasks one tile apart on `axis`, and a slice of an untiled tensor both compute. */
 export type Repetition = { first: TaskRef; second: TaskRef; axis: number; tensorId: string; box: Box };
+
+type MeasuredPlan = { plan: TilePlan; work: PlanTotal };
 
 type Overlap = { family: TileFamily; first: TaskRef; second: TaskRef; axis: number; tensorId: string; shared: Region };
 
@@ -14,10 +17,10 @@ type Overlap = { family: TileFamily; first: TaskRef; second: TaskRef; axis: numb
  * the untiled tensor is read as, so the neighbour in listing order alone
  * misses half the cases.
  */
-function overlapsOf(plan: TilePlan): Overlap[] {
+function overlapsOf(plan: TilePlan, include?: ReadonlySet<string>): Overlap[] {
   const out: Overlap[] = [];
   for (const family of plan.families.values()) {
-    if (family.count < 2) continue;
+    if (family.count < 2 || (include && !include.has(family.tensorId))) continue;
     const at = (axis: number | null): TaskRef => ({
       tensorId: family.tensorId, coord: family.grid.map((_, i) => (i === axis ? 1 : 0)),
     });
@@ -44,6 +47,8 @@ function overlapsOf(plan: TilePlan): Overlap[] {
  * less: never an estimate of the total. The slice worth the most FLOPs is
  * returned; a view computes nothing and is never the example.
  *
+ * Require an exact increase within the family first. A finer grid can
+ * redistribute the same work across more tasks, e.g. for concat([H, H]).
  * An overlap both plans have explains no difference between them, however
  * large, so it is left out. One qualifies when no overlap in `before` computes
  * the tensor twice, or when the same family did and is now cut finer on the
@@ -54,8 +59,18 @@ function overlapsOf(plan: TilePlan): Overlap[] {
  * families repeat, or about reduction statistics, which are recomputed without
  * an untiled tensor to name.
  */
-export function addedRepetition(plan: TilePlan, before: TilePlan): Repetition | null {
-  const candidates = overlapsOf(plan).filter(({ shared }) => shared.exact);
+export function addedRepetition(
+  { plan, work }: MeasuredPlan,
+  { plan: before, work: previous }: MeasuredPlan
+): Repetition | null {
+  const increased = new Set<string>();
+  for (const [id, now] of work.recomputedByFamily) {
+    if (now.status !== "exact" || now.value <= 0) continue;
+    const prior = previous.recomputedByFamily.get(id);
+    if (!before.families.has(id) || (prior?.status === "exact" && now.value > prior.value))
+      increased.add(id);
+  }
+  const candidates = overlapsOf(plan, increased).filter(({ shared }) => shared.exact);
   if (!candidates.length) return null;
   const earlier = overlapsOf(before);
   let best: { found: Overlap; flops: number } | null = null;

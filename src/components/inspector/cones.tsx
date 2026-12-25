@@ -1,15 +1,18 @@
 /** The Backward and Forward Cone sections: one row per tensor, with its footprint. */
 
 import React from "react";
+import type { RegionChange } from "../../core/cone-change";
 import { Contribution } from "../../core/contribution";
 import { sumFigures, TensorReadout } from "../../core/metrics";
 import { count, Region, subtract, union } from "../../core/region";
 import { fmt, formatBytes, formatFigure } from "../../view/format";
 import { boxColor, rgbCss } from "../../view/palette";
 import { SHORTCUTS } from "../../view/shortcuts";
+import { changedCount, regionChangeText, regionChangeTitle } from "../../view/tile-change";
 import { ConeDirection, MAX_PER_BOX_PROPS, partHue } from "../../view/workspace";
 import { useStore } from "../../state/store";
 import { CopyButton } from "../chrome/CopyButton";
+import type { ConeChange } from "./inspector-analysis";
 
 /** Past the cap there is no per-tile propagation left to read, and three places
  *  used to say so in three different ways. */
@@ -116,9 +119,42 @@ export function FootprintBar({
 export const sliceLines = (row: TensorReadout) =>
   row.sliceExprs.filter((line) => !line.startsWith("#"));
 
+/** What the last edit of the tile changed for one tensor. */
+function RowChange({ tensorId, direction, change }: {
+  tensorId: string;
+  direction: ConeDirection;
+  change: RegionChange;
+}): React.ReactElement | null {
+  const tensor = useStore((s) => s.resolved?.tensors[tensorId]);
+  return tensor ? (
+    <span className="tile-change" data-change={change.kind} title={regionChangeTitle(tensor, change, direction)}>
+      {regionChangeText(tensor, change)}
+    </span>
+  ) : null;
+}
+
+/** The tensors the last edit took out of the list. What was needed of one the earlier readout
+ *  over-approximated is not known - not even that any of it was - so those are said apart. */
+function GoneTensors({ direction, change }: { direction: ConeDirection; change: ConeChange }): React.ReactElement {
+  const verb = direction === "backward" ? "needed" : "fed";
+  const known = change.gone.filter((row) => change.byTensor.get(row.tensorId)?.kind === "changed");
+  const line = (lead: string, rows: TensorReadout[]) => rows.length > 0 && (
+    <p className="hint cone-gone" title={`before the edit: ${rows.map((row) => `${row.name} ${formatFigure(row.byteFigure, formatBytes)}`).join(", ")}`}>
+      {lead}: {rows.map((row) => row.name).join(", ")}
+    </p>
+  );
+  return (
+    <>
+      {line(`no longer ${verb}`, known)}
+      {line(`not ${verb} now, over-approximated before`, change.gone.filter((row) => !known.includes(row)))}
+    </>
+  );
+}
+
 /**
  * One tensor in one direction: how much of it the tile touches, why it has that
- * shape, and -downstream- whether the tile finishes it or only feeds it.
+ * shape, and -downstream- whether the tile finishes it or only feeds it. After
+ * an edit of the tile, also what the edit changed of it.
  */
 export function ConeRow({
   row,
@@ -127,6 +163,7 @@ export function ConeRow({
   flags,
   contribution,
   attr,
+  change,
 }: {
   row: TensorReadout;
   direction: ConeDirection;
@@ -134,6 +171,7 @@ export function ConeRow({
   flags: string[];
   contribution?: Contribution;
   attr: TileAttribution;
+  change?: RegionChange;
 }): React.ReactElement {
   const exprs = sliceLines(row);
   const share = row.totalElements > 0 ? (row.elements / row.totalElements) * 100 : 0;
@@ -148,6 +186,8 @@ export function ConeRow({
           <code className="cone-expr">{exprs[0].slice(row.name.length)}</code>
         )}
         {!row.exact && <span className="badge approx" title={row.reasons.join("; ")}>≈</span>}
+        {/* At the line's end, where the marks form a column and an edit adds no line. */}
+        {change && <RowChange tensorId={row.tensorId} direction={direction} change={change} />}
       </div>
       {attr.perBox ? (
         <FootprintBar
@@ -245,6 +285,7 @@ export function ConeSection({
   onToggle,
   empty,
   attr,
+  change,
 }: {
   direction: ConeDirection;
   rows: TensorReadout[];
@@ -255,6 +296,8 @@ export function ConeSection({
   onToggle: () => void;
   empty: string;
   attr: TileAttribution;
+  /** What the last edit of the tile changed, when the rows are about that tile. */
+  change?: ConeChange;
 }): React.ReactElement {
   const { title, arrow, paint, key } = CONE[direction];
   const bytes = sumFigures(rows.map((row) => row.byteFigure));
@@ -263,7 +306,8 @@ export function ConeSection({
   const completed = verdicts.length - partial;
   const renderRow = (row: TensorReadout) => (
     <ConeRow key={row.tensorId} row={row} direction={direction} hue={hue}
-      flags={flags.get(row.tensorId) ?? []} contribution={contrib?.get(row.tensorId)} attr={attr} />
+      flags={flags.get(row.tensorId) ?? []} contribution={contrib?.get(row.tensorId)} attr={attr}
+      change={change?.byTensor.get(row.tensorId)} />
   );
 
   return (
@@ -302,7 +346,11 @@ export function ConeSection({
               {group.rows.slice(0, 2).map(renderRow)}
               {group.rows.length > 2 && (
                 <details className="cone-more">
-                  <summary>{group.rows.length - 2} more tensors</summary>
+                  {/* The rows in view say what changed for themselves; the folded ones are counted. */}
+                  <summary>
+                    {group.rows.length - 2} more tensors
+                    {change && ` · ${changedCount(group.rows.slice(2).map((row) => row.tensorId), change.byTensor)}`}
+                  </summary>
                   {group.rows.slice(2).map(renderRow)}
                 </details>
               )}
@@ -311,6 +359,7 @@ export function ConeSection({
         ) : (
           <p className="hint">{empty}</p>
         ))}
+      {enabled && change && <GoneTensors direction={direction} change={change} />}
     </section>
   );
 }

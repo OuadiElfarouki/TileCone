@@ -31,7 +31,7 @@ describe("what a press on the canvas does", () => {
     canvasHint({ inspectorTab: "dependencies", canvasTool: "select", planTiled: false, ...state });
 
   it("draws tiles in the Dependencies view, and moves nodes under the move tool", () => {
-    expect(hint({})).toBe("drag on a tensor to draw a tile · Shift adds one, Alt subtracts");
+    expect(hint({})).toBe("drag on a tensor to add a tile · Alt-drag cuts it · arrow keys move it");
     expect(hint({ canvasTool: "move" })).toBe("drag a card or operation to move it · Esc returns to drawing tiles");
   });
 
@@ -54,7 +54,7 @@ describe("the view switch on the canvas", () => {
     const html = render();
     expect(html).toContain('id="view-dependencies" aria-pressed="true"');
     expect(html).toContain('id="view-plan" aria-pressed="false"');
-    expect(html).toContain("drag on a tensor to draw a tile");
+    expect(html).toContain("drag on a tensor to add a tile");
   });
 
   it("follows the store into the Plan view and its tiling", () => {

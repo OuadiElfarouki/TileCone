@@ -5,6 +5,7 @@ import { Box, partsOverlap, sameBox } from "../../core/region";
 import { fmt } from "../../view/format";
 import { boxColor, MAX_DISTINCT_HUES, rgbCss } from "../../view/palette";
 import { formatSelectionBox, parseSelectionBox } from "../../view/selection-range";
+import type { TileEdit } from "../../view/tile-change";
 import { partHue, partsOn, selectedTensorIds } from "../../view/workspace";
 import { useDark, useStore } from "../../state/store";
 import { CopyButton } from "../chrome/CopyButton";
@@ -41,7 +42,9 @@ export function SelectionRangeInput({
  * The selection's tiles, one row each, including a single tile. Hovering a row
  * emphasises that tile's cone across the whole graph; clicking pins it.
  */
-export function RegionEditor({ activeTensorId, onSelectGroup, coneExprs }: {
+export function RegionEditor({ edit, activeTensorId, onSelectGroup, coneExprs }: {
+  /** The last edit of a tile, whose row says what it was. */
+  edit: TileEdit | null;
   activeTensorId: string | null;
   onSelectGroup: (tensorId: string) => void;
   /** Slice expressions for everything the analysed tiles need and feed. */
@@ -191,6 +194,12 @@ export function RegionEditor({ activeTensorId, onSelectGroup, coneExprs }: {
                   label={`selection range for tile ${i + 1} on ${t.name}`}
                   onCommit={(next) => replaceBox(i, next)}
                 />
+                {/* On the row whether or not it is focused, so pointing at it moves nothing. */}
+                {edit?.index === i && (
+                  <span className="box-was" title="the range before this tile's last edit">
+                    was {formatSelectionBox(edit.before)}
+                  </span>
+                )}
               </span>
               <button
                 className="mini danger"

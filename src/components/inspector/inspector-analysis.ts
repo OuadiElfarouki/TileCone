@@ -1,12 +1,15 @@
 import { useMemo } from "react";
+import { coneChange, type RegionChange } from "../../core/cone-change";
 import { contributions } from "../../core/contribution";
-import { coneReadout, computeMetrics } from "../../core/metrics";
-import { operandReads } from "../../core/multiplicity";
+import { executeQuery } from "../../core/executor";
+import { type AggregateReadout, coneReadout, computeMetrics, type TensorReadout } from "../../core/metrics";
+import { type OperandReads, operandReads } from "../../core/multiplicity";
 import { coneFindings } from "../../core/notes";
 import { inputSharing } from "../../core/demand";
 import type { PropResult } from "../../core/propagate";
 import { fromBox, Region, union } from "../../core/region";
 import type { ResolvedGraph } from "../../core/graph";
+import type { TileEdit } from "../../view/tile-change";
 import { analysisTarget, groupPropResult, BoxProp, Direction, InspectorTab, SelPart } from "../../view/workspace";
 
 const EMPTY_PARTS: SelPart[] = [];
@@ -78,6 +81,37 @@ export function enabledBackwardProps(
   );
 }
 
+/**
+ * Whether the readout covers the tile an edit changed: it is among the tiles analysed, and
+ * no other tile is focused. Otherwise the readout is about tiles the edit left alone.
+ */
+export function readoutCovers(
+  edit: TileEdit | null,
+  parts: SelPart[],
+  hiddenBoxes: Set<number>,
+  focusedBox: number | null,
+  tensorId: string | null
+): edit is TileEdit {
+  return !!edit && parts[edit.index]?.tensorId === tensorId && !hiddenBoxes.has(edit.index) &&
+    (focusedBox === null || focusedBox === edit.index);
+}
+
+/** One direction's rows against those before the edit. */
+export type ConeChange = {
+  byTensor: Map<string, RegionChange>;
+  /** Tensors the earlier readout listed and this one does not. Not needed now either way;
+   * where the earlier region was a bound, it is not known that they were (`byTensor`). */
+  gone: TensorReadout[];
+};
+
+/** What the readout was before the last edit of a tile it covers, to compare with. */
+export type ReadoutChange = {
+  metrics: AggregateReadout | null;
+  reads: OperandReads[] | null;
+  upstream: ConeChange;
+  downstream: ConeChange;
+};
+
 /** Contribution classification is useful only when downstream rows are shown. */
 export function contributionAnalysisEnabled(direction: Direction): boolean {
   return direction === "forward" || direction === "both";
@@ -94,6 +128,8 @@ type InspectorAnalysisArgs = {
   activeTensorId: string | null;
   direction: Direction;
   tab: InspectorTab;
+  /** The last edit of a tile, for what it changed; null when there is none to compare with. */
+  edit: TileEdit | null;
 };
 
 /**
@@ -113,6 +149,7 @@ export function useInspectorAnalysis({
   activeTensorId,
   direction,
   tab,
+  edit,
 }: InspectorAnalysisArgs) {
   const parts = selection?.parts ?? EMPTY_PARTS;
   const coneAnalysis = tab !== "plan";
@@ -193,5 +230,34 @@ export function useInspectorAnalysis({
     return coneReadout(resolved, scopedFwd).filter((row) => !roots.has(row.tensorId));
   }, [resolved, scopedFwd]);
 
-  return { metrics, sharing, reads, findings, seeds, contribution, upstream, downstream };
+  /* The readout as it was before the edit: the same tiles, scoped the same way, with the
+     edited one's earlier cone in its place. That cone is traced again rather than kept. The
+     earlier range is the snapshot's own object, so while an arrow key is held, which is one
+     edit, it is traced once. */
+  const covered = dependencies && readoutCovers(edit, parts, hiddenBoxes, focusedBox, activeTensorId) ? edit : null;
+  const editedIndex = covered?.index ?? null;
+  const earlierBox = covered?.before ?? null;
+  const earlier = useMemo(() => {
+    if (!resolved || !activeTensorId || !earlierBox) return null;
+    const { backward, forward } = executeQuery(resolved, { tensorId: activeTensorId, region: fromBox(earlierBox), direction: "both" });
+    return { backward, forward };
+  }, [resolved, activeTensorId, earlierBox]);
+  const change = useMemo((): ReadoutChange | null => {
+    if (!resolved || !earlier || !perBox) return null;
+    const then = perBox.map((prop, index) => (index === editedIndex ? earlier : prop));
+    const back = groupPropResult(null, then, parts, hiddenBoxes, focusedBox, activeTensorId, "backward");
+    const fwd = groupPropResult(null, then, parts, hiddenBoxes, focusedBox, activeTensorId, "forward");
+    const against = (before: PropResult | null, after: PropResult | null): ConeChange => ({
+      byTensor: coneChange(before, after),
+      gone: before ? coneReadout(resolved, before).filter((row) => !after?.tensors.has(row.tensorId)) : [],
+    });
+    return {
+      metrics: back && computeMetrics(resolved, back),
+      reads: back && operandReads(resolved, back.tensors),
+      upstream: against(back, scopedBack),
+      downstream: against(fwd, scopedFwd),
+    };
+  }, [resolved, earlier, perBox, editedIndex, parts, hiddenBoxes, focusedBox, activeTensorId, scopedBack, scopedFwd]);
+
+  return { metrics, sharing, reads, findings, seeds, contribution, upstream, downstream, change };
 }

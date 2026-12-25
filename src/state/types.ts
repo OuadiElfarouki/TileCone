@@ -1,7 +1,7 @@
 import { StoreApi } from "zustand";
 import { Entanglement } from "../core/entangle";
 import { Graph, ResolvedGraph } from "../core/graph";
-import { PlanReport, TaskSupply, Work } from "../core/plan/interfaces";
+import { PlanReport, PlanTotal, TaskSupply } from "../core/plan/interfaces";
 import { StepSpec, TaskRef, TilePlan } from "../core/plan/plan";
 import type { FamilyReplay } from "../core/plan/replay";
 import type { Budget, Sweep } from "../core/plan/sweep";
@@ -71,7 +71,7 @@ export type KeptPlan = {
   id: number;
   tiles: Record<string, number[]>;
   steps?: Record<string, StepSpec>;
-  total: Work;
+  total: PlanTotal;
   unwritten: readonly string[];
 };
 

@@ -3,6 +3,7 @@ import type { OperandReads } from "../../core/multiplicity";
 import { formatFigure, fmt } from "../../view/format";
 import { readOnceLine, readsDetail, readsOperation, readsSummary } from "../../view/multiplicity";
 import { lensRamp, sameLens, type ReuseLens } from "../../view/reuse-lens";
+import { usesBefore } from "../../view/tile-change";
 import type { InspectorTab } from "../../view/workspace";
 import { rgbCss } from "../../view/palette";
 import { useDark, useStore } from "../../state/store";
@@ -28,6 +29,7 @@ export function OperandReuse({
   empty,
   nameOf,
   view,
+  before = null,
 }: {
   reads: readonly OperandReads[];
   /** The heading, which names the scope the counts are over. */
@@ -37,6 +39,8 @@ export function OperandReuse({
   nameOf: (tensorId: string) => string;
   /** The view the rows belong to, which a lens opened from them is scoped by. */
   view: InspectorTab;
+  /** The same counts before the last edit of the tile, where there was one. */
+  before?: readonly OperandReads[] | null;
 }): React.ReactElement {
   const lens = useStore((s) => s.reuseLens);
   const setReuseLens = useStore((s) => s.setReuseLens);
@@ -47,7 +51,12 @@ export function OperandReuse({
   const listed = (row: OperandReads) => row.reused.value !== 0 || sameLens(lens, keyOf(row));
   const reused = reads.filter(listed);
   const single = reads.filter((row) => !listed(row));
-  const once = single.length && reused.length ? readOnceLine(single, nameOf) : null;
+  const wasOf = (row: OperandReads) =>
+    usesBefore(before?.find((r) => r.nodeId === row.nodeId && r.tensorId === row.tensorId), row);
+  // With nothing reused one sentence covers them all, unless an edit is what made them single.
+  const once = single.length && (reused.length || single.some((row) => wasOf(row) !== null))
+    ? readOnceLine(single, nameOf, wasOf)
+    : null;
   /* A layer reuses operands at most of its operations, and a row each puts
      the cones below the fold. Past a few rows the section opens on one line,
      the most any element is used. A short list is always open, and so is a
@@ -81,7 +90,7 @@ export function OperandReuse({
             : `shade ${nameOf(row.tensorId)}'s card by how many of these outputs use each element`}`}
           onClick={() => setReuseLens(on ? null : keyOf(row))}
         >
-          {readsSummary(row)}
+          {readsSummary(row, wasOf(row))}
         </button>
         {!row.exact && (
           <span className="badge approx" title={row.reasons.join("; ")}>≈</span>

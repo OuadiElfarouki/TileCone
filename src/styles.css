@@ -928,6 +928,14 @@ textarea.source.error-state { border-color: var(--err); }
 }
 .cone-row .row-stats { font-variant-numeric: tabular-nums; }
 .cone-row .row-shared { opacity: 0.75; }
+/* What the last edit of the tile changed. A change is in the text colour and one that did
+   not happen recedes; neither takes a hue, which here means a tile or an active control. */
+.tile-change { color: var(--muted); font-size: var(--t-small); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tile-change[data-change="changed"] { font-weight: 600; }
+.tile-change[data-change="changed"], .kv span.tile-change[data-change="changed"] { color: var(--ink); }
+.cone-row-head .tile-change { margin-left: auto; }
+.kv .tile-change { margin-right: 6px; }
+.cone-gone { margin: 6px 0 0; font-size: var(--t-small); }
 /* The plain fallback is thinner than the segmented footprint used when
    per-tile attribution is available. */
 .cone-bar {
@@ -1035,6 +1043,8 @@ textarea.source.error-state { border-color: var(--err); }
   background: transparent; text-align: left;
 }
 .box-row .box-pin:disabled { opacity: 1; cursor: default; }
+/* Under the range it was, and set like it, so the two read against each other. */
+.box-row .box-was { padding-left: 7px; color: var(--muted); font: var(--t-small)/1.2 var(--mono); overflow-wrap: anywhere; }
 .box-row.hidden-cone .box-body { opacity: var(--dim-soft); }
 .box-range {
   width: 100%; min-width: 0; padding: 2px 6px; border-radius: var(--r);
@@ -1234,6 +1244,9 @@ textarea.source.error-state { border-color: var(--err); }
 .plan-list .plan-chunk-field { width: 46px; flex: 0 0 auto; text-align: right; }
 .plan-steps-figures { flex: 1 0 100%; display: flex; flex-direction: column; gap: 1px; }
 .plan-steps-figures > span { display: inline-flex; align-items: baseline; gap: 5px; white-space: nowrap; }
+/* What to do about a step over the budget: a sentence, so it wraps where the figures do not. */
+.plan-steps-figures > .plan-fit { white-space: normal; }
+.plan-fit .mini { flex: none; }
 
 /* Which side of the stated budget a figure is on. A word, so it reads without
    colour; the colour repeats it. */

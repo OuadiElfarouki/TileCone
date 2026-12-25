@@ -1,8 +1,10 @@
-import React, { useEffect, useMemo } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import type { DType } from "../../core/dtypes";
 import { regionSliceExprs, type Figure } from "../../core/metrics";
+import { type ChunkFit, fitChunks } from "../../core/plan/chunking";
 import type { TaskRef, TilePlan } from "../../core/plan/plan";
 import {
+  budgetVerdict,
   checkStepDeclaration,
   familyPayload,
   stagingOf,
@@ -11,19 +13,20 @@ import {
   taskLargestStep,
   taskSteps,
   type Staging,
+  type Verdict,
 } from "../../core/plan/steps";
 import { DTYPE_TO_DSL } from "../../parse/bind";
 import { formatBytes, formatFigure, fmt } from "../../view/format";
 import {
   accumulatorChoices,
-  budgetVerdict,
+  axisNeedsName,
+  chunkFitText,
   parseChunk,
   parseOrder,
   reducedAxisNames,
   withAccumulator,
   withChunk,
   withOrder,
-  type Verdict,
 } from "../../view/plan-steps";
 import { useStore } from "../../state/store";
 import { DraftField } from "../chrome/DraftField";
@@ -67,9 +70,35 @@ function Slices({ exprs }: { exprs: string[] }): React.ReactElement {
 }
 
 /**
+ * What `fitChunks` finds for a tensor whose largest step is over the budget;
+ * null where it is not over, has nothing to chunk, or is not searched yet. The search measures many
+ * chunkings where the row's own figure is one, over 100 ms on some examples, so
+ * it runs once the row has painted. An answer about an earlier plan or budget is
+ * not shown.
+ */
+function useChunkFit(plan: TilePlan, tensorId: string, over: boolean, stepBytes: number): ChunkFit | null {
+  const [found, setFound] = useState<{ plan: TilePlan; tensorId: string; stepBytes: number; fit: ChunkFit | null } | null>(null);
+  useEffect(() => {
+    if (!over) return;
+    // A frame paints after its callbacks, so the search takes the task after one. A deferred
+    // render would not do: it runs at once on a first render, and may run before the paint.
+    let task = 0;
+    const frame = requestAnimationFrame(() => {
+      task = window.setTimeout(() => setFound({ plan, tensorId, stepBytes, fit: fitChunks(plan, tensorId, stepBytes) }));
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+      window.clearTimeout(task);
+    };
+  }, [plan, tensorId, over, stepBytes]);
+  return over && found?.plan === plan && found.tensorId === tensorId && found.stepBytes === stepBytes ? found.fit : null;
+}
+
+/**
  * One tiled tensor's steps, under its row: a chunk per reduced axis, the steps
  * per task that gives, and the family's largest step and accumulator against
- * the budget. A tensor without steps says why in a word, and in full on hover.
+ * the budget, with the chunk that would bring an over-budget step within it.
+ * A tensor without steps says why in a word, and in full on hover.
  */
 export function TensorSteps({ plan, tensorId }: { plan: TilePlan; tensorId: string }): React.ReactElement {
   const budget = useStore((s) => s.planBudget);
@@ -84,6 +113,7 @@ export function TensorSteps({ plan, tensorId }: { plan: TilePlan; tensorId: stri
   const measured = payload.status === "measured" ? payload : null;
   const stepVerdict = measured ? budgetVerdict(measured.stepBytes, budget.stepBytes) : null;
   const accVerdict = measured?.accumulatorBytes ? budgetVerdict(measured.accumulatorBytes, budget.accumulatorBytes) : null;
+  const fit = useChunkFit(plan, tensorId, stepVerdict === "over", budget.stepBytes);
 
   return (
     <div className="plan-steps">
@@ -92,9 +122,7 @@ export function TensorSteps({ plan, tensorId }: { plan: TilePlan; tensorId: stri
           {staging.reduced.map((axis, i) => (
             <label className="plan-chunk" key={axis.label}>
               <span className="muted">chunk</span>
-              {/* One reduced axis the source never named needs no name here: the
-                  loop label would be the operation's own, not the author's. */}
-              {!(staging.reduced.length === 1 && names[i] === axis.label) && <code>{names[i]}</code>}
+              {axisNeedsName(staging, names, i) && <code>{names[i]}</code>}
               <DraftField
                 value={axis.chunk === axis.extent ? "all" : String(axis.chunk)}
                 parse={(text) => {
@@ -159,6 +187,23 @@ export function TensorSteps({ plan, tensorId }: { plan: TilePlan; tensorId: stri
             <span className="muted">largest step</span> {bytesText(measured.stepBytes)}
             <VerdictMark verdict={stepVerdict} limit={budget.stepBytes} what={`the largest step of ${name}`} />
           </span>
+          {fit && staging.staged && (
+            <span className="plan-fit" data-fit={fit.status}>
+              <span className="muted">{chunkFitText(fit, staging, names)}</span>
+              {fit.status === "fits" && (
+                <button
+                  className="mini"
+                  aria-label={`use the chunk that fits for ${name}`}
+                  title={fit.fewerUntried
+                    ? "declare it: the fewest steps within the budget of the chunks tried at this tile. There are more than are tried, and others may take fewer. Undo takes it back."
+                    : "declare it: of the power-of-two chunks, the fewest steps within the budget at this tile. Undo takes it back."}
+                  onClick={() => setPlanSteps(tensorId, fit.spec)}
+                >
+                  use
+                </button>
+              )}
+            </span>
+          )}
           {measured.accumulatorBytes && staging.staged && (
             <span title={measured.accumulatorBytes.reasons.join("; ") || `the running sum of the largest tile, held as ${staging.accumulator}`}>
               <span className="muted">accumulator</span> {bytesText(measured.accumulatorBytes)}

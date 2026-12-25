@@ -178,6 +178,40 @@ Z = matmul(G, V)
     expect(text).not.toContain("Y (");
   });
 
+  it("keeps the overall change without naming a family on a bound alone", () => {
+    const recomputedByFamily = new Map(narrow.work.recomputedByFamily);
+    recomputedByFamily.set("Z", figure(8192, "upper"));
+    const text = compare(wide, { ...narrow, work: { ...narrow.work, recomputedByFamily } });
+    expect(text).toContain("more recomputed FLOPs.");
+    expect(text).not.toMatch(/both compute|Widening/);
+  });
+
+  it("ignores a finer grid when it redistributes the same repeated work", () => {
+    const concat = compileDSL(`A = Tensor(64, 64)
+B = Tensor(64, 64)
+H = matmul(A, B)
+Y = concat([H, H], axis=1)
+D = Tensor(8, 8)
+E = Tensor(8, 8)
+F = Tensor(8, 16)
+T = matmul(D, E)
+Z = matmul(T, F)
+`).resolved;
+    const measure = (tiles: Record<string, number[]>) => {
+      const plan = tilePlan(concat, tiles);
+      return { tiles, plan, work: planReport(plan).total! };
+    };
+    const before = measure({ Y: [64, 64], Z: [8, 16] });
+    const after = measure({ Y: [64, 48], Z: [8, 8] });
+    // Both copies of H are still computed, now across three tasks instead of two.
+    for (const { work } of [before, after])
+      expect(work.recomputedByFamily.get("Y")?.value).toBe(524288);
+    expect(compare(before, after)).toContain("Widening Z");
+    const reverse = compare(after, before);
+    expect(reverse).toContain("In P1, Z (0, 0) and Z (0, 1) both compute T");
+    expect(reverse).not.toMatch(/Widening|Y \(/);
+  });
+
   it("does not offer the unchanged branch when the recomputation is removed", () => {
     const text = compare(narrow, wide);
     expect(text).toContain("In P1, Z (0, 0) and Z (0, 1) both compute G");

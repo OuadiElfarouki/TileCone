@@ -23,7 +23,8 @@ export type PlanLimits = Readonly<{
    * figures stand. 2^20 takes about 0.3 s. */
   familyDependencies: number;
   /** Task and step evaluations `familyPayload` spends finding a family's
-   * largest step before it leaves the step unmeasured. */
+   * largest step before it leaves the step unmeasured. `fitChunks` offers no
+   * chunking past it, and spends at most three times this over all it tries. */
   payloadEvaluations: number;
   /** Steps `taskLargestStep` measures to find one task's largest; past it,
    * the largest is unmeasured and the panel measures only the step shown.
@@ -71,8 +72,8 @@ export type PlanLimits = Readonly<{
   sweepPlans: number;
   /** Rows evaluated as whole plans and returned. */
   sweepRows: number;
-  /** Chunkings tried per tile extent; the smallest chunks of each axis are
-   * left out first. */
+  /** Chunkings tried per tile extent, by the sweep and by `fitChunks`; the
+   * smallest chunks of each axis are left out first. */
   sweepChunkings: number;
   /** Computed intermediates up to which the sweep tries every combination of
    * tiling and fusing them; above it, none fused, each alone, and all. */

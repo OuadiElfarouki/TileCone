@@ -442,6 +442,11 @@ function workOf(
   };
 }
 
+export type PlanTotal = Work & {
+  /** Within-family repetition only. The total also counts work shared across families. */
+  recomputedByFamily: ReadonlyMap<string, Figure>;
+};
+
 export type PlanReport = {
   /** One report per tiled tensor, in tensor-id order. */
   families: InterfaceReport[];
@@ -449,7 +454,7 @@ export type PlanReport = {
    * The whole plan's work, or null when some family is over budget: a total
    * over part of the plan would understate it.
    */
-  total: Work | null;
+  total: PlanTotal | null;
   /** Graph outputs the plan does not tile, and so never writes. */
   unwritten: string[];
 };
@@ -472,7 +477,12 @@ export function planReport(
   const families = evaluations.map((e) => e.report);
 
   const works: Work[] = [];
-  for (const r of families) if (r.status === "evaluated") works.push(r.work);
+  const recomputedByFamily = new Map<string, Figure>();
+  for (const r of families) {
+    if (r.status !== "evaluated") continue;
+    works.push(r.work);
+    recomputedByFamily.set(r.tensorId, r.work.recomputed);
+  }
   if (works.length < families.length) return { families, total: null, unwritten };
 
   const reads = new Map<string, Region[]>();
@@ -496,5 +506,5 @@ export function planReport(
     written: sumFigures(works.map((w) => w.written)),
     computed: new Map([...computed].map(([id, regions]) => [id, unionOf(regions)])),
   });
-  return { families, total, unwritten };
+  return { families, total: { ...total, recomputedByFamily }, unwritten };
 }

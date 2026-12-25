@@ -120,8 +120,8 @@ function findContraction(
  * The steps one reduced axis of `extent` takes in chunks of `chunk`. An empty
  * reduced axis sums nothing, in one empty step: a chunk can only be declared
  * from 1 to the extent, so the chunk is 0 only on an empty axis taken whole.
- * The sweep counts its chunkings by this rule too, so its step counts are the
- * ones the plan's steps have.
+ * The chunk search counts by this rule too, so its step counts are the ones the
+ * plan's steps have.
  */
 export function axisSteps(extent: number, chunk: number): number {
   return chunk === 0 ? 1 : Math.ceil(extent / chunk);
@@ -464,6 +464,17 @@ export function stepsPositionFree(plan: TilePlan, staging: Staged): boolean {
     operands.every((id) => !isComputedInTask(plan, id)) &&
     staging.domain.inputs.every((access) => new Set(access).size === access.length)
   );
+}
+
+/** Where a payload stands against a stated budget. A payload that is only an
+ * upper bound can prove "within" and cannot prove "over". */
+export type Verdict = "within" | "over" | "unknown";
+
+export function budgetVerdict(bytes: { value: number | null; status: string }, limit: number | undefined): Verdict | null {
+  if (limit === undefined) return null;
+  if (bytes.value === null) return "unknown";
+  if (bytes.value <= limit) return bytes.status === "exact" || bytes.status === "upper" ? "within" : "unknown";
+  return bytes.status === "exact" || bytes.status === "lower" ? "over" : "unknown";
 }
 
 /** The largest step of a family and its largest accumulator, or why they were

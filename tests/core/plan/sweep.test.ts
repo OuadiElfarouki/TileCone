@@ -26,7 +26,8 @@ import { tilePlan, type StepSpec } from "../../../src/core/plan/plan";
 import { tiles as tilesOf, PlanError } from "../../../src/core/plan/tile-family";
 import { familyPayload, payloadOf, stagingOf, stepPayload, stepsOf, taskSteps } from "../../../src/core/plan/steps";
 import { DEFAULT_PLAN_LIMITS, type PlanLimits } from "../../../src/core/plan/limits";
-import { extentOptions, sweepPlans, type Budget } from "../../../src/core/plan/sweep";
+import { extentOptions } from "../../../src/core/plan/chunking";
+import { sweepPlans, type Budget } from "../../../src/core/plan/sweep";
 import { planTimeBound } from "../../../src/core/plan/time-bound";
 
 const graphOf = (src: string) => compileDSL(src).resolved;

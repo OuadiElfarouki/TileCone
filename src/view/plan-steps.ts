@@ -7,8 +7,9 @@ import { DTYPES, dtypeFamily, type DType } from "../core/dtypes";
 import { nodeById } from "../core/graph";
 import type { StepSpec, TilePlan } from "../core/plan/plan";
 import { type Figure, maxFigures } from "../core/metrics";
+import type { ChunkFit } from "../core/plan/chunking";
 import { defaultAccumulator, familyPayload, type Staged } from "../core/plan/steps";
-import { formatBytes } from "./format";
+import { formatBytes, formatFigure } from "./format";
 
 /**
  * What the author would call each reduced axis of a contraction, parallel to
@@ -174,13 +175,28 @@ export function planPayload(plan: TilePlan): PlanPayload {
   };
 }
 
-/** Where a payload stands against the stated budget. A payload that is only an
- * upper bound can prove "within" and cannot prove "over". */
-export type Verdict = "within" | "over" | "unknown";
+/** One reduced axis the source never named needs no name beside its chunk: the
+ * loop label would be the operation's own, not the author's. */
+export const axisNeedsName = (staging: Staged, names: readonly string[], i: number): boolean =>
+  !(staging.reduced.length === 1 && names[i] === staging.reduced[i].label);
 
-export function budgetVerdict(bytes: { value: number | null; status: string }, limit: number | undefined): Verdict | null {
-  if (limit === undefined) return null;
-  if (bytes.value === null) return "unknown";
-  if (bytes.value <= limit) return bytes.status === "exact" || bytes.status === "upper" ? "within" : "unknown";
-  return bytes.status === "exact" || bytes.status === "lower" ? "over" : "unknown";
+/**
+ * What the row says under a step over the budget: the chunks that bring it
+ * within, or why none are offered. Each is something measured; what a smaller
+ * tile or another tensor written to memory would read is not, and is not said.
+ * Only the axes whose chunk would change are named. `names` is parallel to
+ * `staging.reduced`.
+ */
+export function chunkFitText(fit: ChunkFit, staging: Staged, names: readonly string[]): string {
+  if (fit.status === "unchecked") return `chunks not all checked: ${fit.reason}`;
+  const bytes = formatFigure(fit.bytes, formatBytes);
+  if (fit.status === "none") return `no chunk fits: at chunk 1 a step still reads ${bytes}`;
+  if (fit.status === "bounded") return `no chunk is known to fit: at chunk 1 a step reads ${bytes}`;
+  const chunks = staging.reduced.flatMap((axis, i) => {
+    const chunk = fit.spec.chunk?.[axis.label] ?? axis.extent;
+    if (chunk === axis.chunk) return [];
+    const size = chunk === axis.extent ? "all" : String(chunk);
+    return [axisNeedsName(staging, names, i) ? `${names[i]} ${size}` : size];
+  });
+  return `chunk ${chunks.join(", ")} fits: ${fit.steps} step${fit.steps === 1 ? "" : "s"} of up to ${bytes}`;
 }

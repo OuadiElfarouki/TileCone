@@ -24,6 +24,7 @@ import { supplyOf } from "../../corpus/queries";
 import { DEFAULT_PLAN_LIMITS } from "../../../src/core/plan/limits";
 import { PlanError } from "../../../src/core/plan/tile-family";
 import {
+  budgetVerdict,
   familyPayload,
   payloadOf,
   checkStepDeclaration,
@@ -617,6 +618,22 @@ describe("a family's largest step", () => {
     // Operands read directly cost one step whatever the family's size.
     const direct = tilePlan(graphOf(SMALL.ragged), { C: [1, 1] }, { C: { chunk: { k: 1 } } });
     expect(familyPayload(direct, "C", { limits: { ...DEFAULT_PLAN_LIMITS, payloadEvaluations: 1 } }).status).toBe("measured");
+  });
+});
+
+describe("a payload against the budget", () => {
+  it("says within or over only when the figure can establish it", () => {
+    const exact = (value: number) => ({ value, status: "exact" });
+    expect(budgetVerdict(exact(100), undefined)).toBeNull();
+    expect(budgetVerdict(exact(100), 100)).toBe("within");
+    expect(budgetVerdict(exact(101), 100)).toBe("over");
+    // An upper bound under the limit proves within; over the limit it proves nothing.
+    expect(budgetVerdict({ value: 90, status: "upper" }, 100)).toBe("within");
+    expect(budgetVerdict({ value: 120, status: "upper" }, 100)).toBe("unknown");
+    expect(budgetVerdict({ value: 120, status: "lower" }, 100)).toBe("over");
+    expect(budgetVerdict({ value: 90, status: "lower" }, 100)).toBe("unknown");
+    expect(budgetVerdict({ value: 90, status: "approximate" }, 100)).toBe("unknown");
+    expect(budgetVerdict({ value: null, status: "unknown" }, 100)).toBe("unknown");
   });
 });
 

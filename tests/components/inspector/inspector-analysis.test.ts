@@ -38,7 +38,7 @@ describe("inspector analysis gating", () => {
     function Probe() {
       const analysis = useInspectorAnalysis({
         resolved, selection: { parts }, perBox, byTensorRes: null,
-        hiddenBoxes: new Set(), focusedBox: null, activeTensorId: tensorId, direction: "both", tab,
+        hiddenBoxes: new Set(), focusedBox: null, activeTensorId: tensorId, direction: "both", tab, edit: null,
       });
       if (tab !== "plan") {
         expect(analysis.metrics).not.toBeNull();
