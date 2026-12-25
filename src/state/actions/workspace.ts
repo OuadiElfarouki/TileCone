@@ -18,7 +18,7 @@ import {
   validWorkspaceFields,
 } from "../load";
 import { derivePlan, validateKeptTilings } from "../plan";
-import { revealActiveTile } from "../selection-edit";
+import { carryHidden, revealActiveTile } from "../selection-edit";
 import { GetState, RestoreOutcome, SetState, State, WorkspaceRestore } from "../types";
 import { sameSavedWorkspace } from "../workspace-document";
 
@@ -207,7 +207,7 @@ export const workspaceActions = (set: SetState, get: GetState): Pick<
   },
 
   undoWorkspace: () => {
-    const { workspaceHistory, resolved, selection, perBox, entangled } = get();
+    const { workspaceHistory, resolved, selection, perBox, entangled, hiddenBoxes } = get();
     if (!workspaceHistory.length) return;
     const prev = workspaceHistory[workspaceHistory.length - 1];
     // Only a step that restores tiles or the plan moves the slices to show
@@ -223,9 +223,12 @@ export const workspaceActions = (set: SetState, get: GetState): Pick<
         source.graph,
         source.resolved,
         source.baseLayout
-          ? { graphId: null, layout: source.baseLayout, graphPx: source.graphPx }
+          ? { graphId: source.workerGraphId, layout: source.baseLayout, graphPx: source.graphPx }
           : undefined
       );
+      // The graph goes back to the Worker lanes with its own id, as at an
+      // install: jobs on the expanded graph end, and later ones can name it.
+      if (loaded.workerGraphId != null) adoptCompiledGraph(loaded.workerGraphId, source.resolved);
       set({
         ...loaded,
         viewCfgs: withCardScales(loaded.viewCfgs, prev.cardScales),
@@ -253,7 +256,7 @@ export const workspaceActions = (set: SetState, get: GetState): Pick<
       focusedBox: null,
       pinnedBox: null,
       editBox: null,
-      hiddenBoxes: new Set<number>(),
+      hiddenBoxes: carryHidden(hiddenBoxes, selection?.parts, prev.selection?.parts),
       // The restored selection may not contain the group at all, and undo is
       // not the place to guess which of its tensors the reader meant.
       analysisGroup: null,
@@ -298,6 +301,7 @@ export const workspaceActions = (set: SetState, get: GetState): Pick<
           graph,
           resolved,
           baseLayout: state.baseLayout,
+          workerGraphId: state.workerGraphId,
           graphPx: state.graphPx,
           exampleIndex: state.exampleIndex,
         },

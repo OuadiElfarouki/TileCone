@@ -7,7 +7,7 @@ import type { DType } from "../core/dtypes";
 import type { StepSpec, TaskRef } from "../core/plan/plan";
 import { DEFAULT_BUDGET } from "../core/plan/presets";
 import type { Budget } from "../core/plan/sweep";
-import { MAX_KEPT_PLANS, sameBudget, type StatedRates } from "./plan";
+import { isBudget, isRates, MAX_KEPT_PLANS, sameBudget, type StatedRates } from "./plan";
 import type { State, WorkspaceRestore } from "./types";
 
 /**
@@ -105,6 +105,19 @@ const isTiling = (value: unknown): value is Record<string, number[]> =>
   !!value && typeof value === "object" && !Array.isArray(value) &&
   Object.keys(value).length > 0 &&
   Object.entries(value).every(([id, extents]) => !!id && isExtents(extents));
+
+/** The short keys a link writes for the fields of a budget and of the rates. */
+const BUDGET_KEYS: Record<string, keyof Budget> = { s: "stepBytes", a: "accumulatorBytes" };
+const RATE_KEYS: Record<string, keyof StatedRates> = { f: "flopsPerSecond", b: "bytesPerSecond", n: "sms" };
+
+/** A link's record under the store's field names, or null when it is not a
+ * record or holds a key the link format does not have. */
+function spelledOut(value: unknown, names: Record<string, string>): Record<string, unknown> | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const entries = Object.entries(value);
+  if (!entries.every(([key]) => Object.prototype.hasOwnProperty.call(names, key))) return null;
+  return Object.fromEntries(entries.map(([key, field]) => [names[key], field]));
+}
 
 const DIRECTIONS: Direction[] = ["none", "backward", "forward", "both"];
 const AXIS_MODES: AxisMode[] = ["symbolic", "numeric"];
@@ -228,22 +241,11 @@ export function parseWorkspaceLink(value: unknown): WorkspaceLink | null {
       !Array.isArray(raw.kept) || raw.kept.length > MAX_KEPT_PLANS || !raw.kept.every(isTiling)
     )) return null;
     if (raw.tab !== undefined && raw.tab !== "plan") return null;
-    if (raw.budget !== undefined) {
-      const b = raw.budget as { s?: unknown; a?: unknown } | null;
-      const positive = (n: unknown) => typeof n === "number" && Number.isFinite(n) && n >= 1;
-      if (!b || typeof b !== "object" || Array.isArray(b) || !positive(b.s) ||
-          (b.a !== undefined && !positive(b.a)) || Object.keys(b).some((key) => key !== "s" && key !== "a"))
-        return null;
-    }
+    if (raw.budget !== undefined && !isBudget(spelledOut(raw.budget, BUDGET_KEYS))) return null;
     if (raw.rates !== undefined) {
-      const r = raw.rates as { f?: unknown; b?: unknown; n?: unknown } | null;
-      const positive = (n: unknown) => typeof n === "number" && Number.isFinite(n) && n > 0;
-      const count = (n: unknown) => typeof n === "number" && Number.isSafeInteger(n) && n > 0;
-      if (!r || typeof r !== "object" || Array.isArray(r) || (r.f === undefined && r.b === undefined && r.n === undefined) ||
-          (r.f !== undefined && !positive(r.f)) || (r.b !== undefined && !positive(r.b)) ||
-          (r.n !== undefined && !count(r.n)) ||
-          Object.keys(r).some((key) => key !== "f" && key !== "b" && key !== "n"))
-        return null;
+      const rates = spelledOut(raw.rates, RATE_KEYS);
+      // A link writes rates only when one is stated.
+      if (!isRates(rates) || Object.values(rates).every((rate) => rate === undefined)) return null;
     }
     if (raw.steps !== undefined) {
       // Shape only: whether each declaration fits the graph is checked against
@@ -285,9 +287,7 @@ export function selectionToLink(
   }));
 }
 
-/** The plan, the inspected task, the kept tilings and the Plan view, in link
- *  form. Each is left out when there is none, so a link without a plan reads
- *  exactly as one written before plans could be shared. */
+/** Step declarations in link form, by shape alone. */
 function isStepsLink(value: unknown): value is NonNullable<WorkspaceLink["steps"]> {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   return Object.entries(value).every(([id, spec]) => {
@@ -303,6 +303,9 @@ function isStepsLink(value: unknown): value is NonNullable<WorkspaceLink["steps"
   });
 }
 
+/** The plan, the inspected task, the kept tilings and the Plan view, in link
+ *  form. Each is left out when there is none, so a link without a plan reads
+ *  exactly as one written before plans could be shared. */
 export function planToLink(state: {
   planTiles: Record<string, number[]>;
   /** Absent where the caller has no step declarations to write. */

@@ -9,7 +9,7 @@ import { gestureTile, tileFits, tileSpanAt } from "../../view/tensor/tile-spec";
 import { keyboardTile, MAX_PREVIEW_NODES, operationForTensor, partsOn, SelPart, withHues } from "../../view/workspace";
 import { recompute } from "../analysis";
 import { recordWorkspace } from "../history";
-import { editSelection, revealHidden } from "../selection-edit";
+import { carryHidden, editSelection, revealHidden } from "../selection-edit";
 import { GetState, SetState, State } from "../types";
 
 /** The keyboard's tile, metadata, and hidden-axis following. With no keyboard
@@ -81,17 +81,14 @@ export const selectionActions = (set: SetState, get: GetState): Pick<
       let mine = partsOn(selection, tensorId).map((p) => p.box);
       for (const b of drawn)
         mine = mode === "union" ? addPart(mine, b) : subtractFromParts(mine, b);
-      // Rebuild in place and retain the object identity of parts on other
-      // tensors. Their indices can still shift when this tensor loses parts,
-      // so the index-based UI state below is remapped by identity.
-      // A box that survives the gesture unchanged is the same tile, and keeps
-      // its colour; a piece cut from one is a new tile and gets its own.
+      // Rebuild in place. A part on another tensor, or a box that survives the
+      // gesture unchanged, is the same tile: it keeps its object, and with it
+      // its colour and whether it is hidden, though its index can shift. A piece
+      // cut from a tile is a new one.
       const before = partsOn(selection, tensorId).map(({ index }) => selection.parts[index]);
       const rebuilt = (box: Box): SelPart => {
         const at = before.findIndex((p) => sameBox(p.box, box));
-        if (at < 0) return { tensorId, box };
-        const [kept] = before.splice(at, 1);
-        return { tensorId, box, ...(kept.hue !== undefined ? { hue: kept.hue } : {}) };
+        return at < 0 ? { tensorId, box } : before.splice(at, 1)[0];
       };
       parts = [];
       let k = 0;
@@ -109,16 +106,6 @@ export const selectionActions = (set: SetState, get: GetState): Pick<
     const editBox = mode === "subtract" || !last
       ? null
       : parts.findIndex((part) => part.tensorId === tensorId && sameBox(part.box, last));
-    const newIndex = new Map(parts.map((part, index) => [part, index]));
-    const remap = (index: number): number | null => {
-      if (mode === "replace" || !selection) return null;
-      return newIndex.get(selection.parts[index]) ?? null;
-    };
-    const nextHidden = new Set<number>();
-    for (const index of hiddenBoxes) {
-      const mapped = remap(index);
-      if (mapped !== null) nextHidden.add(mapped);
-    }
     set({
       selection: sel,
       selectedOp: sel ? drawnOp : null,
@@ -126,15 +113,12 @@ export const selectionActions = (set: SetState, get: GetState): Pick<
       // without also rewinding an earlier tensor move.
       workspaceHistory: recordWorkspace(get()),
       // Drawing releases the pin, and the analysis follows the pointer to this
-      // tensor. Remapping it was never able to keep a pin on the tensor being
-      // drawn on - those parts are rebuilt, so their identity is gone - and
-      // kept one on any *other* tensor, which is exactly backwards: it left the
-      // panel describing the tile the reader had just left while the tile they
-      // drew sat dimmed in another group.
+      // tensor. A pin kept across a draw would leave the panel describing the
+      // tile the reader has just left while the one they drew sits dimmed.
       focusedBox: null,
       pinnedBox: null,
       editBox: editBox === null || editBox < 0 ? null : editBox,
-      hiddenBoxes: nextHidden,
+      hiddenBoxes: carryHidden(hiddenBoxes, selection?.parts, parts),
       // A subtract gesture can empty the tensor it was aimed at; the store then
       // holds no group rather than one nothing is drawn on.
       analysisGroup: parts.some((part) => part.tensorId === tensorId) ? tensorId : null,

@@ -67,8 +67,8 @@ describe("the figures each experiment states", () => {
 
   it("splitting a normalised axis: repeated statistics, or H written instead", () => {
     const { p1, p2, current } = run("Experiment: splitting a normalised axis");
-    expect([fmt(p1.flops.value!), p1.recomputed.value]).toEqual(["33.0K", 0]);
-    expect([fmt(p2.recomputed.value!), fmt(p2.flops.value!)]).toEqual(["49.9K", "82.9K"]);
+    expect([fmt(p1.flops.value!), p1.recomputed.value]).toEqual(["33.2K", 0]);
+    expect([fmt(p2.recomputed.value!), fmt(p2.flops.value!)]).toEqual(["50.3K", "83.5K"]);
     expect([current.recomputed.value, current.written.value, p1.written.value]).toEqual([0, 16 * 1024, 8 * 1024]);
     expect(current.dependencies.value).toBe(16);
   });

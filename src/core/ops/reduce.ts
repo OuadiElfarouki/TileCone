@@ -3,6 +3,7 @@ import { coversAxisFully, fromBox, iv } from "../region";
 import { DependencyNoteDraft, OpCtx, OpSpec, NoteCtx } from "./types";
 import { dtypeFamily } from "../dtypes";
 import { axisWord } from "./axis-names";
+import { ELEMENTWISE_FNS } from "./elementwise";
 
 type RAttrs = { fn: string; axes: number[]; keepdim: boolean };
 
@@ -118,8 +119,17 @@ export const reduceOp: OpSpec = {
   flopsPerElement: (_slot, ctx) => reduceFlopsPerElement(ctx),
 };
 
+/**
+ * One combining operation per reduced element, plus what the function does
+ * besides combining. `logsumexp` is charged as it is computed without
+ * overflow, with the terms softmax is charged for: max, subtract, exp and sum
+ * per element, then the log and adding the max back.
+ */
 function reduceFlopsPerElement(ctx: OpCtx): number {
-  let reduced = 1;
-  for (const axis of attrs(ctx).axes) reduced *= ctx.inShapes[0][axis];
+  const { fn, axes } = attrs(ctx);
+  const reduced = axes.reduce((n, axis) => n * ctx.inShapes[0][axis], 1);
+  if (fn === "mean") return reduced + 1;
+  if (fn === "logsumexp")
+    return (3 + ELEMENTWISE_FNS.exp.unitCost) * reduced + ELEMENTWISE_FNS.log.unitCost + 1;
   return reduced;
 }

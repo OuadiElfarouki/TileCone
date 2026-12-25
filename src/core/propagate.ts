@@ -1,3 +1,4 @@
+import { compareText } from "./order";
 import { ResolvedGraph, shapesOf } from "./graph";
 import { getOp } from "./ops/index";
 import { OpCtx, OpSpec } from "./ops/types";
@@ -179,7 +180,7 @@ function walk(
   }
   crossings.sort(
     (a, b) =>
-      a.tensorId.localeCompare(b.tensorId) || a.node.localeCompare(b.node) || a.slot - b.slot
+      compareText(a.tensorId, b.tensorId) || compareText(a.node, b.node) || a.slot - b.slot
   );
   return { tensors: acc, reasons: [...reasons].sort(), crossings };
 }

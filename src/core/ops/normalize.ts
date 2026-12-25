@@ -9,8 +9,7 @@ import {
   SymEquality,
 } from "./types";
 import { uniformTally } from "../tally";
-import { sameAxisNames } from "./axis-names";
-import { axisWord } from "./axis-names";
+import { sameAxisNames, axisWord } from "./axis-names";
 import { sameSymShape } from "./sym-shape";
 
 type NAttrs = { kind: "layer_norm" | "rms_norm"; axes: number[]; hasWeight: boolean; hasBias: boolean };
@@ -34,9 +33,11 @@ function normalizeFlops(outRegion: Region, ctx: OpCtx): number {
   });
   const selected = count(outRegion);
   const affineOps = Number(hasWeight) + Number(hasBias);
+  // Matches the primitive lowering. Per row, layer norm divides two means and
+  // RMS norm one, and each takes one reciprocal square root (4 FLOPs).
   if (kind === "layer_norm")
-    return 4 * count(expanded) + 4 * count(statistics) + (1 + affineOps) * selected;
-  return 2 * count(expanded) + 4 * count(statistics) + (1 + affineOps) * selected;
+    return 4 * count(expanded) + 6 * count(statistics) + (1 + affineOps) * selected;
+  return 2 * count(expanded) + 5 * count(statistics) + (1 + affineOps) * selected;
 }
 
 /**

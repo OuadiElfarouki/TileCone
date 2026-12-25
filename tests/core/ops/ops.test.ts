@@ -8,6 +8,21 @@ import { getOp } from "../../../src/core/ops/index";
 import { compileDSL } from "../../../src/parse/compiler";
 import { coneMetrics } from "../../corpus/queries";
 
+describe("reduction FLOPs", () => {
+  // Two outputs, each reducing five elements.
+  it.each([
+    ["sum", 2 * 5],
+    ["prod", 2 * 5],
+    ["max", 2 * 5],
+    ["min", 2 * 5],
+    ["mean", 2 * (5 + 1)], // and a division
+    ["logsumexp", 2 * (7 * 5 + 5)], // max, subtract, exp (4) and sum; then log (4) and add
+  ])("%s", (fn, flops) => {
+    const g = resolveGraph(G({ X: [2, 5] }, [["n", "reduce", ["X"], ["Y"], { fn, axes: [1], keepdim: false }]]));
+    expect(coneMetrics(g, "Y", full([2])).flops).toMatchObject({ value: flops, status: "exact" });
+  });
+});
+
 describe("shape inference (known-good table)", () => {
   const cases: [string, ReturnType<typeof G>, Record<string, number[]>][] = [
     [

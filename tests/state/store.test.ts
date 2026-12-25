@@ -5,9 +5,15 @@ import { EXAMPLES } from "../../src/examples";
 import { useStore } from "../../src/state/store";
 import { planToLink } from "../../src/state/share";
 import { planReport } from "../../src/core/plan/interfaces";
-import { cardPx, graphScale, MAX_ELEM_PX, planeExtents, TILE_SCALE_NONE } from "../../src/view/tensor/tiling";
+import {
+  cardPx,
+  graphScale,
+  MAX_ELEM_PX,
+  planeExtents,
+  TILE_SCALE_NONE,
+  displayTile,
+} from "../../src/view/tensor/tiling";
 import { nudgeDelta, snapSpan } from "../../src/view/tensor/grid";
-import { displayTile } from "../../src/view/tensor/tiling";
 import { viewAxes } from "../../src/view/tensor/tensor-view";
 import { operationForTensor, enabledPropResult, involvedTensorIds, Direction, MAX_PER_BOX_PROPS, PANEL_COLLAPSE_AT, PANEL_MAX, PANEL_MIN } from "../../src/view/workspace";
 import { planesOf, startingTiles } from "../../src/view/tensor/seeds";
@@ -1263,22 +1269,32 @@ describe("cone visibility is independent of focus", () => {
     expect(S().hiddenBoxes.has(1)).toBe(true);
   });
 
-  it("is dropped when parts are renumbered", () => {
-    // deleteBox shifts every higher index down by one, so a retained set would
-    // silently point at a different box than the user hid.
+  it("follows its tile when a removal renumbers the parts", () => {
     S().toggleBoxHidden(2);
+    const hidden = selBoxes()[2];
     S().deleteBox(0);
-    expect(selBoxes().length).toBe(2);
+    expect(S().hiddenBoxes).toEqual(new Set([1]));
+    expect(selBoxes()[1]).toEqual(hidden);
+    S().deleteBox(1);
     expect(S().hiddenBoxes.size).toBe(0);
   });
 
-  it("is dropped by a new selection, by clear and by undo", () => {
+  it("survives a tile drawn beside it on the same tensor, and undoing that", () => {
     S().toggleBoxHidden(1);
     S().setSelection("C", fromBox(box([0, 8], [0, 8])), "union");
+    expect(S().hiddenBoxes).toEqual(new Set([1]));
+    S().undoWorkspace();
+    expect(S().hiddenBoxes).toEqual(new Set([1]));
+  });
+
+  it("is dropped with its tile: cut, replaced or cleared", () => {
+    S().toggleBoxHidden(0);
+    // Cutting into tile 0 leaves pieces, which are new tiles.
+    S().setSelection("C", fromBox(box([0, 16], [0, 64])), "subtract");
     expect(S().hiddenBoxes.size).toBe(0);
 
     S().toggleBoxHidden(0);
-    S().undoWorkspace();
+    S().setSelection("C", fromBox(selBoxes()[0]), "replace");
     expect(S().hiddenBoxes.size).toBe(0);
 
     S().toggleBoxHidden(0);

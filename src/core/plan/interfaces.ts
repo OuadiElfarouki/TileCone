@@ -15,6 +15,7 @@
  * one.
  */
 
+import { compareText } from "../order";
 import { sharedDemand, type SharedDemand } from "../demand";
 import { graphOutputs } from "../graph";
 import {
@@ -155,7 +156,7 @@ export function taskSupplyOf(
     .filter(([id]) =>
       id !== task.tensorId && plan.graph.tensors[id].producer && !plan.families.has(id))
     .map(([tensorId, { region }]) => ({ tensorId, region }))
-    .sort((a, b) => a.tensorId.localeCompare(b.tensorId));
+    .sort((a, b) => compareText(a.tensorId, b.tensorId));
   const work = new Map<string, { region: Region }>(computes.map((c) => [c.tensorId, c]));
   const own = cone.tensors.get(task.tensorId);
   if (own) work.set(task.tensorId, own);

@@ -381,9 +381,9 @@ E = 64
 # Question: why does splitting the normalised axis repeat statistics?
 #
 # layer_norm needs a whole row of X for the mean and variance of any element in
-# that row. P1 tiles Y in 16x64 row bands with H fused: 33.0K FLOPs, nothing
+# that row. P1 tiles Y in 16x64 row bands with H fused: 33.2K FLOPs, nothing
 # recomputed. P2 splits each band into four 16x16 tiles, still fused: each of
-# the four computes the same row statistics, so 49.9K of its 82.9K FLOPs are
+# the four computes the same row statistics, so 50.3K of its 83.5K FLOPs are
 # recomputed. The current plan keeps the 16x16 tiles of Y but materializes H
 # in row bands: nothing is recomputed, and the cost moves to memory - 16 KB
 # written instead of 8 KB, and 16 dependencies on H's tasks.

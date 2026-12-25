@@ -2,9 +2,16 @@ import { shape } from "./kinds";
 import { Box, Region, boundingBox, canonicalize, iv } from "../region";
 import { resolveShape } from "../shapes";
 import { symProduct } from "../dim-algebra";
-import { DependencyNoteDraft, isRowMajor, NoteCtx, OpSpec, rowMajor, uniformDTypeOutputs } from "./types";
+import {
+  DependencyNoteDraft,
+  isRowMajor,
+  NoteCtx,
+  OpSpec,
+  rowMajor,
+  uniformDTypeOutputs,
+  AxisNames,
+} from "./types";
 import { DEFAULT_LIMITS, limitsOf } from "./limits";
-import { AxisNames } from "./types";
 
 
 

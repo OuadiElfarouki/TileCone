@@ -17,9 +17,9 @@ import {
   promotingDTypeOutputs,
   NoteCtx,
   SymEquality,
+  AxisNames,
 } from "./types";
 import { limitsOf } from "./limits";
-import { AxisNames } from "./types";
 import { type Tally, uniformTally } from "../tally";
 import { Sym } from "../shapes";
 

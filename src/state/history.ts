@@ -47,6 +47,8 @@ export type WorkspaceSnapshot = {
     graph: Graph;
     resolved: ResolvedGraph;
     baseLayout: BaseGraphLayout | null;
+    /** The graph's identity on the Worker lanes, null where none built it. */
+    workerGraphId: number | null;
     graphPx: number;
     exampleIndex: number;
   };

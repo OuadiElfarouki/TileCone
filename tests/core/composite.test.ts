@@ -192,7 +192,7 @@ N = layer_norm(R, axis=-1)
     const primitiveMetrics = computeMetrics(primitive, propagateBackward(primitive, selection));
     const expandedMetrics = computeMetrics(expanded, propagateBackward(expanded, selection));
 
-    expect(primitiveMetrics.flops.value!).toBe(522);
+    expect(primitiveMetrics.flops.value!).toBe(524);
     expect(expandedMetrics.flops.value!).toBe(primitiveMetrics.flops.value!);
   });
 });

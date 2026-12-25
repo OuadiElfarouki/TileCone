@@ -162,7 +162,7 @@ export function lowerProgram(program: Program): LowerResult {
         sawDType = true;
         continue;
       }
-      const value = arg.kind === "named" ? arg.value : arg.value;
+      const { value } = arg;
       if (readsPoisoned(value)) {
         bad = true;
         continue;

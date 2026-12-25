@@ -23,6 +23,7 @@
  * is compared as `H*D` against `M*N`.
  */
 
+import { compareText } from "./order";
 import { DimNode, readDimExpr, Sym } from "./shapes";
 
 /** Bound allocation and arithmetic as well as expression visits. Exhaustion
@@ -139,7 +140,7 @@ function polyMul(a: Poly, b: Poly, work: Work): Poly | null {
 /** Structural identity, not display text: powers stay compact and fields
  * are escaped, so nested opaque expressions cannot collide with delimiters. */
 function polyKey(poly: Poly, work: Work): string {
-  const terms = [...poly].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0);
+  const terms = [...poly].sort(([a], [b]) => compareText(a, b));
   const pieces: string[] = [];
   let length = 2;
   for (const [key, { coef }] of terms) {

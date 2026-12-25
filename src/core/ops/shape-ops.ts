@@ -1,7 +1,7 @@
 import { axis, dtype, oneOf, padWidth, permutation, shape, sliceBounds, splitSizes as splitSizesKind } from "./kinds";
 import { DType } from "../dtypes";
 import { Interval, Region, canonicalize, empty, fromBox, iv, productBoxes } from "../region";
-import { resolveShape, Shape } from "../shapes";
+import { resolveShape, Shape, Sym } from "../shapes";
 import {
   broadcastBackwardBox,
   broadcastFanOut,
@@ -11,7 +11,6 @@ import { OpCtx, OpSpec, SymEquality, uniformDTypeOutputs } from "./types";
 import { limitsOf } from "./limits";
 import { broadcastAxisNames, firstNamedAxis, sameAxisNames } from "./axis-names";
 import { sameSymShape } from "./sym-shape";
-import { Sym } from "../shapes";
 import { symSum } from "../dim-algebra";
 import { separableTally, type Step, uniformTally } from "../tally";
 

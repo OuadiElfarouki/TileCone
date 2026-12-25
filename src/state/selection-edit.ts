@@ -49,6 +49,25 @@ export function revealActiveTile(get: () => State): void {
 }
 
 /**
+ * The hidden tiles after an edit, by their new indices. A tile the edit left
+ * alone is the same object in both lists and stays hidden wherever it lands;
+ * one that was replaced, cut or removed takes its hidden state with it.
+ */
+export function carryHidden(
+  hidden: ReadonlySet<number>,
+  before: readonly SelPart[] | undefined,
+  after: readonly SelPart[] | undefined
+): Set<number> {
+  const next = new Set<number>();
+  if (!hidden.size || !before || !after) return next;
+  after.forEach((part, index) => {
+    const was = before.indexOf(part);
+    if (was >= 0 && hidden.has(was)) next.add(index);
+  });
+  return next;
+}
+
+/**
  * Apply a transform to the selection's parts and repropagate.
  * `keepFocus` holds the focused part across edits that preserve indices (a move);
  * edits that reorder or remove parts drop it so a stale index can never be used.
@@ -87,10 +106,10 @@ export function editSelection(
     focusedBox: nextFocus,
     pinnedBox: nextFocus === null ? null : get().pinnedBox,
     editBox: keepFocus && sel && get().editBox !== null && get().editBox! < parts.length ? get().editBox : null,
-    // `keepFocus` marks the edits that preserve part order and length (a move).
-    // Anything else can renumber the parts, which would leave these indexes
-    // pointing at the wrong cone.
-    hiddenBoxes: keepFocus ? get().hiddenBoxes : new Set<number>(),
+    // `keepFocus` marks the edits that preserve part order and length (a move),
+    // where a moved tile is still the tile that was hidden. Anything else can
+    // renumber the parts.
+    hiddenBoxes: keepFocus ? get().hiddenBoxes : carryHidden(get().hiddenBoxes, selection.parts, parts),
     // A group is named by tensor, not by index, so an edit that renumbers parts
     // leaves it intact. Deleting the last tile on it is what retires it.
     analysisGroup: parts.some((part) => part.tensorId === get().analysisGroup)

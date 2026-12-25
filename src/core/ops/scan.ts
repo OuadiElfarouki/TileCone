@@ -1,8 +1,7 @@
 import { axis, bool } from "./kinds";
 import { Box, Region, canonicalize, count, fromBox, iv } from "../region";
 import { DependencyNoteDraft, NoteCtx, OpCtx, OpSpec, uniformDTypeOutputs } from "./types";
-import { sameAxisNames } from "./axis-names";
-import { axisWord } from "./axis-names";
+import { sameAxisNames, axisWord } from "./axis-names";
 import { sameSymShape } from "./sym-shape";
 import { limitsOf } from "./limits";
 import { separableTally, type Step } from "../tally";

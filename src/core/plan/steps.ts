@@ -5,6 +5,7 @@
  * them (docs/STAGING.md, the scope rule).
  */
 
+import { compareText } from "../order";
 import { type DType, DTYPE_BYTES, dtypeFamily } from "../dtypes";
 import { executeBoundedQuery } from "../executor";
 import { nodeById, producerNode, type ResolvedGraph } from "../graph";
@@ -328,7 +329,7 @@ function stepBox(steps: TaskSteps, index: number): { coord: number[]; box: Box }
 }
 
 const byStepRead = (a: StepRead, b: StepRead) =>
-  a.tensorId.localeCompare(b.tensorId) || a.node.localeCompare(b.node) || a.slot - b.slot;
+  compareText(a.tensorId, b.tensorId) || compareText(a.node, b.node) || a.slot - b.slot;
 
 /** One step of a task. */
 export function stepOf(plan: TilePlan, steps: TaskSteps, index: number): Step {
@@ -379,7 +380,7 @@ export function stepOf(plan: TilePlan, steps: TaskSteps, index: number): Step {
     box,
     reads: reads.sort(byStepRead),
     needs: [...needs.entries()]
-      .sort(([a], [b]) => a.localeCompare(b))
+      .sort(([a], [b]) => compareText(a, b))
       .map(([tensorId, regions]) => ({ tensorId, region: canonicalize(unionOf(regions)) })),
     flops: Number.isSafeInteger(flops)
       ? figure(flops, "exact")
@@ -413,7 +414,7 @@ export function payloadOf(
   for (const read of reads)
     byTensor.set(read.tensorId, [...(byTensor.get(read.tensorId) ?? []), read.region]);
   const tensors = [...byTensor.entries()]
-    .sort(([a], [b]) => a.localeCompare(b))
+    .sort(([a], [b]) => compareText(a, b))
     .map(([tensorId, regions]) => {
       const region = canonicalize(unionOf(regions));
       return { tensorId, region, bytes: byteFigure(plan.graph.tensors[tensorId], count(region), region) };

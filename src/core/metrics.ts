@@ -1,3 +1,4 @@
+import { compareText } from "./order";
 import { ResolvedGraph, Tensor } from "./graph";
 import { DTYPE_BYTES } from "./dtypes";
 import { opLabel } from "./ops/index";
@@ -191,7 +192,7 @@ export function coneReadout(graph: ResolvedGraph, prop: PropResult): TensorReado
       sliceExprs: exprs,
     });
   }
-  tensors.sort((a, b) => a.depth - b.depth || a.name.localeCompare(b.name));
+  tensors.sort((a, b) => a.depth - b.depth || compareText(a.name, b.name));
   return tensors;
 }
 
