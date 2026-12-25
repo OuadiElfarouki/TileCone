@@ -1,6 +1,5 @@
-import { producerPage } from "../../../src/core/plan/interfaces";
+import { producerPage, planReport } from "../../../src/core/plan/interfaces";
 import { beforeEach, describe, expect, it } from "vitest";
-import { planReport } from "../../../src/core/plan/interfaces";
 import { DEFAULT_PLAN_LIMITS } from "../../../src/core/plan/limits";
 import { tileFamily } from "../../../src/core/plan/tile-family";
 import { box, fromBox } from "../../../src/core/region";

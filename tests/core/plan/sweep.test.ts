@@ -20,8 +20,7 @@
 
 import { describe, expect, it } from "vitest";
 import { compileDSL } from "../../../src/parse/compiler";
-import type { ResolvedGraph } from "../../../src/core/graph";
-import { graphOutputs } from "../../../src/core/graph";
+import { type ResolvedGraph, graphOutputs } from "../../../src/core/graph";
 import { planReport, taskSupplyOf, type Work } from "../../../src/core/plan/interfaces";
 import { tilePlan, type StepSpec } from "../../../src/core/plan/plan";
 import { tiles as tilesOf, PlanError } from "../../../src/core/plan/tile-family";

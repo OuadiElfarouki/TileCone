@@ -8,6 +8,7 @@ introduction for first readers; `docs/README.md` says which other documents are 
 ## Commands
 - Dev server: `npm run dev` (http://localhost:5173)
 - Typecheck: `npx tsc --noEmit`
+- Lint: `npm run lint` (ESLint with the React hooks rules; a deliberate exception carries its reason)
 - Unit tests: `npx vitest run [paths]` - collects only `tests/**/*.test.ts`; tests mirror `src/` paths
 - Browser journeys: `timeout 300 npx playwright test [e2e/file]` - `e2e/*.e2e.ts`, dev server in
   `e2e` mode on port 4179 (started automatically), store exposed as `window.__TILECONE__`

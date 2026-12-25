@@ -5,6 +5,7 @@ import { Inspector } from "../../../src/components/inspector/Inspector";
 import { compileDSL } from "../../../src/parse/compiler";
 import { useStore } from "../../../src/state/store";
 import { executeQuery } from "../../../src/core/executor";
+import type { PropResult } from "../../../src/core/propagate";
 import { removalTarget } from "../../../src/components/hooks/useKeyboard";
 import { box, count, fromBox } from "../../../src/core/region";
 import type { ResolvedGraph } from "../../../src/core/graph";
@@ -41,7 +42,7 @@ const propsFor = (resolved: ResolvedGraph, parts: SelPart[]): BoxProp[] =>
   });
 
 const byTensorOf = (resolved: ResolvedGraph, parts: SelPart[]) => {
-  const out: Record<string, { backward: any; forward: any }> = {};
+  const out: Record<string, { backward: PropResult | null; forward: PropResult | null }> = {};
   for (const part of parts) {
     const r = executeQuery(resolved, {
       tensorId: part.tensorId,

@@ -13,6 +13,7 @@ import { parseProgram } from "../../src/parse/parser";
 import { lowerProgram } from "../../src/parse/lower";
 import { resolveGraph } from "../../src/core/graph";
 import { getOp } from "../../src/core/ops";
+import type { OpSpec } from "../../src/core/ops/types";
 import { G } from "../corpus/harness";
 
 const diagnosticsOf = (source: string) => {
@@ -286,7 +287,7 @@ describe("messages in the source's terms", () => {
     // A hook that throws is a fault in the operation, not in the source, so
     // the stage stays in front of its message rather than reading as an
     // author error. Forced through a spy because no input reaches it.
-    const spy = vi.spyOn(getOp("matmul")!, "inferAxisNames").mockImplementation(() => {
+    const spy = vi.spyOn(getOp("matmul")! as Required<OpSpec>, "inferAxisNames").mockImplementation(() => {
       throw new TypeError("Cannot read properties of undefined");
     });
     try {

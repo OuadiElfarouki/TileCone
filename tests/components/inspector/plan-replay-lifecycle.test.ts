@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { FamilyReplay } from "../../../src/core/plan/replay";
+import { type FamilyReplay, familyReplay } from "../../../src/core/plan/replay";
 import type { InspectorTab } from "../../../src/view/workspace";
 
 // Drive render and effect commits separately to exercise worker responses that
@@ -58,7 +58,6 @@ vi.mock("../../../src/state/analysis-worker-client", () => ({
 }));
 import { useStore } from "../../../src/state/store";
 import { replayInWorker } from "../../../src/state/analysis-worker-client";
-import { familyReplay } from "../../../src/core/plan/replay";
 import { replayFrameMs, usePlanReplay } from "../../../src/components/inspector/usePlanReplay";
 import { TOGGLE_REPLAY_EVENT } from "../../../src/components/hooks/useKeyboard";
 

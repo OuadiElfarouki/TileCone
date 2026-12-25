@@ -1,6 +1,5 @@
-import { nodeKey } from "../../view/graph/graph-scene";
+import { nodeKey, type BaseGraphLayout } from "../../view/graph/graph-scene";
 import { NodeOffset, NodeOffsets } from "../../view/graph/node-layout";
-import type { BaseGraphLayout } from "../../view/graph/graph-scene";
 import { graphIsInteractive, idRecord, layoutMovable, MAX_NODE_OFFSET, PANEL_COLLAPSE_AT, PANEL_MAX, PANEL_MIN } from "../../view/workspace";
 import { cardCanResize, tensorCardSize } from "../../view/tensor/card-size";
 import { roomForNode } from "../../view/graph/carry-placement";

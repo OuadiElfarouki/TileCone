@@ -2,10 +2,9 @@
 
 import { graphOutputs, producerNode, ResolvedGraph } from "../../core/graph";
 import { Box } from "../../core/region";
-import { displayTile } from "./tiling";
+import { displayTile, planeExtents } from "./tiling";
 import { viewAxes, ViewCfg } from "./tensor-view";
 import { seedTile } from "./tile-spec";
-import { planeExtents } from "./tiling";
 
 /** The 2-D planes every card will draw, in the fixed row-major projection. */
 export function planesOf(resolved: ResolvedGraph): { rows: number; cols: number }[] {

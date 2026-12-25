@@ -1,4 +1,10 @@
-import { seedCornerSegments } from "../../../src/components/card/draw-grid";
+import {
+  seedCornerSegments,
+  outlineFitsRect,
+  patternFitsRect,
+  rulingSegments,
+  stripePitchPx,
+} from "../../../src/components/card/draw-grid";
 import { describe, expect, it } from "vitest";
 import {
   AUTO_TILE_FRACTION,
@@ -20,7 +26,6 @@ import {
   TILE_SCALE_MIN,
 } from "../../../src/view/tensor/tiling";
 import { gridGeometry, MIN_MARK_PX, regionRects } from "../../../src/view/tensor/grid";
-import { outlineFitsRect, patternFitsRect, rulingSegments, stripePitchPx } from "../../../src/components/card/draw-grid";
 import { box, fromBox } from "../../../src/core/region";
 import { viewAxes, type ViewCfg } from "../../../src/view/tensor/tensor-view";
 

@@ -1,11 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { compileDSL } from "../../src/parse/compiler";
-import { sweepPlans, type Sweep } from "../../src/core/plan/sweep";
+import { sweepPlans, type Sweep, type SweepRow } from "../../src/core/plan/sweep";
 import { DEFAULT_PLAN_LIMITS } from "../../src/core/plan/limits";
 import { tilePlan } from "../../src/core/plan/plan";
 import { figure, type Figure } from "../../src/core/metrics";
 import type { Work } from "../../src/core/plan/interfaces";
-import type { SweepRow } from "../../src/core/plan/sweep";
 import { orderSweepRows, rowIsCurrent, sweepCaveats, sweepOrderNote, sweepSummary } from "../../src/view/plan-sweep";
 
 const counts = (over: Partial<Sweep["counts"]> = {}): Sweep["counts"] => ({
