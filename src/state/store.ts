@@ -9,7 +9,7 @@ import { planActions } from "./actions/plan";
 import { selectionActions } from "./actions/selection";
 import { viewActions } from "./actions/view";
 import { workspaceActions } from "./actions/workspace";
-import { NO_PLAN } from "./plan";
+import { NO_PLAN, NO_PLAN_LINKS } from "./plan";
 import { DEFAULT_BUDGET } from "../core/plan/presets";
 import { State } from "./types";
 
@@ -59,6 +59,7 @@ export const useStore = create<State>((set, get) => {
   replayDepth: idRecord<number>(),
   replaySliceOnly: false,
   ...NO_PLAN,
+  planLinks: NO_PLAN_LINKS,
   planBudget: DEFAULT_BUDGET,
   planRates: {},
   sweep: { status: "idle" },

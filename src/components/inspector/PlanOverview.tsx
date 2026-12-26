@@ -10,7 +10,7 @@ import { budgetVerdict, stagingOf } from "../../core/plan/steps";
 import { fmt, formatBytes, formatFigure, formatIntensity } from "../../view/format";
 import { describePayloadChange, describePlanChange, describeTiling, sameOutputs, WORK_ROWS, workCell, workCellTitle } from "../../view/plan-work";
 import { type PlanPayload, planPayload } from "../../view/plan-steps";
-import { samePlanConfiguration, AUTO_PLAN_TASKS, MAX_KEPT_PLANS } from "../../state/plan";
+import { samePlanConfiguration, followOptions, AUTO_PLAN_TASKS, MAX_KEPT_PLANS } from "../../state/plan";
 import { useStore } from "../../state/store";
 import { useExplanation } from "../chrome/Explain";
 import { TensorLaws } from "./PlanLaws";
@@ -255,6 +255,38 @@ function PlanTotals({ report }: { report: PlanReport | null }): React.ReactEleme
   );
 }
 
+/** Whether a tiled tensor's tile follows a consumer's or was set. */
+function Ownership({ tensorName, followed }: { tensorName: string; followed: string | null }): React.ReactElement {
+  const resolved = useStore((s) => s.resolved)!;
+  const consumer = followed && (resolved.tensors[followed]?.name ?? followed);
+  return (
+    <span className="plan-ownership muted"
+      title={consumer
+        ? `${tensorName} takes what one ${consumer} task reads of it, a suggestion derived from demand, and moves when ${consumer} is retiled. Editing its tile fixes it.`
+        : `${tensorName} keeps the tile it was given when the tensors that read it are retiled.`}>
+      {consumer ? `follows ${consumer}` : "fixed"}
+    </span>
+  );
+}
+
+/** One action per tiled tensor that reads `tensorId` directly. */
+function FollowButtons({ tensorId, options }: { tensorId: string; options: readonly string[] }): React.ReactElement {
+  const resolved = useStore((s) => s.resolved)!;
+  const setPlanFollow = useStore((s) => s.setPlanFollow);
+  const name = (id: string) => resolved.tensors[id]?.name ?? id;
+  return (
+    <>
+      {options.map((id) => (
+        <button key={id} className="mini"
+          title={`tile ${name(tensorId)} at what one ${name(id)} task reads of it, and move it when ${name(id)} is retiled`}
+          aria-label={`make ${name(tensorId)} follow ${name(id)}`} onClick={() => setPlanFollow(tensorId, id)}>
+          follow {name(id)}
+        </button>
+      ))}
+    </>
+  );
+}
+
 export function TiledTensors({ plan, run, exploreAlternatives }: {
   plan: TilePlan | null; run: PlanRun; exploreAlternatives: () => void;
 }): React.ReactElement {
@@ -263,6 +295,17 @@ export function TiledTensors({ plan, run, exploreAlternatives }: {
   // computed (`evaluatePlan`); the button says so rather than doing nothing.
   const replaying = useStore((s) => s.replayJob.status === "running" && s.replayJob.plan === plan);
   const setPlanTile = useStore((s) => s.setPlanTile);
+  const setPlanFollow = useStore((s) => s.setPlanFollow);
+  const links = useStore((s) => s.planLinks);
+  // What each produced tensor can follow, computed once per plan: tiled ones
+  // for their row, and untiled ones that a tiled tensor reads, listed as fused.
+  const options = useMemo(() => new Map(plan ? Object.values(resolved.tensors).flatMap((tensor) => {
+    if (!tensor.producer) return [];
+    const ids = followOptions(plan, tensor.id);
+    return plan.families.has(tensor.id) || ids.length ? [[tensor.id, ids] as const] : [];
+  }) : []), [plan, resolved]);
+  const fused = [...options.keys()].filter((id) => !plan?.families.has(id));
+  const name = (id: string) => resolved.tensors[id]?.name ?? id;
   const families = plan ? [...plan.families.values()] : [];
   const reports = new Map(run.report?.families.map((r) => [r.tensorId, r]) ?? []);
   const rates = useStore(s => s.planRates);
@@ -315,13 +358,20 @@ export function TiledTensors({ plan, run, exploreAlternatives }: {
             // Untiling an intermediate fuses it into its readers; untiling a
             // graph output leaves it unwritten. Different results, so different words.
             const output = !resolved.consumers[family.tensorId]?.length;
+            const followed = links[family.tensorId] ?? null;
             return (
               <li key={family.tensorId}>
                 <code>{tensor.name}</code>
+                <Ownership tensorName={tensor.name} followed={followed} />
                 <PlanTileAxes tensor={tensor} tile={family.tile} />
                 <span className="muted">
                   {family.count} task{family.count === 1 ? "" : "s"}
                 </span>
+                {followed && (
+                  <button className="mini" title={`keep ${tensor.name}'s tile where it is when ${name(followed)} is retiled`}
+                    aria-label={`fix ${tensor.name} tile`} onClick={() => setPlanFollow(tensor.id, null)}>fix</button>
+                )}
+                <FollowButtons tensorId={tensor.id} options={(options.get(tensor.id) ?? []).filter((id) => id !== followed)} />
                 <button
                   className="mini"
                   title={output
@@ -346,6 +396,18 @@ export function TiledTensors({ plan, run, exploreAlternatives }: {
             );
           })}
         </ul>
+        {fused.length > 0 && (
+          <ul className="plan-list plan-fused">
+            {fused.map((id) => (
+              <li key={id}>
+                <code>{name(id)}</code>
+                <span className="plan-ownership muted"
+                  title={`${name(id)} is not tiled: the tasks that read it compute it instead of reading it from memory`}>fused</span>
+                <FollowButtons tensorId={id} options={options.get(id) ?? []} />
+              </li>
+            ))}
+          </ul>
+        )}
         {run.error ? (
           <p className="hint overlap">Plan analysis failed: {run.error}</p>
         ) : run.evaluating ? (

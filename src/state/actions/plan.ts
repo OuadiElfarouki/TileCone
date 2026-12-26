@@ -7,12 +7,17 @@ import { recordWorkspace, sameNumbers, sameTask, sameTiles } from "../history";
 import {
   activePlanTrail,
   AUTO_PLAN_TASKS,
+  checkedPlanLinks,
   checkedSteps,
   derivePlan,
+  divided,
+  following,
   inspectTask,
   isBudget,
   isRates,
   MAX_KEPT_PLANS,
+  NO_PLAN_LINKS,
+  type PlanTiling,
   samePlanConfiguration,
   planTaskCount,
   presentRates,
@@ -21,6 +26,7 @@ import {
   sameBudget,
   sameRates,
   tileContaining,
+  untiled,
 } from "../plan";
 import { revealHidden } from "../selection-edit";
 import { GetState, SetState, State } from "../types";
@@ -51,6 +57,8 @@ let requestedTiling: { graph: unknown; tiles: Record<string, number[]> } | null 
 export const planActions = (set: SetState, get: GetState): Pick<
   State,
   "setPlanTile"
+  | "setPlanFollow"
+  | "createPlanTile"
   | "selectPlanTask"
   | "followPlanTask"
   | "backPlanTask"
@@ -73,33 +81,38 @@ export const planActions = (set: SetState, get: GetState): Pick<
 > => ({
   setPlanTile: (tensorId, tile) => {
     const state = get();
-    const { resolved, planTiles, planTask } = state;
+    const { resolved, planTiles, planLinks } = state;
     if (!resolved) return;
-    let tiles = idRecord(planTiles);
     if (tile) {
       // The panel validates before calling; an invalid tile changes nothing.
       if (checkTile(resolved, tensorId, tile)) return;
-      if (planTiles[tensorId] && sameNumbers(planTiles[tensorId], tile)) return;
-      tiles = retiled(state, tensorId, tile);
-    } else if (tensorId in tiles) delete tiles[tensorId];
-    else return;
-    // A task on a retiled tensor moves to the new tile holding its first
-    // element, whether the tensor was retiled here or followed one that was.
-    const previous = planTask ? planTiles[planTask.tensorId] : undefined;
-    const settled = planTask ? tiles[planTask.tensorId] : undefined;
-    const task =
-      planTask && previous
-        ? !settled ? null
-          : sameNumbers(settled, previous) ? planTask
-          : {
-              tensorId: planTask.tensorId,
-              coord: tileContaining(settled, planTask.coord.map((c, axis) => c * previous[axis])),
-            }
-        : planTask;
-    set({
-      workspaceHistory: recordWorkspace(state),
-      ...derivePlan(resolved, tiles, task, state),
-    });
+      // Confirming a follower's own tile is choosing it, which fixes it.
+      if (planTiles[tensorId] && sameNumbers(planTiles[tensorId], tile) && typeof planLinks[tensorId] !== "string") return;
+      installTiling(state, set, retiled(state, tensorId, tile));
+    } else if (tensorId in planTiles) installTiling(state, set, untiled(state, tensorId));
+  },
+
+  setPlanFollow: (tensorId, consumer) => {
+    const state = get();
+    const { resolved, planLinks } = state;
+    if (!resolved) return;
+    if (consumer === null) {
+      if (typeof planLinks[tensorId] !== "string") return;
+      const links = idRecord(planLinks);
+      delete links[tensorId];
+      installTiling(state, set, { tiles: state.planTiles, links });
+      return;
+    }
+    if (planLinks[tensorId] === consumer) return;
+    const next = following(state, tensorId, consumer);
+    if (next) installTiling(state, set, next);
+  },
+
+  createPlanTile: (tensorId, tile) => {
+    const state = get();
+    const { resolved, planTiles } = state;
+    if (!resolved?.tensors[tensorId]?.producer || planTiles[tensorId] || checkTile(resolved, tensorId, tile)) return;
+    installTiling(state, set, divided(state, tensorId, tile));
   },
 
   setPlanSteps: (tensorId, steps) => {
@@ -314,7 +327,14 @@ export const planActions = (set: SetState, get: GetState): Pick<
     if (!resolved || !row) return;
     const next = derivePlan(resolved, idRecord(row.tiles), state.planTask, state, idRecord(row.steps));
     if (next.planTiles === state.planTiles && next.planSteps === state.planSteps) return;
-    set({ workspaceHistory: recordWorkspace(state), ...next, inspectorTab: "plan" });
+    // A row is a tiling, not a record of who chose it: the links that still
+    // describe its tiles stay, and the other tiles are fixed.
+    set({
+      workspaceHistory: recordWorkspace(state),
+      ...next,
+      planLinks: checkedPlanLinks(resolved, next.planTiles, state.planLinks),
+      inspectorTab: "plan",
+    });
   },
 
   selectPlanTask: (task) => {
@@ -380,7 +400,7 @@ export const planActions = (set: SetState, get: GetState): Pick<
     const state = get();
     const resolved = state.resolved;
     if (!resolved?.tensors[tensorId]?.producer || state.planTiles[tensorId]) return;
-    get().setPlanTile(
+    get().createPlanTile(
       tensorId,
       proposedPlanTile(resolved, state.plan, tensorId, state, state.viewCfgs)
     );
@@ -406,11 +426,12 @@ export const planActions = (set: SetState, get: GetState): Pick<
   /* `report` is the evaluation of the current tiling (`planEvaluation`). It is
      an argument so a caller can keep a report it measured itself. */
   keepPlan: ({ total, unwritten }) => {
-    const { plan, planTiles, planSteps, keptPlans } = get();
+    const { plan, planTiles, planSteps, planLinks, keptPlans } = get();
     if (!plan || !total || keptPlans.length >= MAX_KEPT_PLANS) return;
     if (keptPlans.some((kept) => samePlanConfiguration(kept.tiles, kept.steps, planTiles, planSteps))) return;
     const id = (keptPlans[keptPlans.length - 1]?.id ?? 0) + 1;
-    set({ keptPlans: [...keptPlans, { id, tiles: planTiles, steps: planSteps, total, unwritten }] });
+    const links = Object.keys(planLinks).length ? { links: planLinks } : {};
+    set({ keptPlans: [...keptPlans, { id, tiles: planTiles, steps: planSteps, ...links, total, unwritten }] });
   },
 
   dropKeptPlan: (id) => {
@@ -437,9 +458,39 @@ export const planActions = (set: SetState, get: GetState): Pick<
             ),
           }
         : null;
+    const next = derivePlan(resolved, kept.tiles, task, state, kept.steps ?? {});
     set({
       workspaceHistory: recordWorkspace(state),
-      ...derivePlan(resolved, kept.tiles, task, state, kept.steps ?? {}),
+      ...next,
+      planLinks: checkedPlanLinks(resolved, next.planTiles, kept.links ?? NO_PLAN_LINKS),
     });
   },
 });
+
+/**
+ * Install a tiling and its links as one undo step. A task on a retiled tensor
+ * moves to the new tile holding its first element, whether the tensor was
+ * retiled by the edit or followed one that was; a task on a tensor no longer
+ * tiled is dropped.
+ */
+function installTiling(state: State, set: SetState, { tiles, links }: PlanTiling): void {
+  const resolved = state.resolved!;
+  const { planTask, planTiles } = state;
+  const previous = planTask ? planTiles[planTask.tensorId] : undefined;
+  const settled = planTask ? tiles[planTask.tensorId] : undefined;
+  const task =
+    planTask && previous
+      ? !settled ? null
+        : sameNumbers(settled, previous) ? planTask
+        : {
+            tensorId: planTask.tensorId,
+            coord: tileContaining(settled, planTask.coord.map((c, axis) => c * previous[axis])),
+          }
+      : planTask;
+  const next = derivePlan(resolved, tiles, task, state);
+  set({
+    workspaceHistory: recordWorkspace(state),
+    ...next,
+    planLinks: checkedPlanLinks(resolved, next.planTiles, links),
+  });
+}

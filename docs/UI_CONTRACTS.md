@@ -1241,17 +1241,34 @@ to stop, is not a tiling anyone chose, and every figure in the view would carry 
 
 ### L5b · Tiling a consumer tiles what it reads
 **Do.** With nothing tiled, click a tile of a tensor whose operation reads another produced tensor.
-**Expect.** Both are tiled, and the Reads section names producer tasks straight away rather than
-reporting that the tensor it reads is not tiled. The added extents are what one consumer task
-reads: a `matmul` operand takes the task's rows and its whole contracted axis, and a convolution's
-takes the stride and leaves the halo out. They appear under **Tiled tensors**. Retiling the consumer
-moves them along, back through the plan, in one undo step; extents typed for an operand are its own
-and stay. An operand that was fused stays fused while other tasks are inspected.
+Do it again after a reload with the **tile tensor** form at the same extents.
+**Expect.** Both ways give the same plan: both tensors are tiled, and the Reads section names
+producer tasks straight away rather than reporting that the tensor it reads is not tiled. The added
+extents are what one consumer task reads: a `matmul` operand takes the task's rows and its whole
+contracted axis, and a convolution's takes the stride and leaves the halo out. They appear under
+**Tiled tensors** marked `follows Y`. An operand that was fused stays fused while other tasks are
+inspected.
 **Why.** An untiled tensor is computed inside every task that reads it, so tiling the consumer alone
 would open on a task that recomputes its whole upstream graph and names no producer. Starting from
 one operation per task shows the interface the view is about. A tile taken from the canvas grid
 said nothing about the operation and cut a contracted axis no task reads in parts. It is a default, not a claim:
-removing the family fuses that tensor into the consumer (L9).
+removing the family fuses that tensor into the consumer (L9). Which control was used says nothing
+about the plan wanted, so it must not change the plan made.
+
+### L5d · A producer tile follows, is fixed, or is fused, and says which
+**Do.** Tile `Y = relu(H)` at 64 rows from the canvas fields. Set `H`'s rows to 8 under **Tiled
+tensors**, then set `Y` to 8 rows and then to 32. Press **follow Y** on `H`, then **fuse**.
+**Expect.** `H` reads `follows Y` and takes 64 rows. After its edit it reads `fixed` and keeps 8
+rows through both changes of `Y`, including the one where `Y` gives it 8. **follow Y** gives it 32
+rows and moves it with `Y` again, in one undo step. Fused, it is listed as `fused` with **follow Y**,
+and a later first division of `Y` leaves it fused. Pressing Enter in a follower's field fixes it at
+that tile. Undo, share links, workspace files and kept plans restore who sets each tile; a link the
+restored tiles do not support is dropped, leaving that tile fixed.
+**Why.** A tile equal to what its consumer gives may still be chosen, so whether a tile follows is
+recorded rather than read off its extents, and shown. Following is a suggestion derived from demand,
+one producer tile per consumer task. A reader studying another division, such as a `matmul` operand
+cut along the contracted axis so one consumer task reads several producer tasks, sets it by hand
+and it stays.
 
 ### L6 · The arrows step the task, and only in this view
 **Do.** With focus outside any text field, press the arrows, then Shift with an arrow, then undo.
@@ -1522,7 +1539,7 @@ enter different non-power-of-two extents on its named axes. Apply, edit one axis
 with Escape, and try zero. Start replay and edit the tile again.
 **Expect.** The canvas fields name one tensor: the inspected task's, or the graph's result before any
 task is inspected. Any extent is accepted, not only powers of two, and only that tensor is set; the
-ones it reads follow (L5b). The panel shows the same values. In the form, untouched axes follow the
+ones it reads follow unless set by hand (L5b, L5d). The panel shows the same values. In the form, untouched axes follow the
 proposal, typed axes keep their drafts and Escape returns each to the proposal. Creation applies all axes in one edit. Existing axis fields apply on Enter or blur,
 invalid values stay marked, Escape restores the value, and other axes keep their extents. Edge
 tasks shorten to the remaining elements. Retiling ends the old replay. Scalars need no axis fields.

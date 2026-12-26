@@ -18,7 +18,7 @@ import { idRecord, MAX_NODE_OFFSET, operationForTensor, withHues } from "../view
 import { planRestoreArtifact } from "../worker/analysis-jobs";
 import type { PlanRestoreArtifact } from "../worker/analysis-protocol";
 import { recompute } from "./analysis";
-import { isBudget, isRates, presentRates, restoredKeptPlans, NO_PLAN } from "./plan";
+import { isBudget, isRates, presentRates, restoredKeptPlans, checkedPlanLinks, NO_PLAN, NO_PLAN_LINKS } from "./plan";
 import { State, WorkspaceRestore } from "./types";
 
 export function loadResolvedGraph(
@@ -32,7 +32,7 @@ export function loadResolvedGraph(
   | "entangled"
   | "perBox" | "focusedBox" | "pinnedBox" | "editBox" | "viewCfgs" | "preview" | "graphPx"
   | "hiddenBoxes" | "analysisGroup" | "workspaceHistory" | "nodeOffsets"
-  | "planTiles" | "planSteps" | "sweep" | "planEvaluation" | "replayJob" | "planTask" | "plan" | "planSupply" | "keptPlans" | "planTrail" | "lineageFocus" | "planStep"
+  | "planTiles" | "planLinks" | "planSteps" | "sweep" | "planEvaluation" | "replayJob" | "planTask" | "plan" | "planSupply" | "keptPlans" | "planTrail" | "lineageFocus" | "planStep"
   | "replayPlayback" | "reuseLens" | "replayDepth" | "placementCarry" | "resizingTensor" | "axisTiles"
 > {
   const viewCfgs = Object.create(null) as Record<string, ViewCfg>;
@@ -69,6 +69,7 @@ export function loadResolvedGraph(
     // A plan names tensors and tile coordinates in one graph, as the selection
     // does, and a kept plan's totals were measured on this graph alone.
     ...NO_PLAN,
+    planLinks: NO_PLAN_LINKS,
     // A sweep's rows are plans of the graph it ran on.
     sweep: { status: "idle" },
     planEvaluation: { status: "idle" },
@@ -322,7 +323,7 @@ export function restoredWorkspaceState(
     steps: planSteps, keptSteps: workspace.keptSteps,
   });
   const plan = {
-    planTiles, planSteps, planTask: task,
+    planTiles, planLinks: checkedPlanLinks(resolved, planTiles, idRecord(workspace.planLinks ?? {})), planSteps, planTask: task,
     planBudget,
     planRates: presentRates(planRates),
     plan: Object.keys(planTiles).length ? checkedPlan : null,
@@ -331,7 +332,7 @@ export function restoredWorkspaceState(
   return {
     ...base,
     ...plan,
-    keptPlans: restoredKeptPlans(resolved, workspace.keptTilings ?? [], restored.reports, workspace.keptSteps),
+    keptPlans: restoredKeptPlans(resolved, workspace.keptTilings ?? [], restored.reports, workspace.keptSteps, workspace.keptLinks),
     selectedOp: operationForTensor(
       resolved,
       plan.planTask?.tensorId ?? analysisGroup ?? checkedParts[checkedParts.length - 1]?.tensorId ?? null

@@ -27,7 +27,7 @@ import {
   Theme,
 } from "../view/workspace";
 import { WorkspaceSnapshot } from "./history";
-import type { StatedRates } from "./plan";
+import type { PlanLinks, StatedRates } from "./plan";
 
 /** See `State.focusNode`. */
 export type FocusRequest =
@@ -72,6 +72,8 @@ export type KeptPlan = {
   id: number;
   tiles: Record<string, number[]>;
   steps?: Record<string, StepSpec>;
+  /** Who set each tile (`PlanLinks`); absent when every tile is fixed. */
+  links?: PlanLinks;
   total: PlanTotal;
   unwritten: readonly string[];
 };
@@ -109,6 +111,8 @@ export type WorkspaceRestore = {
   planTiles?: Record<string, number[]>;
   /** Step declarations per tiled tensor; each must fit the graph and `planTiles`. */
   planSteps?: Record<string, StepSpec>;
+  /** Followed and fused tensors (`PlanLinks`); a link that no longer holds is dropped. */
+  planLinks?: PlanLinks;
   /** The stated budget; absent restores the default preset's. */
   planBudget?: Budget;
   /** The stated rates of the time bound; absent restores none. */
@@ -122,6 +126,8 @@ export type WorkspaceRestore = {
   keptTilings?: Record<string, number[]>[];
   /** Step declarations aligned with keptTilings; absent entries mean no declarations. */
   keptSteps?: Record<string, StepSpec>[];
+  /** Links aligned with keptTilings. */
+  keptLinks?: PlanLinks[];
   /** Open on the Plan view rather than whichever view is current. */
   planView?: boolean;
 };
@@ -371,6 +377,12 @@ export type State = {
    */
   planSteps: Record<string, StepSpec>;
   /**
+   * Which tiled tensors follow a consumer's tile and which intermediates were
+   * fused on purpose (`PlanLinks` in `state/plan`). Every entry holds for
+   * `planTiles`: a follower's tile is what its consumer gives it.
+   */
+  planLinks: PlanLinks;
+  /**
    * The budget the engineer states (`core/plan/sweep`): bytes a task may hold
    * of its operands per step, and optionally bytes an accumulator may take. It
    * describes a machine, not a graph, so a graph replacement keeps it; a link
@@ -506,8 +518,13 @@ export type State = {
    *  the one on screen, which the family's card then keeps as its own. */
   setReplaySliceOnly: (on: boolean) => void;
   updateReplayPlayback: (patch: Partial<ReplayPlayback>) => void;
-  /** Tile a produced tensor with these extents, or stop tiling it with `null`. Undoable. */
+  /** Tile a produced tensor with these extents, or stop tiling it with `null`.
+   * Only this tensor and the ones following it change; it becomes fixed, and
+   * confirming a follower's own tile fixes it. Undoable. */
   setPlanTile: (tensorId: string, tile: number[] | null) => void;
+  /** Make a produced tensor follow a tiled consumer's tile, tiling it if it was
+   * fused, or with null stop it following, keeping its tile. Undoable. */
+  setPlanFollow: (tensorId: string, consumer: string | null) => void;
   /** Declare how a tiled tensor's tasks divide their reduction, or clear the
    * declaration with null. One the graph does not support changes nothing. */
   setPlanSteps: (tensorId: string, steps: StepSpec | null) => void;
@@ -555,6 +572,9 @@ export type State = {
   setPlanTileAt: (tensorId: string, tile: number[], element: number[]) => void;
   /** Tile a produced tensor at the default extents, leaving the inspected task alone. */
   tilePlanTensor: (tensorId: string) => void;
+  /** Tile a produced tensor not tiled yet, as a first division on the canvas
+   * does: its untiled produced operands follow it. Undoable. */
+  createPlanTile: (tensorId: string, tile: number[]) => void;
   /** Step tasks, carrying along stride-one axes; clamp at the outer grid ends. */
   movePlanTask: (axis: number, delta: number, record?: boolean) => void;
   /** Keep the current tiling and its evaluation for comparison; one without a total is not kept. */

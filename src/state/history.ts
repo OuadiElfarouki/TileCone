@@ -12,6 +12,7 @@ import type { CompilerDiagnostic } from "../parse/compiler";
 /** What a plan edit changes: the tile extents per planned tensor, and the task inspected. */
 export type PlanEdit = {
   tiles: Record<string, number[]>;
+  links: Record<string, string | null>;
   steps: Record<string, StepSpec>;
   task: TaskRef | null;
 };
@@ -55,8 +56,8 @@ export type WorkspaceSnapshot = {
 };
 export const WORKSPACE_HISTORY_LIMIT = 40;
 
-export function planEditOf(state: Pick<State, "planTiles" | "planSteps" | "planTask">): PlanEdit {
-  return { tiles: state.planTiles, steps: state.planSteps, task: state.planTask };
+export function planEditOf(state: Pick<State, "planTiles" | "planLinks" | "planSteps" | "planTask">): PlanEdit {
+  return { tiles: state.planTiles, links: state.planLinks, steps: state.planSteps, task: state.planTask };
 }
 
 const sameSpec = (a: StepSpec, b: StepSpec): boolean => {
@@ -92,9 +93,14 @@ export function sameTiles(
   );
 }
 
+export function sameLinks(a: Record<string, string | null>, b: Record<string, string | null>): boolean {
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length && keys.every((key) => Object.prototype.hasOwnProperty.call(b, key) && a[key] === b[key]);
+}
+
 /** Whether two plan edits divide the same tensors the same way and inspect the same task. */
 export function samePlanEdit(a: PlanEdit, b: PlanEdit): boolean {
-  return sameTiles(a.tiles, b.tiles) && sameSteps(a.steps, b.steps) && sameTask(a.task, b.task);
+  return sameLinks(a.links, b.links) && sameTiles(a.tiles, b.tiles) && sameSteps(a.steps, b.steps) && sameTask(a.task, b.task);
 }
 
 export const sameNumbers = (a: readonly number[], b: readonly number[]): boolean =>
@@ -110,7 +116,7 @@ export function appendWorkspaceHistory(
   return [...history, snapshot].slice(-WORKSPACE_HISTORY_LIMIT);
 }
 
-type WorkspaceState = Pick<State, "workspaceHistory" | "selection" | "nodeOffsets" | "planTiles" | "planSteps" | "planTask" | "viewCfgs">;
+type WorkspaceState = Pick<State, "workspaceHistory" | "selection" | "nodeOffsets" | "planTiles" | "planLinks" | "planSteps" | "planTask" | "viewCfgs">;
 
 export function cardScalesOf(state: Pick<State, "viewCfgs">): Record<string, number> {
   return idRecord(Object.fromEntries(Object.entries(state.viewCfgs).flatMap(([id, cfg]) => cfg.scale === undefined ? [] : [[id, cfg.scale]])));

@@ -31,6 +31,7 @@ export function PlanTileAxes({ tensor, tile, where = "", onApply }: {
   const graph = useStore((s) => s.resolved)!;
   const setPlanTile = useStore((s) => s.setPlanTile);
   const names = distinctAxisNames(tensor);
+  const following = useStore((s) => typeof s.planLinks[tensor.id] === "string");
   return (
     <div className="plan-tile-axes" role="group" aria-label={`${tensor.name} tile${where}`}>
       <span className="muted">tile</span>
@@ -46,8 +47,8 @@ export function PlanTileAxes({ tensor, tile, where = "", onApply }: {
               next[axis] = value;
               return validTile(graph, tensor.id, next) ? value : null;
             }}
-            apply={(value) => {
-              if (value === extent) return;
+            apply={(value, explicit) => {
+              if (value === extent && !(explicit && following)) return;
               const next = [...tile];
               next[axis] = value;
               if (onApply) onApply(next);
@@ -73,7 +74,7 @@ function NewTileForm({ graph, tensor, onAdded }: {
 }): React.ReactElement {
   const grid = useCanvasGrid();
   const viewCfgs = useStore((s) => s.viewCfgs);
-  const setPlanTile = useStore((s) => s.setPlanTile);
+  const createPlanTile = useStore((s) => s.createPlanTile);
   const plan = useStore((s) => s.plan);
   const seed = useMemo(() => proposedPlanTile(graph, plan, tensor.id, grid, viewCfgs), [graph, plan, tensor.id, grid, viewCfgs]);
   // An untouched axis follows the proposal. Keep each typed field independent, so
@@ -92,7 +93,7 @@ function NewTileForm({ graph, tensor, onAdded }: {
       event.preventDefault();
       if (!valid || !tile) return;
       onAdded();
-      setPlanTile(tensor.id, tile);
+      createPlanTile(tensor.id, tile);
     }}>
       <div className="plan-tile-axes" role="group" aria-label={`new ${tensor.name} tile`}>
         <span className="muted">tile</span>

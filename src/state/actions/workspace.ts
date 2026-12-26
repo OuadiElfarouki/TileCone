@@ -251,6 +251,7 @@ export const workspaceActions = (set: SetState, get: GetState): Pick<
         compiling: false,
         ...recompute(source.resolved, prev.selection),
         ...derivePlan(source.resolved, prev.plan.tiles, prev.plan.task, get(), prev.plan.steps),
+        planLinks: prev.plan.links,
       });
       return;
     }
@@ -269,6 +270,7 @@ export const workspaceActions = (set: SetState, get: GetState): Pick<
       preview: null,
       ...recompute(resolved, prev.selection, { selection, perBox, entangled }),
       ...derivePlan(resolved, prev.plan.tiles, prev.plan.task, get(), prev.plan.steps),
+      planLinks: prev.plan.links,
       /* One history holds tile edits and plan edits alike, so a step back can
          restore something the visible panel does not show. Undo then looks as
          if it did nothing and the change is found later by accident, so the

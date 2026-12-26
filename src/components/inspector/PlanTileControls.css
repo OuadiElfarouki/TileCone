@@ -11,3 +11,6 @@
 /* The same fields on the canvas: one chip, which wraps by axis when it must. */
 .studied-tile { flex: 0 1 auto; margin-left: auto; font-size: var(--t-small); }
 .studied-tile .plan-tile-axes { flex: 0 1 auto; }
+
+/* Whether a tile follows a consumer or was set, beside the tensor's name. */
+.plan-ownership { font-size: var(--t-small); }

@@ -58,6 +58,8 @@ export type WorkspaceLink = {
    * plans could be shared carry none and open with nothing tiled.
    */
   plan?: Record<string, number[]>;
+  planLinks?: Record<string, string | null>;
+  keptLinks?: Record<string, string | null>[];
   /** Optional: the inspected task, as its tensor and tile coordinate. */
   task?: { t: string; at: number[] };
   /**
@@ -113,6 +115,11 @@ const isTiling = (value: unknown): value is Record<string, number[]> =>
   !!value && typeof value === "object" && !Array.isArray(value) &&
   Object.keys(value).length > 0 &&
   Object.entries(value).every(([id, extents]) => !!id && isExtents(extents));
+
+/** Followed consumers and explicit fusion, checked against the graph on restore. */
+const isPlanLinks = (value: unknown): value is Record<string, string | null> =>
+  !!value && typeof value === "object" && !Array.isArray(value) &&
+  Object.entries(value).every(([id, consumer]) => !!id && (consumer === null || (typeof consumer === "string" && !!consumer)));
 
 /** Grid tiles by size name. Whether the graph has the size is answered on restore. */
 const isAxisTiles = (value: unknown): value is Record<string, number> =>
@@ -245,6 +252,8 @@ export function parseWorkspaceLink(value: unknown): WorkspaceLink | null {
     } else if (candidate !== undefined && candidate !== null) return null;
 
     if (raw.plan !== undefined && !isTiling(raw.plan)) return null;
+    if (raw.planLinks !== undefined && !isPlanLinks(raw.planLinks)) return null;
+    if (raw.keptLinks !== undefined && (!Array.isArray(raw.keptLinks) || raw.keptLinks.length !== raw.kept?.length || !raw.keptLinks.every(isPlanLinks))) return null;
     if (raw.task !== undefined) {
       const task = raw.task as Partial<{ t: unknown; at: unknown }> | null;
       if (
@@ -284,6 +293,8 @@ export function parseWorkspaceLink(value: unknown): WorkspaceLink | null {
       ...(views ? { views } : {}),
       sel,
       ...(raw.plan ? { plan: raw.plan } : {}),
+      ...(raw.planLinks && Object.keys(raw.planLinks).length ? { planLinks: raw.planLinks } : {}),
+      ...(raw.keptLinks?.length ? { keptLinks: raw.keptLinks } : {}),
       ...(raw.task ? { task: raw.task } : {}),
       ...(raw.keptSteps?.length ? { keptSteps: raw.keptSteps } : {}),
       ...(raw.kept?.length ? { kept: raw.kept } : {}),
@@ -349,6 +360,7 @@ function decodeSteps(steps: NonNullable<WorkspaceLink["steps"]>): Record<string,
  *  exactly as one written before plans could be shared. */
 export function planToLink(state: {
   planTiles: Record<string, number[]>;
+  planLinks?: Record<string, string | null>;
   /** Absent where the caller has no step declarations to write. */
   planSteps?: Record<string, StepSpec>;
   /** Absent where the caller has no budget to write. */
@@ -356,14 +368,17 @@ export function planToLink(state: {
   /** Absent where the caller has no rates to write. */
   planRates?: StatedRates;
   planTask: TaskRef | null;
-  keptPlans: readonly { tiles: Record<string, number[]>; steps?: Record<string, StepSpec> }[];
+  keptPlans: readonly { tiles: Record<string, number[]>; steps?: Record<string, StepSpec>; links?: Record<string, string | null> }[];
   inspectorTab: InspectorTab;
-}): Pick<WorkspaceLink, "plan" | "steps" | "budget" | "rates" | "task" | "kept" | "keptSteps" | "tab"> {
+}): Pick<WorkspaceLink, "plan" | "steps" | "budget" | "rates" | "task" | "kept" | "keptSteps" | "planLinks" | "keptLinks" | "tab"> {
   const tiled = Object.keys(state.planTiles).length > 0;
   const steps = encodeSteps(state.planSteps);
   const keptSteps = state.keptPlans.map((k) => encodeSteps(k.steps));
+  const keptLinks = state.keptPlans.map((k) => k.links ?? {});
   return {
     ...(tiled ? { plan: { ...state.planTiles } } : {}),
+    ...(state.planLinks && Object.keys(state.planLinks).length ? { planLinks: { ...state.planLinks } } : {}),
+    ...(keptLinks.some((links) => Object.keys(links).length) ? { keptLinks } : {}),
     ...(tiled && Object.keys(steps).length ? { steps } : {}),
     ...(state.planBudget && !sameBudget(state.planBudget, DEFAULT_BUDGET)
       ? {
@@ -419,6 +434,8 @@ export function linkToRestore(link: WorkspaceLink): WorkspaceRestore {
       ...(p.h !== undefined ? { hue: p.h } : {}),
     })) ?? null,
     planTiles: link.plan,
+    planLinks: link.planLinks,
+    keptLinks: link.keptLinks,
     ...(link.steps ? { planSteps: decodeSteps(link.steps) } : {}),
     ...(link.keptSteps ? { keptSteps: link.keptSteps.map(decodeSteps) } : {}),
     ...(link.budget

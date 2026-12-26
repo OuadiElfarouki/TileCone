@@ -51,10 +51,10 @@ test("a small drag inside a short edge cell keeps the full plan tile", async ({ 
 
 test("the studied tensor takes any tile on the canvas, what it reads follows, and a replay ends on retiling", async ({ page }) => {
   await runSource(page, source.replace("Y = matmul(A, B)", "C = matmul(A, B)\nY = relu(C)"));
-  await act(page, "setPlanTile", "Y", [24, 40]);
-  await act(page, "selectPlanTask", { tensorId: "Y", coord: [0, 0] });
+  // A first division on the canvas tiles C as a follower of Y.
+  await act(page, "setPlanTileAt", "Y", [24, 40], [0, 0]);
   await act(page, "setInspectorTab", "plan");
-  await act(page, "setPlanTile", "C", [24, 40]);
+  expect((await snapshot(page)).planLinks).toEqual({ C: "Y" });
   const onCanvas = page.getByLabel("Y tile N on the canvas", { exact: true });
   await expect(onCanvas).toHaveValue("40");
   await onCanvas.fill("37");
@@ -138,4 +138,44 @@ test("a reverse drag inspects the press while the tooltip follows the Plan outli
   await expect(tooltip).toHaveText("(200:240, 64:80)");
   await move(247);
   await expect(tooltip).toHaveText("(240:256, 64:80)");
+});
+
+test("a producer tile set by hand stays fixed until it is asked to follow again", async ({ page }) => {
+  await runSource(page, `M = 128
+K = 32
+N = 64
+A = Tensor(M, K)
+B = Tensor(K, N)
+H = matmul(A, B)
+Y = relu(H)`);
+  await act(page, "setInspectorTab", "plan");
+  const studied = page.getByLabel("Y tile M on the canvas", { exact: true });
+  const setY = async (value: string) => {
+    await studied.fill(value);
+    await studied.press("Enter");
+    await expect.poll(async () => (await snapshot(page)).planTiles.Y?.[0]).toBe(Number(value));
+  };
+  await setY("64");
+  const row = page.locator(".plan-list li").filter({ has: page.locator("code", { hasText: /^H$/ }) });
+  await expect(row.locator(".plan-ownership")).toHaveText("follows Y");
+  expect((await snapshot(page)).planTiles.H?.[0]).toBe(64);
+
+  const h = page.getByLabel("H tile M", { exact: true });
+  await h.fill("8");
+  await h.press("Enter");
+  await expect(row.locator(".plan-ownership")).toHaveText("fixed");
+  await setY("8");
+  await setY("32");
+  expect((await snapshot(page)).planTiles.H?.[0]).toBe(8);
+
+  await row.getByRole("button", { name: "make H follow Y" }).click();
+  await expect(row.locator(".plan-ownership")).toHaveText("follows Y");
+  await expect.poll(async () => (await snapshot(page)).planTiles.H?.[0]).toBe(32);
+  expect((await snapshot(page)).planLinks).toEqual({ H: "Y" });
+
+  await row.getByRole("button", { name: "fuse H into its consumers" }).click();
+  const fused = page.locator(".plan-fused li").filter({ has: page.locator("code", { hasText: /^H$/ }) });
+  await expect(fused.locator(".plan-ownership")).toHaveText("fused");
+  await fused.getByRole("button", { name: "make H follow Y" }).click();
+  await expect.poll(async () => (await snapshot(page)).planLinks).toEqual({ H: "Y" });
 });
