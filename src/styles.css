@@ -496,14 +496,19 @@ textarea.source {
 }
 .param-field[aria-invalid="true"] { border-color: var(--err); outline-color: var(--err); }
 .param-row.pending .param-field { color: var(--accent); border-color: var(--accent); }
-.param-stepper { display: inline-flex; flex-direction: column; }
-.param-stepper button {
+/* ▴/▾ beside a number field, one look wherever a value steps: parameters and
+   tile extents. */
+.stepper { display: inline-flex; flex-direction: column; flex: 0 0 auto; }
+.stepper button {
   width: 18px; height: 11px; padding: 0; border-radius: 0;
   font-size: 8px; line-height: 1; color: var(--muted); background: var(--panel);
 }
-.param-stepper button:first-child { border-radius: var(--r) var(--r) 0 0; border-bottom: 0; }
-.param-stepper button:last-child { border-radius: 0 0 var(--r) var(--r); }
-.param-stepper button:hover:not(:disabled) { color: var(--ink); }
+.stepper button:first-child { border-radius: var(--r) var(--r) 0 0; border-bottom: 0; }
+.stepper button:last-child { border-radius: 0 0 var(--r) var(--r); }
+.stepper button:hover:not(:disabled) { color: var(--ink); }
+/* A tile extent: the field, its stepper, and the axis length it is bounded by. */
+.tile-extent { display: inline-flex; align-items: center; gap: 2px; min-width: 0; }
+.tile-extent-of { color: var(--muted); font: var(--t-micro)/1 var(--mono); white-space: nowrap; margin-left: 2px; }
 .param-step { min-width: 4ch; color: var(--muted); font: var(--t-micro)/1 var(--mono); }
 .syntax-comment { color: var(--syntax-comment); }
 /* Border and padding are not repeated here: they are part of the shared
@@ -866,8 +871,13 @@ textarea.source.error-state { border-color: var(--err); outline-color: var(--err
 .card-dialog-field input { width: 100px; }
 .card-grid-title { font-size: var(--t-small); }
 .card-grid-fields { display: grid; gap: 6px; }
-.card-grid-fields label { display: grid; grid-template-columns: 1fr 90px 7ch; align-items: center; gap: 8px; }
-.card-grid-fields input { min-width: 0; }
+.card-grid-fields label { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 8px; }
+.card-grid-fields input { width: 90px; }
+.card-grid-fields .tile-extent-of { min-width: 7ch; }
+/* A number field that steps through tile stops draws the shared stepper, not
+   the browser's spinner, which counts by one. */
+.tile-number { appearance: textfield; -moz-appearance: textfield; }
+.tile-number::-webkit-inner-spin-button, .tile-number::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
 .card-dialog-actions { display: flex; justify-content: end; gap: 8px; }
 .tc-resize-handle {
   position: absolute; z-index: 4; width: 12px; height: 12px; padding: 0;

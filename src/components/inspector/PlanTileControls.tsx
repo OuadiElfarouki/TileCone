@@ -5,14 +5,9 @@ import { useStore } from "../../state/store";
 import { useCanvasGrid } from "../hooks/useCanvasGrid";
 import { distinctAxisNames } from "../../view/tensor/shape-label";
 import { proposedPlanTile } from "../../view/tensor/seeds";
-import { DraftField } from "../chrome/DraftField";
+import { ExtentLimit, STEP_HINT, TileExtentField, TileStepper } from "../chrome/TileExtentField";
+import { parseTileExtent, steppedTile, TILE_STEP_KEYS } from "../../view/tensor/tile-stops";
 import "./PlanTileControls.css";
-
-export function parseTileExtent(text: string): number | null {
-  if (!/^\s*\d+\s*$/.test(text)) return null;
-  const value = Number(text);
-  return Number.isSafeInteger(value) && value >= 1 ? value : null;
-}
 
 /** Validation includes the task count, which must also fit a safe integer. */
 function validTile(graph: ResolvedGraph, id: string, tile: number[]): boolean {
@@ -38,14 +33,13 @@ export function PlanTileAxes({ tensor, tile, where = "", onApply }: {
       {tile.length === 0 ? <span className="muted">scalar</span> : tile.map((extent, axis) => (
         <label className="plan-tile-axis" key={axis}>
           <span>{names[axis]}</span>
-          <DraftField
-            value={String(extent)}
-            parse={(text) => {
-              const value = parseTileExtent(text);
-              if (value === null) return null;
+          <TileExtentField
+            value={extent}
+            extent={tensor.resolved[axis]}
+            allowed={(value) => {
               const next = [...tile];
               next[axis] = value;
-              return validTile(graph, tensor.id, next) ? value : null;
+              return validTile(graph, tensor.id, next);
             }}
             apply={(value, explicit) => {
               if (value === extent && !(explicit && following)) return;
@@ -56,9 +50,8 @@ export function PlanTileAxes({ tensor, tile, where = "", onApply }: {
             }}
             label={`${tensor.name} tile ${names[axis]}${where}`}
             title={`tile extent on ${names[axis]}, of ${tensor.resolved[axis]}; Enter or leaving the field applies, Escape abandons`}
-            invalidTitle="expected a positive whole number and a safe task count"
+            invalidTitle={`a whole number from 1 to ${tensor.resolved[axis]} that keeps the task count safe`}
             className="box-range plan-tile-axis-field"
-            inputMode="numeric"
           />
         </label>
       ))}
@@ -85,9 +78,18 @@ function NewTileForm({ graph, tensor, onAdded }: {
   const draft = seed.map((value, axis) => edits[axis] ?? String(value));
   const names = distinctAxisNames(tensor);
   const parsed = draft.map(parseTileExtent);
-  const complete = parsed.length === tensor.resolved.length && parsed.every((n) => n !== null);
+  const complete = parsed.length === tensor.resolved.length && parsed.every((n, axis) => n !== null && n <= tensor.resolved[axis]);
   const tile = complete ? parsed as number[] : null;
   const valid = tile !== null && validTile(graph, tensor.id, tile);
+  // Within the axis, as the other tile fields require.
+  const fits = (axis: number) => parsed[axis] !== null && parsed[axis]! <= tensor.resolved[axis];
+  // A step starts from the draft when it reads as an extent within the axis.
+  const from = (axis: number) => (fits(axis) ? parsed[axis]! : seed[axis]);
+  // A stop is offered when the tile it makes, with the other axes as drafted,
+  // keeps a safe task count.
+  const allowedOn = (axis: number) => (value: number) =>
+    validTile(graph, tensor.id, draft.map((text, a) => (a === axis ? value : parseTileExtent(text) ?? seed[a])));
+  const stepTo = (axis: number, value: number) => setEdits((old) => ({ ...old, [axis]: String(value) }));
   return (
     <form className="plan-new-tile-form" onSubmit={(event) => {
       event.preventDefault();
@@ -100,13 +102,18 @@ function NewTileForm({ graph, tensor, onAdded }: {
         {draft.length === 0 ? <span className="muted">scalar</span> : draft.map((value, axis) => (
           <label className="plan-tile-axis" key={axis}>
             <span>{names[axis]}</span>
+            <span className="tile-extent">
             <input
-              className={`box-range plan-tile-axis-field${parseTileExtent(value) === null ? " invalid" : ""}`}
+              className={`box-range plan-tile-axis-field${fits(axis) ? "" : " invalid"}`}
               value={value}
               inputMode="numeric"
+              role="spinbutton"
+              aria-valuenow={parsed[axis] ?? undefined}
+              aria-valuemin={1}
+              aria-valuemax={tensor.resolved[axis]}
               aria-label={`new ${tensor.name} tile ${names[axis]}`}
-              aria-invalid={parseTileExtent(value) === null}
-              title="positive whole-number tile extent"
+              aria-invalid={!fits(axis)}
+              title={`a whole number from 1 to ${tensor.resolved[axis]}; ${STEP_HINT}`}
               onChange={(event) => {
                 const value = event.target.value;
                 setEdits((old) => ({ ...old, [axis]: value }));
@@ -116,9 +123,20 @@ function NewTileForm({ graph, tensor, onAdded }: {
                   event.stopPropagation();
                   setEdits((old) => ({ ...old, [axis]: undefined }));
                   event.currentTarget.blur();
+                  return;
                 }
+                const step = TILE_STEP_KEYS[event.key];
+                if (!step) return;
+                event.preventDefault();
+                event.stopPropagation();
+                const next = steppedTile(from(axis), tensor.resolved[axis], step, allowedOn(axis));
+                if (next !== null) stepTo(axis, next);
               }}
             />
+            <TileStepper value={from(axis)} extent={tensor.resolved[axis]} allowed={allowedOn(axis)}
+              label={`new ${tensor.name} tile ${names[axis]}`} onStep={(next) => stepTo(axis, next)} />
+            <ExtentLimit extent={tensor.resolved[axis]} />
+            </span>
           </label>
         ))}
       </div>

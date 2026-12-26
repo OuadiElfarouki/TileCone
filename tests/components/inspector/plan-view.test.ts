@@ -5,7 +5,7 @@ import { DEFAULT_PLAN_LIMITS } from "../../../src/core/plan/limits";
 import { tileFamily } from "../../../src/core/plan/tile-family";
 import { box, fromBox } from "../../../src/core/region";
 import { useStore } from "../../../src/state/store";
-import { parseTileExtent } from "../../../src/components/inspector/PlanTileControls";
+import { parseTileExtent } from "../../../src/view/tensor/tile-stops";
 import { distinctAxisNames } from "../../../src/view/tensor/shape-label";
 import { gridGeometry } from "../../../src/view/tensor/grid";
 import { defaultViewCfg } from "../../../src/view/tensor/tensor-view";

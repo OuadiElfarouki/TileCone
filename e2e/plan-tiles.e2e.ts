@@ -101,7 +101,7 @@ test("tile creation handles scalar and rank-four tensors and resets on graph rep
   await runSource(page, "X = Tensor()\nY = relu(X)");
   await act(page, "setInspectorTab", "plan");
   await page.getByText("tile tensor", { exact: true }).click();
-  await expect(page.getByRole("group", { name: "new Y tile", exact: true }).getByRole("textbox")).toHaveCount(0);
+  await expect(page.getByRole("group", { name: "new Y tile", exact: true }).getByRole("spinbutton")).toHaveCount(0);
   await page.getByRole("button", { name: "tile", exact: true }).click();
   await expect.poll(async () => (await snapshot(page)).planTiles.Y).toEqual([]);
   await runSource(page, "X = Tensor(batch=2, head=4, seq=32, dim=64)\nY = relu(X)");
@@ -178,4 +178,27 @@ Y = relu(H)`);
   await expect(fused.locator(".plan-ownership")).toHaveText("fused");
   await fused.getByRole("button", { name: "make H follow Y" }).click();
   await expect.poll(async () => (await snapshot(page)).planLinks).toEqual({ H: "Y" });
+});
+
+test("plan tiles step through stops that keep a valid plan, in the panel and the form", async ({ page }) => {
+  await runSource(page, source);
+  await act(page, "setInspectorTab", "plan");
+  await page.getByText("tile tensor", { exact: true }).click();
+  const draft = page.getByLabel("new Y tile M", { exact: true });
+  await draft.fill("20");
+  await draft.press("ArrowUp");
+  await expect(draft).toHaveValue("24");
+  await page.getByRole("button", { name: "increase new Y tile M" }).click();
+  await expect(draft).toHaveValue("32");
+  expect((await snapshot(page)).planTiles).toEqual({});
+  await page.getByRole("button", { name: "tile", exact: true }).click();
+  await expect.poll(async () => (await snapshot(page)).planTiles.Y?.[0]).toBe(32);
+
+  const m = page.getByLabel("Y tile M", { exact: true });
+  await m.focus();
+  await page.keyboard.press("ArrowUp");
+  await expect.poll(async () => (await snapshot(page)).planTiles.Y?.[0]).toBe(48);
+  await page.keyboard.press("End");
+  await expect.poll(async () => (await snapshot(page)).planTiles.Y?.[0]).toBe(96);
+  await expect(page.getByRole("button", { name: "increase Y tile M", exact: true })).toBeDisabled();
 });

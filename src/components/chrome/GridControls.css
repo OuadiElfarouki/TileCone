@@ -18,8 +18,15 @@
   border: 1px solid var(--card-line); border-radius: var(--r-pop); background: var(--panel); box-shadow: var(--shadow-pop);
 }
 /* The list scrolls, which clips; the padding leaves its fields room for a focus ring. */
-.size-tiles { display: grid; padding: 4px; margin: -4px; gap: 4px; max-height: min(300px, 45vh); overflow-y: auto; overscroll-behavior: contain; }
-.size-tile { display: grid; grid-template-columns: 1fr auto 5ch; align-items: center; gap: 8px; }
+/* Name, field, stepper, axis length, status: shared columns, so the fields of
+   every row line up whatever the length of each axis. */
+.size-tiles {
+  display: grid; grid-template-columns: 1fr auto auto auto 5ch; column-gap: 8px; row-gap: 4px;
+  padding: 4px; margin: -4px; max-height: min(300px, 45vh); overflow-y: auto; overscroll-behavior: contain;
+}
+.size-tile { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: center; }
+.size-tile .tile-extent { display: contents; }
+.size-tile .tile-extent-of { margin-left: -6px; }
 .size-tile-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); }
 .size-tile > button { justify-self: start; }
-.size-tiles-reset { justify-self: start; }
+.size-tiles-reset { grid-column: 1 / -1; justify-self: start; }

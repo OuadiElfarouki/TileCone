@@ -125,6 +125,7 @@ export function AxisEditor({ index }: { index: number }): React.ReactElement | n
                     label={`${name(axis)} grid extent on ${tensor.name}`}
                     keeps="keeps the canvas grid as this tensor's own"
                     onCommit={(value) => setAxis(axis, value)}
+                    showExtent={false}
                   />
                 </td>
                 <td>

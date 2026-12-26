@@ -20,6 +20,8 @@ export function DraftField<T>({
   invalidTitle,
   className,
   inputMode,
+  step,
+  spin,
 }: {
   /** The value as it stands, formatted: what the field shows when it is not being edited. */
   value: string;
@@ -36,6 +38,15 @@ export function DraftField<T>({
   invalidTitle: string;
   className: string;
   inputMode?: "numeric" | "text";
+  /**
+   * A key that steps the value: return the value it steps to, which is applied
+   * at once as an explicit act, null when the key is a step with nowhere to
+   * go, or undefined for a key that is not a step. Steps start from the draft
+   * when it parses, and otherwise from the value.
+   */
+  step?: (from: T, key: string) => T | null | undefined;
+  /** Makes the field a spin button over this range, for assistive technology. */
+  spin?: { now: number; min: number; max: number };
 }): React.ReactElement {
   const [draft, setDraft] = useState(value);
   const [invalid, setInvalid] = useState(false);
@@ -64,6 +75,7 @@ export function DraftField<T>({
       inputMode={inputMode}
       aria-label={label}
       aria-invalid={invalid}
+      {...(spin ? { role: "spinbutton", "aria-valuenow": spin.now, "aria-valuemin": spin.min, "aria-valuemax": spin.max } : {})}
       title={invalid ? invalidTitle : title}
       spellCheck={false}
       // A click into the field is for editing it, never for what contains it.
@@ -89,6 +101,15 @@ export function DraftField<T>({
           setDraft(value);
           setInvalid(false);
           event.currentTarget.blur();
+        } else if (step) {
+          const from = parse(draft) ?? parse(value);
+          const next = from === null ? undefined : step(from, event.key);
+          if (next === undefined) return;
+          event.preventDefault();
+          event.stopPropagation();
+          if (next === null) return;
+          setInvalid(false);
+          apply(next, true);
         }
       }}
     />

@@ -66,3 +66,65 @@ test("Plan sets the tile of the studied tensor alone, starting from the graph's 
   // The canvas and the panel edit one tile.
   await expect(page.getByLabel("C tile M", { exact: true })).toHaveValue("100");
 });
+
+test("a grid tile steps through powers of two and divisors, within its axis", async ({ page }) => {
+  await runSource(page, "S = 77\nX = Tensor(S, S)\nY = relu(X)");
+  await act(page, "setAxisTile", "S", 4);
+  await page.locator(".grid-popover > summary").click();
+  const field = page.getByLabel("grid tile for S", { exact: true });
+  const up = page.getByRole("button", { name: "increase grid tile for S" });
+  const down = page.getByRole("button", { name: "decrease grid tile for S" });
+  const tile = async () => (await snapshot(page)).axisTiles.S;
+  await expect(field).toHaveAttribute("aria-valuemax", "77");
+  await expect(page.locator(".size-tile .tile-extent-of")).toHaveText("of 77");
+  await field.focus();
+  await page.keyboard.press("ArrowUp");
+  await expect.poll(tile).toBe(7);
+  await page.keyboard.press("ArrowUp");
+  await expect.poll(tile).toBe(8);
+  await up.click();
+  await expect.poll(tile).toBe(11);
+  await down.click();
+  await expect.poll(tile).toBe(8);
+  await field.focus();
+  await page.keyboard.press("End");
+  await expect.poll(tile).toBe(77);
+  await expect(up).toBeDisabled();
+  await page.keyboard.press("Home");
+  await expect.poll(tile).toBe(1);
+  await expect(down).toBeDisabled();
+  // Typing reaches any extent within the axis, and nothing past it.
+  await field.fill("5");
+  await field.press("Enter");
+  await expect.poll(tile).toBe(5);
+  await page.keyboard.press("ArrowUp");
+  await expect.poll(tile).toBe(7);
+  await field.fill("78");
+  await field.press("Enter");
+  await expect(field).toHaveAttribute("aria-invalid", "true");
+  expect(await tile()).toBe(7);
+});
+
+test("a step on a row that follows the slider keeps the tile as that size's own", async ({ page }) => {
+  await page.locator(".grid-popover > summary").click();
+  const field = page.getByLabel("grid tile for M", { exact: true });
+  const before = Number(await field.inputValue());
+  await page.getByRole("button", { name: "increase grid tile for M" }).click();
+  await expect.poll(async () => (await snapshot(page)).axisTiles.M).toBeGreaterThan(before);
+  await expect(page.getByRole("button", { name: "return M to the slider" })).toBeVisible();
+});
+
+test("a card's grid dialog steps its fields and applies them together", async ({ page }) => {
+  await page.locator('[data-tensor="C"] canvas').first().click({ button: "right" });
+  await page.getByText("set this card's grid…", { exact: true }).click();
+  const m = page.getByLabel("grid extent on M", { exact: true });
+  await m.fill("24");
+  await m.press("ArrowUp");
+  await expect(m).toHaveValue("32");
+  await page.getByRole("button", { name: "decrease grid extent on M" }).click();
+  await page.getByRole("button", { name: "decrease grid extent on M" }).click();
+  await expect(m).toHaveValue("8");
+  expect((await snapshot(page)).viewCfgs.C?.tile).toBeUndefined();
+  await page.getByRole("button", { name: "apply", exact: true }).click();
+  await expect.poll(async () => (await snapshot(page)).viewCfgs.C?.tile?.[0]).toBe(8);
+});

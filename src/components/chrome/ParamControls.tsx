@@ -128,7 +128,7 @@ export function ParamControls(): React.ReactElement | null {
                 step(name, value, e.key === "ArrowUp" ? 1 : -1);
               }}
             />
-            <span className="param-stepper">
+            <span className="stepper">
               <button
                 type="button"
                 tabIndex={-1}

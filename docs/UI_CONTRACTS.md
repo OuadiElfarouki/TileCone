@@ -245,6 +245,22 @@ row whatever an axis is called. Changing `M`'s size keeps its tile; loading anot
 through the graph is what the grid is for. The list belongs to the canvas: a field shown for one
 tensor that changed the others would hide its reach, so the axis table and the card menu stay local.
 
+### C5d · A tile extent steps through powers of two and divisors, within its axis
+**Do.** Build `S = 77`, `X = Tensor(S, S)`, `Y = relu(X)` and open **axes**. With `S` at 4, press
+↑ twice, ▴ once and ▾ once, then End and Home. Type 5 and press ↑; type 78. Repeat in the Plan tile
+fields, the **tile tensor** form, the inspector's axis table and **set this card's grid…**.
+**Expect.** `S` takes 7, 8, 11, 8, then 77 with ▴ disabled, then 1 with ▾ disabled. 5 is accepted,
+and ↑ from it gives 7. 78 is marked and not applied. Every field shows `of 77` beside it, except the
+axis table, whose extent column already says so. A step applies at once, as Enter does, and a step on
+a row that follows the slider keeps the tile as that size's own. In Plan, a stop that would give an
+unsafe task count is skipped. The dialog's steps change its fields, and apply commits them.
+**Why.** Typing alone hid the limit until it was passed and made trying 4, 8 and 16 three edits.
+The stops are the powers of two below the axis, which kernels tile by, its divisors, which leave no
+short last tile, and the whole axis: powers of two alone would put 12 heads out of reach in whole
+tiles, and a slider per row would repeat the grid slider's look with another meaning. Typing still
+reaches any extent, because a tile is a quantity (L14). ↑/↓/Home/End are the spin button's keys;
+← and → stay with the caret.
+
 ### C5b · Shapes are read as names or sizes from the canvas bar
 **Do.** Press **sizes**, then **names**, at the end of the bar holding Dependencies and Plan. Repeat at
 1280 and 760 wide, and during a replay.
@@ -977,7 +993,8 @@ Escape. With **move** on, drag a card.
 disabled, it is faded with the default cursor and does not react. An option or toggle in force wears
 the 2px accent frame; the Dependencies/Plan switch alone is filled, because it changes what the whole
 canvas means. A disclosure is a muted label after a ▸ or ▾, ink on hover; a button that drops a panel
-has a ▾ after its label. A field is mono on grey, Enter applies and Escape restores. A slider is a
+has a ▾ after its label. A field is mono on grey, Enter applies and Escape restores. A number that
+steps has ▴/▾ beside it, the same pair for parameters and tile extents (C5d). A slider is a
 hairline and a round handle with a horizontal resize cursor; the cards' are smaller and grey at rest.
 Menus and dropped panels float on a shadow and close on Escape or a press elsewhere. Over a tensor the
 cursor is a crosshair where a drag draws, a pointer where a press picks a plan task and the default on
