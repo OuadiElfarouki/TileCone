@@ -46,8 +46,8 @@ describe("manual card sizing", () => {
   });
   it("leaves gesture units unchanged while enlarging their drawn cells", () => {
     const shape = [128, 128], cfg = defaultViewCfg(shape);
-    const normal = gridGeometry(shape, cfg, 0, 2);
-    const bigger = gridGeometry(shape, { ...cfg, scale: 2 }, 0, 2);
+    const normal = gridGeometry(shape, cfg, null, 2);
+    const bigger = gridGeometry(shape, { ...cfg, scale: 2 }, null, 2);
     expect([bigger.rowTile, bigger.colTile]).toEqual([normal.rowTile, normal.colTile]);
     expect(bigger.cellW).toBe(normal.cellW * 2);
   });

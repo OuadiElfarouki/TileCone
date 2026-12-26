@@ -30,7 +30,7 @@ if (!compiled.ok) throw new Error(compiled.diagnostics[0].message);
 const WORKSPACE = {
   dsl: CHAIN,
   direction: "backward" as const,
-  tileScale: 0,
+  gridTile: null,
   snapToGrid: true,
   axisMode: "symbolic" as const,
   parts: null,

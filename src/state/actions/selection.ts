@@ -166,7 +166,7 @@ export const selectionActions = (set: SetState, get: GetState): Pick<
           (sign !== -1 && sign !== 1) || !Number.isSafeInteger(multiplier) || multiplier < 1) return box;
       const cfg = state.viewCfgs[state.selection!.parts[keyboardTile(state)!].tensorId];
       const units = state.snapToGrid
-        ? gestureTile(shape, cfg, displayTile(shape, state.tileScale))
+        ? gestureTile(shape, cfg, displayTile(shape, state.gridTile))
         : shape.map(() => 1);
       // Non-contiguous axes keep the existing clamped translation policy.
       if (!hasUnitStride(shape, axis)) {

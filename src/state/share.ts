@@ -1,6 +1,7 @@
 import { Box } from "../core/region";
 import { AxisMode } from "../view/tensor/shape-label";
 import { isViewCfg, type ViewCfg } from "../view/tensor/tensor-view";
+import { isGridTile } from "../view/tensor/tiling";
 import { nodeKey, readNodeKey } from "../view/graph/graph-scene";
 import { Direction, InspectorTab, MAX_NODE_OFFSET } from "../view/workspace";
 import type { DType } from "../core/dtypes";
@@ -24,7 +25,11 @@ export type WorkspaceLink = {
   dir: Direction;
   /** Optional: links written before the combined-with view existed default off. */
   ent?: boolean;
-  tile: number;
+  /** Optional: the canvas grid's tile in elements; absent is auto. */
+  grid?: number;
+  /** Read only, never written: links made before `grid` carry a power-of-two
+   * shift of the auto tile here, which `parseWorkspaceLink` turns into `grid`. */
+  tile?: number;
   /** Optional: links written before snapping existed simply default to on. */
   snap?: boolean;
   /** Optional: links written before the shape view existed keep numeric cards. */
@@ -163,9 +168,12 @@ export function parseWorkspaceLink(value: unknown): WorkspaceLink | null {
     const dir = raw.dir === undefined
       ? "backward"
       : DIRECTIONS.includes(raw.dir as Direction) ? (raw.dir as Direction) : null;
-    const tile = raw.tile === undefined
-      ? 0
-      : typeof raw.tile === "number" && Number.isFinite(raw.tile) ? raw.tile : null;
+    if (raw.tile !== undefined && !Number.isFinite(raw.tile)) return null;
+    if (raw.grid !== undefined && (raw.grid === null || !isGridTile(raw.grid))) return null;
+    // The old shift's lowest stop meant one element per tile. The others sized
+    // each axis by its length, which no one extent restates, so they open on
+    // auto. Stored selections and plans are element ranges and do not move.
+    const grid = raw.grid ?? (raw.tile !== undefined && raw.tile <= -5 ? 1 : undefined);
     const ent = raw.ent === undefined
       ? undefined
       : typeof raw.ent === "boolean" ? raw.ent : null;
@@ -181,7 +189,7 @@ export function parseWorkspaceLink(value: unknown): WorkspaceLink | null {
     const axes = raw.axes === undefined
       ? "numeric"
       : AXIS_MODES.includes(raw.axes as AxisMode) ? (raw.axes as AxisMode) : null;
-    if (dir === null || ent === null || tile === null || snap === null || axes === null) return null;
+    if (dir === null || ent === null || snap === null || axes === null) return null;
 
     let pos: WorkspaceLink["pos"];
     if (raw.pos !== undefined) {
@@ -260,7 +268,7 @@ export function parseWorkspaceLink(value: unknown): WorkspaceLink | null {
       dsl: raw.dsl,
       dir,
       ...(ent === undefined ? {} : { ent }),
-      tile,
+      ...(grid === undefined ? {} : { grid }),
       snap,
       axes,
       ...(pos ? { pos } : {}),
@@ -379,7 +387,7 @@ export function planToLink(state: {
 export function workspaceToLink(state: State): WorkspaceLink {
   return {
     dsl: state.dslText, dir: state.direction, ent: state.showEntangled,
-    tile: state.tileScale, snap: state.snapToGrid, axes: state.axisMode,
+    ...(state.gridTile === null ? {} : { grid: state.gridTile }), snap: state.snapToGrid, axes: state.axisMode,
     views: Object.fromEntries(Object.entries(state.viewCfgs).filter(([, cfg]) =>
       !cfg.projection || !!cfg.tile || !!cfg.axes || cfg.scale !== undefined || cfg.sliders.some((v) => v !== 0))),
     pos: Object.fromEntries(Object.entries(state.nodeOffsets).map(([id, { dx, dy }]) => [id, [dx, dy]])),
@@ -391,7 +399,7 @@ export function workspaceToLink(state: State): WorkspaceLink {
 export function linkToRestore(link: WorkspaceLink): WorkspaceRestore {
   return {
     dsl: link.dsl, direction: link.dir, showEntangled: link.ent === true,
-    tileScale: link.tile, snapToGrid: link.snap !== false, axisMode: link.axes ?? "numeric",
+    gridTile: link.grid ?? null, snapToGrid: link.snap !== false, axisMode: link.axes ?? "numeric",
     viewCfgs: link.views,
     nodeOffsets: Object.fromEntries(Object.entries(link.pos ?? {}).map(([id, [dx, dy]]) => [id, { dx, dy }])),
     parts: link.sel?.map((p) => ({

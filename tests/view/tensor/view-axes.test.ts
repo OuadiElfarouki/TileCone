@@ -44,7 +44,7 @@ describe("choosing the axes a card draws", () => {
 
   it("selects on the chosen axes and takes the hidden positions on the others", () => {
     const cfg = { projection: false, sliders: [0, 0, 3, 0], axes: [1, 3] as [number, number] };
-    const geom = gridGeometry(SHAPE, cfg, 0, 2);
+    const geom = gridGeometry(SHAPE, cfg, null, 2);
     expect([geom.rows, geom.cols]).toEqual([128, 32]);
     const picked = selectionBoxFromDrag(SHAPE, cfg, geom, { r0: 64, c0: 0, r1: 127, c1: 31 }, false);
     expect(picked).toEqual(box([0, 1], [64, 128], [3, 4], [0, 32]));
@@ -110,7 +110,7 @@ describe("axes in the workspace", () => {
     const views = { X: S().viewCfgs.X };
     const decoded = decodeWorkspace(`#s=${encodeWorkspace({ dsl: DSL, dir: "both", tile: 0, sel: null, views })}`)!;
     expect(S().restoreWorkspace({
-      dsl: DSL, direction: "both", tileScale: 0, snapToGrid: true, axisMode: "symbolic",
+      dsl: DSL, direction: "both", gridTile: null, snapToGrid: true, axisMode: "symbolic",
       parts: null, viewCfgs: decoded.views,
     })).toBe(true);
     expect(S().viewCfgs.X.axes).toEqual([1, 3]);

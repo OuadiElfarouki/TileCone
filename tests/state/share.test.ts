@@ -14,7 +14,7 @@ const LINK: WorkspaceLink = {
   dsl: "A = Tensor(4, 4, dtype=float32)\nB = relu(A)\n",
   dir: "both",
   ent: true,
-  tile: -2,
+  grid: 32,
   snap: false,
   axes: "numeric",
   pos: { "t:B": [35, -20], "n:elementwise_B": [0, 40] },
@@ -127,6 +127,10 @@ describe("a link that cannot be trusted is refused, not repaired", () => {
     for (const patch of [
       { tile: "large" },
       { tile: Infinity },
+      { grid: 0 },
+      { grid: 24 },
+      { grid: null },
+      { grid: "auto" },
       { snap: "yes" },
       { ent: "yes" },
     ]) {
@@ -158,6 +162,18 @@ describe("a link that cannot be trusted is refused, not repaired", () => {
   it("defaults snapping on for links written before it existed", () => {
     const legacy = btoa(JSON.stringify({ dsl: "A = Tensor(2, dtype=float32)\n", dir: "both", tile: 0, sel: null }));
     expect(decodeWorkspace(`#s=${legacy}`)?.snap).toBe(true);
+  });
+
+  it("opens an older link's grid on auto, or on one element where it said so", () => {
+    // The old `tile` was a shift of the auto tile, not an extent; only its
+    // lowest stop, one element per tile, has a counterpart in elements.
+    const { grid: _grid, ...rest } = LINK;
+    for (const [tile, grid] of [[0, undefined], [-2, undefined], [3, undefined], [-5, 1]] as const) {
+      const decoded = decodeWorkspace(`#s=${encodeWorkspace({ ...rest, tile })}`)!;
+      expect(decoded.grid).toBe(grid);
+      expect(decoded).not.toHaveProperty("tile");
+      expect(decoded.sel).toEqual(LINK.sel);
+    }
   });
 
   it("leaves the combined-with view absent for legacy links", () => {
@@ -211,7 +227,6 @@ describe("the shape view travels with the link", () => {
     const link = {
       dsl: "X = Tensor(2, dtype=float32)\n",
       dir: "both" as const,
-      tile: 0,
       snap: true,
       axes: "numeric" as const,
       sel: null,

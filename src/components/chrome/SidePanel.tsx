@@ -295,7 +295,7 @@ function Operations(): React.ReactElement {
   const perBox = useStore((s) => s.perBox);
   const hiddenBoxes = useStore((s) => s.hiddenBoxes);
   const setSelection = useStore((s) => s.setSelection);
-  const tileScale = useStore((s) => s.tileScale);
+  const gridTile = useStore((s) => s.gridTile);
 
   if (!resolved) return <p className="hint">no graph</p>;
   if (!interactive) return <p className="hint">Run the source to load operations.</p>;
@@ -320,7 +320,7 @@ function Operations(): React.ReactElement {
     setSelectedOp(nodeId);
     if (shape.some((extent) => extent <= 0)) return;
     const cfg = useStore.getState().viewCfgs[tensorId];
-    const tile = seedTile(shape, cfg, displayTile(shape, tileScale));
+    const tile = seedTile(shape, cfg, displayTile(shape, gridTile));
     setSelection(
       tensorId,
       fromBox(shape.map((extent, axis) => ({ lo: 0, hi: Math.min(tile[axis], extent) }))),

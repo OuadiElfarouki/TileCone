@@ -100,7 +100,7 @@ describe("unfolding", () => {
 
   it("draws a box once in every panel its hidden intervals reach", () => {
     const cfg = unfolded("grid");
-    const geom = gridGeometry(SHAPE, cfg, 0, 10);
+    const geom = gridGeometry(SHAPE, cfg, null, 10);
     expect(panelOrigins(geom)).toHaveLength(8);
     const rects = regionRects({ boxes: [box([1, 2], [1, 3], [0, 4], [0, 6])], exact: true, reasons: [] }, SHAPE, cfg, geom);
     expect(rects).toHaveLength(2);
@@ -112,7 +112,7 @@ describe("unfolding", () => {
 
   it("names the element and its panel under a point, and selects across panels by corners", () => {
     const cfg = unfolded("grid");
-    const geom = gridGeometry(SHAPE, cfg, 0, 10);
+    const geom = gridGeometry(SHAPE, cfg, null, 10);
     const pitchX = geom.panelW + UNFOLD_GAP_PX;
     const pitchY = geom.panelH + UNFOLD_GAP_PX;
     const start = cellAt(geom, pitchX + 1, 1)!; // batch 0, head 1, top-left element
@@ -138,7 +138,7 @@ describe("unfolding", () => {
 
   it.each(["across", "down", "grid"] as const)("commits the full previewed Plan span when unfolded %s", (dir) => {
     const cfg = { ...unfolded(dir), tile: [1, 2, 2, 3] };
-    const geom = gridGeometry(SHAPE, cfg, 0, 10);
+    const geom = gridGeometry(SHAPE, cfg, null, 10);
     const drag = { r0: 1, c0: 1, r1: 5, c1: 4, p0: [0, 1, 0, 0], p1: [1, 3, 0, 0] };
     const preview = selectionBoxFromDrag(SHAPE, cfg, geom, drag, true);
     expect(preview).toEqual(box([0, 2], [0, 4], [0, 6], [0, 6]));
@@ -153,7 +153,7 @@ describe("unfolding", () => {
     const size = canvasSize(shape, cfg, 100);
     expect(size.w).toBeLessThanOrEqual(MAX_UNFOLD_W);
     expect(size.h).toBeLessThanOrEqual(MAX_UNFOLD_H);
-    const geom = gridGeometry(shape, cfg, 0, 100);
+    const geom = gridGeometry(shape, cfg, null, 100);
     expect([geom.canvasW, geom.canvasH]).toEqual([size.w, size.h]);
   });
 

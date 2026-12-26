@@ -46,7 +46,7 @@ function recordingCanvas() {
 }
 const cfg = { sliders: [], projection: true };
 const shape = [16, 16];
-const geom = gridGeometry(shape, cfg, 0, 4);
+const geom = gridGeometry(shape, cfg, null, 4);
 afterEach(() => { vi.unstubAllGlobals(); });
 
 describe("canvas screen-space rendering", () => {
@@ -64,7 +64,7 @@ describe("canvas screen-space rendering", () => {
         get: () => height,
         set: (next: number) => { height = next; allocations.push(width * height); },
       });
-      const geometry = gridGeometry([h, w], cfg, 0, 1);
+      const geometry = gridGeometry([h, w], cfg, null, 1);
       drawGrid(canvas, [h, w], cfg, geometry, [], true, 1, 0.01);
       expect(canvas.width).toBe(w);
       expect(canvas.height).toBe(h);
@@ -75,7 +75,7 @@ describe("canvas screen-space rendering", () => {
   it("reduces large backing stores while painting in the original element geometry", () => {
     vi.stubGlobal("window", { devicePixelRatio: 4 });
     const largeShape = [64000, 64000];
-    const geometry = gridGeometry(largeShape, cfg, 0, 1);
+    const geometry = gridGeometry(largeShape, cfg, null, 1);
     const { canvas, transforms, rectangles } = recordingCanvas();
     drawGrid(canvas, largeShape, cfg, geometry, [], true, 4, 0.01);
     expect(canvas.width * canvas.height).toBeLessThanOrEqual(MAX_CARD_RASTER_PIXELS);
@@ -115,7 +115,7 @@ describe("canvas screen-space rendering", () => {
   ])("draws a strided lattice rather than nothing: %s", (_case, sh, tile, scale) => {
     vi.stubGlobal("window", { devicePixelRatio: 1 });
     const cardShape = sh as number[];
-    const g = gridGeometry(cardShape, cfg, 0, tile as number);
+    const g = gridGeometry(cardShape, cfg, null, tile as number);
     const { canvas, strokes } = recordingCanvas();
     drawGrid(canvas, cardShape, cfg, g, [], true, 1, scale as number);
 

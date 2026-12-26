@@ -10,7 +10,6 @@ import {
   graphScale,
   MAX_ELEM_PX,
   planeExtents,
-  TILE_SCALE_NONE,
   displayTile,
 } from "../../src/view/tensor/tiling";
 import { nudgeDelta, snapSpan } from "../../src/view/tensor/grid";
@@ -246,7 +245,7 @@ describe("transactional workspace restore", () => {
       dsl: "X = Tensor(4, 4, dtype=float32)\nY = relu(X)\n",
       direction: "both",
       showEntangled: true,
-      tileScale: 2,
+      gridTile: 32,
       snapToGrid: false,
       axisMode: "symbolic",
       nodeOffsets: { "t:X": { dx: -30, dy: 25 } },
@@ -260,7 +259,7 @@ describe("transactional workspace restore", () => {
     expect(S().dslText).toContain("Y = relu(X)");
     expect(S().direction).toBe("both");
     expect(S().showEntangled).toBe(true);
-    expect(S().tileScale).toBe(2);
+    expect(S().gridTile).toBe(32);
     expect(S().snapToGrid).toBe(false);
     expect(S().nodeOffsets).toEqual({ "t:X": { dx: -30, dy: 25 } });
     expect(selTensors()).toEqual(["Y", "X"]);
@@ -273,7 +272,7 @@ describe("transactional workspace restore", () => {
     const restored = S().restoreWorkspace({
       dsl: "this is not TileCone DSL",
       direction: "none",
-      tileScale: -3,
+      gridTile: 2,
       snapToGrid: false,
       axisMode: "symbolic",
       parts: null,
@@ -287,7 +286,7 @@ describe("transactional workspace restore", () => {
     const restored = S().restoreWorkspace({
       dsl: "X = Tensor(4, 4, dtype=float32)\nY = relu(X)\n",
       direction: "none",
-      tileScale: 0,
+      gridTile: null,
       snapToGrid: true,
       axisMode: "symbolic",
       parts: null,
@@ -306,7 +305,7 @@ describe("transactional workspace restore", () => {
       const restored = S().restoreWorkspace({
         dsl: "A = Tensor(4, 4, dtype=float32)\nB = relu(A)\n",
         direction: "none",
-        tileScale: 0,
+        gridTile: null,
         snapToGrid: true,
         axisMode: "symbolic",
         parts,
@@ -325,7 +324,7 @@ describe("transactional workspace restore", () => {
       const restored = S().restoreWorkspace({
         dsl: "X = Tensor(4, 4, dtype=float32)\nY = relu(X)\n",
         direction: "both",
-        tileScale: 0,
+        gridTile: null,
         snapToGrid: true,
         axisMode: "symbolic",
         nodeOffsets: { [key]: { dx: 20, dy: 10 } },
@@ -340,7 +339,7 @@ describe("transactional workspace restore", () => {
     const restored = S().restoreWorkspace({
       dsl: "X = Tensor(4, 4, dtype=float32)\nY = relu(X)\n",
       direction: "both",
-      tileScale: 0,
+      gridTile: null,
       snapToGrid: true,
       axisMode: "symbolic",
       nodeOffsets: { "n:elementwise_Y": { dx: 15, dy: -40 } },
@@ -361,7 +360,7 @@ describe("restoring a shared tile plan", () => {
     S().restoreWorkspace({
       dsl: CHAIN,
       direction: "backward",
-      tileScale: 0,
+      gridTile: null,
       snapToGrid: true,
       axisMode: "symbolic",
       parts: null,
@@ -589,7 +588,7 @@ describe("snapping is a gesture setting, not an analysis one", () => {
     // The keyboard must not reach offsets the mouse cannot: with snapping off a
     // drag cuts an exact range, so a nudge has to step by one element too.
     const shape = S().resolved!.tensors.C.resolved!;
-    const tile = displayTile(shape, S().tileScale)[0];
+    const tile = displayTile(shape, S().gridTile)[0];
     expect(tile).toBeGreaterThan(1); // otherwise the two cases are the same
     S().setSnapToGrid(false);
     S().setSelection("C", fromBox(box([0, 64], [0, 64])), "replace");
@@ -625,21 +624,21 @@ describe("snapping is a gesture setting, not an analysis one", () => {
     S().replaceBox(0, typed);
     expect(selBoxes()).toEqual([typed]);
 
-    S().setTileScale(1);
+    S().setGridTile(32);
     expect(selBoxes()).toEqual([typed]);
     S().setSnapToGrid(false);
-    S().setTileScale(TILE_SCALE_NONE);
+    S().setGridTile(1);
     S().setSnapToGrid(true);
     expect(selBoxes()).toEqual([typed]);
   });
 
-  it("changing snap or detail never creates an undo entry", () => {
+  it("changing snap or grid never creates an undo entry", () => {
     S().setSelection("C", fromBox(box([65, 129], [3, 67])), "replace");
     const depth = S().workspaceHistory.length;
     S().setSnapToGrid(false);
-    S().setTileScale(2);
+    S().setGridTile(64);
     S().setSnapToGrid(true);
-    S().setTileScale(TILE_SCALE_NONE);
+    S().setGridTile(1);
     expect(S().workspaceHistory).toHaveLength(depth);
     expect(selBoxes()).toEqual([box([65, 129], [3, 67])]);
   });
@@ -647,10 +646,10 @@ describe("snapping is a gesture setting, not an analysis one", () => {
   it("the first snapped nudge aligns an off-grid box without changing its extent", () => {
     const typed = box([65, 129], [3, 67]);
     S().setSelection("C", fromBox(typed), "replace");
-    S().setTileScale(2);
+    S().setGridTile(64);
     S().setSnapToGrid(true);
     const shape = S().resolved!.tensors.C.resolved!;
-    const step = displayTile(shape, S().tileScale)[0];
+    const step = displayTile(shape, S().gridTile)[0];
     expect(step).toBeGreaterThan(1);
 
     const delta = nudgeDelta(typed[0], 1, step, true);
@@ -665,18 +664,18 @@ describe("snapping is a gesture setting, not an analysis one", () => {
     expect(selBoxes()[0][0].lo).toBe(moved[0].lo + step);
   });
 
-  it("changing detail changes only the next snapped stride", () => {
+  it("changing the grid changes only the next snapped stride", () => {
     const typed = box([65, 129], [3, 67]);
     S().setSelection("C", fromBox(typed), "replace");
     S().setSnapToGrid(true);
     const shape = S().resolved!.tensors.C.resolved!;
 
-    S().setTileScale(TILE_SCALE_NONE);
-    expect(displayTile(shape, S().tileScale)[0]).toBe(1);
+    S().setGridTile(1);
+    expect(displayTile(shape, S().gridTile)[0]).toBe(1);
     expect(selBoxes()).toEqual([typed]);
 
-    S().setTileScale(1);
-    const coarse = displayTile(shape, S().tileScale)[0];
+    S().setGridTile(32);
+    const coarse = displayTile(shape, S().gridTile)[0];
     expect(coarse).toBeGreaterThan(1);
     expect(selBoxes()).toEqual([typed]);
     const delta = nudgeDelta(typed[0], 1, coarse, true);
@@ -687,29 +686,29 @@ describe("snapping is a gesture setting, not an analysis one", () => {
   it("a coarse nudge clamps a typed range flush to an edge without resizing it", () => {
     const typed = box([189, 253], [3, 67]);
     S().setSelection("C", fromBox(typed), "replace");
-    S().setTileScale(3);
+    S().setGridTile(128);
     S().setSnapToGrid(true);
     const shape = S().resolved!.tensors.C.resolved!;
-    const coarse = displayTile(shape, S().tileScale)[0];
+    const coarse = displayTile(shape, S().gridTile)[0];
     S().moveSelection(0, coarse);
     expect(selBoxes()[0][0]).toEqual({ lo: 192, hi: 256 });
   });
 
-  it("snap off always nudges by one even after changing grid detail", () => {
+  it("snap off always nudges by one even after changing the grid", () => {
     S().setSnapToGrid(false);
     S().setSelection("C", fromBox(box([0, 64], [0, 64])), "replace");
-    for (const [i, scale] of [3, TILE_SCALE_NONE, 0].entries()) {
-      S().setTileScale(scale);
+    for (const [i, tile] of [128, 1, null].entries()) {
+      S().setGridTile(tile);
       S().nudgeSelection(0, 1);
       expect(selBoxes()[0][0].lo).toBe(i + 1);
     }
   });
 
-  it("none makes snapped gestures and nudges element-sized", () => {
+  it("a grid of one makes snapped gestures and nudges element-sized", () => {
     const shape = S().resolved!.tensors.C.resolved!;
-    S().setTileScale(TILE_SCALE_NONE);
+    S().setGridTile(1);
     S().setSnapToGrid(true);
-    const tile = displayTile(shape, S().tileScale)[0];
+    const tile = displayTile(shape, S().gridTile)[0];
     expect(tile).toBe(1);
     expect(snapSpan(7, 7, tile, shape[0])).toEqual([7, 8]);
   });
@@ -717,14 +716,14 @@ describe("snapping is a gesture setting, not an analysis one", () => {
   it("undo reverts movement without reverting snap or grid settings", () => {
     const typed = box([65, 129], [3, 67]);
     S().setSelection("C", fromBox(typed), "replace");
-    S().setTileScale(TILE_SCALE_NONE);
+    S().setGridTile(1);
     S().setSnapToGrid(true);
     S().moveSelection(0, 1);
     expect(selBoxes()[0][0]).toEqual({ lo: 66, hi: 130 });
 
     S().undoWorkspace();
     expect(selBoxes()).toEqual([typed]);
-    expect(S().tileScale).toBe(TILE_SCALE_NONE);
+    expect(S().gridTile).toBe(1);
     expect(S().snapToGrid).toBe(true);
   });
 });
@@ -806,12 +805,12 @@ describe("the graph's render scale", () => {
     expect(cardOf("B").w).toBe(cardOf("C").w);
   });
 
-  it("survives view settings: tile detail must not resize the graph", () => {
+  it("survives view settings: the grid must not resize the graph", () => {
     S().loadExample(0);
     const before = S().graphPx;
-    S().setTileScale(3);
+    S().setGridTile(128);
     expect(S().graphPx).toBe(before);
-    S().setTileScale(0);
+    S().setGridTile(null);
   });
 
   it("is recomputed for a different graph", () => {
@@ -1530,10 +1529,10 @@ describe("offered starting tiles", () => {
   });
 
   it("offers the graph's result and the step before it", () => {
-    const starts = startingTiles(S().resolved!, S().tileScale);
+    const starts = startingTiles(S().resolved!, S().gridTile);
     expect(starts.map((s) => s.tensorId)).toEqual(["C"]); // GEMM has no intermediate
     loadExampleNamed("Multi-head attention");
-    const attention = startingTiles(S().resolved!, S().tileScale);
+    const attention = startingTiles(S().resolved!, S().gridTile);
     expect(attention).toHaveLength(2);
     const [output, previous] = attention;
     expect(S().resolved!.consumers[output.tensorId]).toHaveLength(0);
@@ -1541,10 +1540,10 @@ describe("offered starting tiles", () => {
   });
 
   it("offers a tile the canvas would have snapped to, in bounds", () => {
-    const [start] = startingTiles(S().resolved!, S().tileScale);
+    const [start] = startingTiles(S().resolved!, S().gridTile);
     const shape = S().resolved!.tensors[start.tensorId].resolved!;
     const { rowAxis, colAxis } = viewAxes(shape);
-    const tile = displayTile(shape, S().tileScale);
+    const tile = displayTile(shape, S().gridTile);
     start.box.forEach((interval, axis) => {
       expect(interval.lo).toBe(0);
       expect(interval.hi).toBeLessThanOrEqual(shape[axis]);
@@ -1554,9 +1553,9 @@ describe("offered starting tiles", () => {
     });
   });
 
-  it("offers a single element when detail is none", () => {
-    S().setTileScale(TILE_SCALE_NONE);
-    const [start] = startingTiles(S().resolved!, S().tileScale);
+  it("offers a single element on a grid of one", () => {
+    S().setGridTile(1);
+    const [start] = startingTiles(S().resolved!, S().gridTile);
     start.box.forEach((interval) => {
       expect(interval.lo).toBe(0);
       expect(interval.hi).toBe(1);
@@ -1564,7 +1563,7 @@ describe("offered starting tiles", () => {
   });
 
   it("produces a selection the executor accepts", () => {
-    const [start] = startingTiles(S().resolved!, S().tileScale);
+    const [start] = startingTiles(S().resolved!, S().gridTile);
     S().setSelection(start.tensorId, fromBox(start.box), "replace");
     expect(selTensors()).toEqual([start.tensorId]);
     expect(S().backwardRes).not.toBeNull();
@@ -1880,7 +1879,7 @@ describe("the text diagnostics belong to", () => {
     const built = "M = 4\nN = 4\nA = Tensor(3, M)\nB = Tensor(N, 5)\nC = matmul(A, B)\n";
     expect(S().restoreWorkspace({
       dsl: built, draftText: built + "# unrun\n",
-      direction: "both", tileScale: 0, snapToGrid: true, axisMode: "numeric", parts: null,
+      direction: "both", gridTile: null, snapToGrid: true, axisMode: "numeric", parts: null,
     })).toBe(true);
     expect(S().diagnosticsSource).toBe(built);
     expect(S().draftText).not.toBe(S().diagnosticsSource);

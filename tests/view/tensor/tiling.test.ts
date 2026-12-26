@@ -12,8 +12,7 @@ import {
   cardPx,
   displayTile,
   graphScale,
-  effectiveTileScaleIndex,
-  effectiveTileScaleStops,
+  gridTileIndex,
   MAX_ELEM_PX,
   MAX_GRAPH_W,
   MAX_GRAPH_H,
@@ -21,15 +20,17 @@ import {
   MIN_SIDE_PX,
   pow2Floor,
   pow2Round,
-  tileScaleLabel,
-  TILE_SCALE_MAX,
-  TILE_SCALE_MIN,
+  gridTileLabel,
+  gridTileStops,
+  isGridTile,
 } from "../../../src/view/tensor/tiling";
 import { gridGeometry, MIN_MARK_PX, regionRects } from "../../../src/view/tensor/grid";
 import { box, fromBox } from "../../../src/core/region";
 import { viewAxes, type ViewCfg } from "../../../src/view/tensor/tensor-view";
 
 const cfg: ViewCfg = { sliders: [0, 0, 0, 0], projection: true };
+/** Auto, and every extent the control can offer up to an axis of 8192. */
+const SETTINGS = [null, ...Array.from({ length: 13 }, (_, i) => 2 ** i)];
 const isPow2 = (n: number) => n >= 1 && (n & (n - 1)) === 0;
 
 /** The scale a graph containing only this tensor would render at. Card geometry
@@ -57,11 +58,11 @@ describe("power-of-two helpers", () => {
 
 describe("the display tile on an axis", () => {
   it("is about 5% of the axis, rounded to a power of two", () => {
-    expect(axisTile(100, 0)).toBe(4); // 5 -> 4
-    expect(axisTile(200, 0)).toBe(8); // 10 -> 8
-    expect(axisTile(704, 0)).toBe(32); // 35.2 -> 32
+    expect(axisTile(100, null)).toBe(4); // 5 -> 4
+    expect(axisTile(200, null)).toBe(8); // 10 -> 8
+    expect(axisTile(704, null)).toBe(32); // 35.2 -> 32
     for (const extent of [100, 200, 214, 512, 1000, 4096]) {
-      const t = axisTile(extent, 0);
+      const t = axisTile(extent, null);
       const ideal = AUTO_TILE_FRACTION * extent;
       expect(t).toBeGreaterThanOrEqual(ideal / 2);
       expect(t).toBeLessThanOrEqual(ideal * 2);
@@ -70,7 +71,7 @@ describe("the display tile on an axis", () => {
 
   it("is always a power of two that leaves at least two tiles", () => {
     for (const extent of [2, 3, 4, 7, 13, 100, 214, 4096]) {
-      for (let k = TILE_SCALE_MIN; k <= TILE_SCALE_MAX; k++) {
+      for (const k of SETTINGS) {
         const t = axisTile(extent, k);
         expect(isPow2(t), `tile ${t} for ${extent} @${k}`).toBe(true);
         expect(Math.floor(extent / t), `${extent} @${k}`).toBeGreaterThanOrEqual(2);
@@ -78,41 +79,36 @@ describe("the display tile on an axis", () => {
     }
   });
 
-  it("is one element on an axis of one, and under none", () => {
+  it("is one element on an axis of one, and on a grid of one", () => {
     expect(axisTile(1, 3)).toBe(1);
-    expect(axisTile(4096, TILE_SCALE_MIN)).toBe(1);
+    expect(axisTile(4096, 1)).toBe(1);
   });
 
   /* The two properties the rule exists for. */
   it("is the same for an axis of one length on every tensor, whatever the other axis", () => {
     // seq = 128 beside D = 32, and beside another 128: the square tile from
     // each tensor's smaller axis gave seq 2 on the first and 8 on the second.
-    expect(displayTile([128, 32], 0)[0]).toBe(displayTile([128, 128], 0)[0]);
-    expect(displayTile([4, 128, 32], 0)).toEqual([axisTile(4, 0), 8, 2]);
+    expect(displayTile([128, 32], null)[0]).toBe(displayTile([128, 128], null)[0]);
+    expect(displayTile([4, 128, 32], null)).toEqual([axisTile(4, null), 8, 2]);
   });
 
   it("does not depend on the graph's scale, so an edit elsewhere never re-grids a tensor", () => {
     // W [256, 64] drawn at the scale of a graph whose largest tensor grows.
-    const at = (px: number) => gridGeometry([256, 64], cfg, 0, px);
+    const at = (px: number) => gridGeometry([256, 64], cfg, null, px);
     expect([at(1.172).rowTile, at(1.172).colTile]).toEqual([at(0.219).rowTile, at(0.219).colTile]);
   });
 });
 
-describe("the global detail scale", () => {
-  it("shifts every axis's tile by powers of two and stays monotone", () => {
-    for (const extent of [64, 256, 704]) {
-      let prev = 0;
-      for (let k = TILE_SCALE_MIN; k <= TILE_SCALE_MAX; k++) {
-        const t = axisTile(extent, k);
-        expect(t).toBeGreaterThanOrEqual(prev);
-        prev = t;
-      }
-      expect(axisTile(extent, TILE_SCALE_MAX)).toBe(pow2Floor(extent / 2));
-    }
+describe("the grid setting", () => {
+  it("is the tile's extent on every axis at least twice as long", () => {
+    // The number on the control is the number a click takes.
+    expect(displayTile([128, 256, 704, 4096], 64)).toEqual([64, 64, 64, 64]);
+    // A shorter axis keeps two tiles rather than taking an extent past its half.
+    expect(displayTile([4, 32, 96, 128], 64)).toEqual([2, 16, 32, 64]);
   });
 
-  it("none is one element per tile even when boundaries are sub-pixel", () => {
-    const geom = gridGeometry([256, 256], cfg, TILE_SCALE_MIN, pxFor(256, 256));
+  it("a grid of one is one element per tile even when boundaries are sub-pixel", () => {
+    const geom = gridGeometry([256, 256], cfg, 1, pxFor(256, 256));
     expect([geom.rowTile, geom.colTile]).toEqual([1, 1]);
     expect(geom.tileRows).toBe(256);
     expect(geom.tileCols).toBe(256);
@@ -120,46 +116,41 @@ describe("the global detail scale", () => {
   });
 
   it("is rectangular where the drawn axes differ in length", () => {
-    const geom = gridGeometry([128, 704], cfg, 0, pxFor(128, 704));
+    const geom = gridGeometry([128, 704], cfg, null, pxFor(128, 704));
     expect([geom.rowTile, geom.colTile]).toEqual([8, 32]);
   });
 
-  it("reads as about how many tiles cross each axis, the same in every graph", () => {
-    expect(tileScaleLabel(0)).toBe("≈20 per axis");
-    expect(tileScaleLabel(1)).toBe("≈10 per axis");
-    expect(tileScaleLabel(-1)).toBe("≈40 per axis");
-    expect(tileScaleLabel(3)).toBe("≈2 per axis");
-    expect(tileScaleLabel(TILE_SCALE_MAX)).toBe("≈2 per axis");
-    expect(tileScaleLabel(TILE_SCALE_MIN)).toBe("elements");
+  const GEMM = [
+    { rows: 256, cols: 512 },
+    { rows: 512, cols: 256 },
+    { rows: 256, cols: 256 },
+  ];
+
+  it("reads as the tile drawn, and auto names the extents it settles on", () => {
+    expect(gridTileLabel(1, GEMM)).toBe("1×1");
+    expect(gridTileLabel(64, GEMM)).toBe("64×64");
+    expect(gridTileLabel(null, GEMM)).toBe("auto · 16–32");
+    expect(gridTileLabel(null, [{ rows: 256, cols: 256 }])).toBe("auto · 16");
+    expect(gridTileLabel(null, [{ rows: 1, cols: 1 }])).toBe("auto");
   });
 
-  it("offers only settings that change the tiling of some axis the graph draws", () => {
-    const planes = [
-      { rows: 256, cols: 512 },
-      { rows: 512, cols: 256 },
-      { rows: 256, cols: 256 },
-    ];
-    const stops = effectiveTileScaleStops(planes);
-    // Past 3 both lengths sit at half their axis, so 4 and 5 add nothing.
-    expect(stops).toEqual([TILE_SCALE_MIN, -4, -3, -2, -1, 0, 1, 2, 3]);
-    const state = (scale: number) => [256, 512].map((extent) => axisTile(extent, scale));
-    for (let i = 1; i < stops.length; i++) expect(state(stops[i])).not.toEqual(state(stops[i - 1]));
+  it("offers auto, then every extent that tiles some drawn axis differently", () => {
+    expect(gridTileStops(GEMM)).toEqual([null, 1, 2, 4, 8, 16, 32, 64, 128, 256]);
+    expect(gridTileStops([{ rows: 96, cols: 1 }])).toEqual([null, 1, 2, 4, 8, 16, 32]);
+    expect(gridTileStops([{ rows: 1, cols: 1 }])).toEqual([null, 1]);
   });
 
-  it("maps legacy plateau values onto their equivalent visible stop", () => {
-    const planes = [{ rows: 256, cols: 512 }];
-    const stops = effectiveTileScaleStops(planes);
-    expect(stops[effectiveTileScaleIndex(planes, stops, TILE_SCALE_MIN)]).toBe(TILE_SCALE_MIN);
-    expect(stops[effectiveTileScaleIndex(planes, stops, TILE_SCALE_MAX)]).toBe(3);
+  it("shows a setting past the coarsest stop as that stop, which tiles the graph alike", () => {
+    const planes = [{ rows: 8, cols: 16 }];
+    const stops = gridTileStops(planes);
+    expect(stops[gridTileIndex(stops, 256)]).toBe(8);
+    expect(displayTile([8, 16], 256)).toEqual(displayTile([8, 16], 8));
+    for (const stop of stops) expect(stops[gridTileIndex(stops, stop)]).toBe(stop);
   });
 
-  it("does not confuse the default with none when both happen to be one element", () => {
-    const planes = [{ rows: 8, cols: 8 }];
-    const stops = effectiveTileScaleStops(planes);
-    expect(stops).toContain(TILE_SCALE_MIN);
-    expect(stops).toContain(0);
-    expect(stops[effectiveTileScaleIndex(planes, stops, TILE_SCALE_MIN)]).toBe(TILE_SCALE_MIN);
-    expect(stops[effectiveTileScaleIndex(planes, stops, 0)]).toBe(0);
+  it("accepts only settings the control can show", () => {
+    for (const ok of [null, 1, 2, 64, 4096]) expect(isGridTile(ok)).toBe(true);
+    for (const bad of [0, -2, 3, 24, 0.5, Infinity, NaN, "16", undefined]) expect(isGridTile(bad)).toBe(false);
   });
 });
 
@@ -170,8 +161,8 @@ describe("card sizing is independent of the detail setting", () => {
 
   it("the on-screen grid never changes size when detail changes", () => {
     for (const [r, c] of SHAPES) {
-      const base = gridGeometry([r, c], cfg, 0, pxFor(r, c));
-      for (let k = TILE_SCALE_MIN; k <= TILE_SCALE_MAX; k++) {
+      const base = gridGeometry([r, c], cfg, null, pxFor(r, c));
+      for (const k of SETTINGS) {
         const g = gridGeometry([r, c], cfg, k, pxFor(r, c));
         expect(g.canvasW, `${r}x${c} @${k} width`).toBe(base.canvasW);
         expect(g.canvasH, `${r}x${c} @${k} height`).toBe(base.canvasH);
@@ -180,8 +171,8 @@ describe("card sizing is independent of the detail setting", () => {
   });
 
   it("only the lattice density changes", () => {
-    const fine = gridGeometry([256, 256], cfg, -2, pxFor(256, 256));
-    const coarse = gridGeometry([256, 256], cfg, 2, pxFor(256, 256));
+    const fine = gridGeometry([256, 256], cfg, 4, pxFor(256, 256));
+    const coarse = gridGeometry([256, 256], cfg, 64, pxFor(256, 256));
     expect(fine.canvasW).toBe(coarse.canvasW);
     expect(fine.tileCols).toBeGreaterThan(coarse.tileCols);
     expect(fine.cellW).toBeLessThan(coarse.cellW);
@@ -243,8 +234,8 @@ describe("one scale for the whole graph", () => {
     // as A's rows and as B's columns: the cells line up across cards.
     const planes = [{ rows: 256, cols: 512 }, { rows: 512, cols: 256 }];
     const px = graphScale(planes);
-    const a = gridGeometry([256, 512], cfg, 0, px);
-    const b = gridGeometry([512, 256], cfg, 0, px);
+    const a = gridGeometry([256, 512], cfg, null, px);
+    const b = gridGeometry([512, 256], cfg, null, px);
     expect(a.cellH).toBeCloseTo(b.cellW, 6);
     expect(a.cellW).toBeCloseTo(b.cellH, 6);
   });
@@ -268,11 +259,11 @@ describe("one scale for the whole graph", () => {
 
 describe("regions are drawn at element precision, not tile precision", () => {
   const rectsOf = (region: Parameters<typeof regionRects>[0], shape: number[], c = cfg) =>
-    regionRects(region, shape, c, gridGeometry(shape, c, 0, pxOf(shape)));
+    regionRects(region, shape, c, gridGeometry(shape, c, null, pxOf(shape)));
 
   it("a box maps to its exact fraction of the canvas", () => {
     const shape = [16, 16];
-    const geom = gridGeometry(shape, cfg, 0, pxOf(shape));
+    const geom = gridGeometry(shape, cfg, null, pxOf(shape));
     const [rect] = regionRects(fromBox(box([4, 8], [0, 16])), shape, cfg, geom);
     expect(rect.x).toBeCloseTo(0, 5);
     expect(rect.w).toBeCloseTo(geom.canvasW, 5);
@@ -284,7 +275,7 @@ describe("regions are drawn at element precision, not tile precision", () => {
     // The whole point: an unsnapped 3-element range must not paint a whole
     // 8-element cell, nor half-light one.
     const shape = [64, 64];
-    const geom = gridGeometry(shape, cfg, 2, pxOf(shape));
+    const geom = gridGeometry(shape, cfg, 8, pxOf(shape));
     expect(geom.rowTile).toBeGreaterThan(1); // cells aggregate several elements
     const [rect] = regionRects(fromBox(box([3, 6], [0, 64])), shape, cfg, geom);
     expect(rect.y).toBeCloseTo(geom.canvasH * (3 / 64), 5);
@@ -308,7 +299,7 @@ describe("regions are drawn at element precision, not tile precision", () => {
 
   it("never paints outside the canvas", () => {
     const shape = [16, 16];
-    const geom = gridGeometry(shape, cfg, 0, pxOf(shape));
+    const geom = gridGeometry(shape, cfg, null, pxOf(shape));
     for (const rect of regionRects(fromBox(box([15, 16], [15, 16])), shape, cfg, geom)) {
       expect(rect.x + rect.w).toBeLessThanOrEqual(geom.canvasW + 1e-6);
       expect(rect.y + rect.h).toBeLessThanOrEqual(geom.canvasH + 1e-6);
@@ -441,7 +432,7 @@ describe("screen-space minimum marks", () => {
   it("preserves a full pixel at fitted zoom, including the far corner", () => {
     const shape = [4096, 4096];
     const cfg = { sliders: [], projection: true };
-    const geom = gridGeometry(shape, cfg, 0, 0.1);
+    const geom = gridGeometry(shape, cfg, null, 0.1);
     for (const index of [0, 4095]) {
       const [rect] = regionRects(fromBox(box([index, index + 1], [index, index + 1])), shape, cfg, geom, 0.3);
       expect(rect.w * 0.3).toBeGreaterThanOrEqual(1);

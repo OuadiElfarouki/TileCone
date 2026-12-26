@@ -24,7 +24,7 @@ const render = () => renderToStaticMarkup(createElement(AxisEditor, { index: 0 }
 /** The tile a gesture on X would take right now. */
 const currentTile = () => {
   const shape = S().resolved!.tensors.X.resolved!;
-  return gestureTile(shape, S().viewCfgs.X, displayTile(shape, S().tileScale));
+  return gestureTile(shape, S().viewCfgs.X, displayTile(shape, S().gridTile));
 };
 
 /** The menu's actions for the inspected part of X, derived as the panel derives them. */
@@ -79,21 +79,21 @@ describe("keeping the canvas grid as a tensor's own", () => {
   it("offers 'use as card grid' on a lattice tile the tensor does not own yet", () => {
     expect(S().viewCfgs.X.tile).toBeUndefined();
     expect(option("own")).toMatchObject({ disabled: false });
-    expect(option("own").title).toContain("so later detail changes no longer resize it");
+    expect(option("own").title).toContain("so later grid changes no longer resize it");
     expect(option("reset").disabled).toBe(true);
   });
 
-  it("keeps that tile when detail changes afterwards", () => {
+  it("keeps that tile when the grid changes afterwards", () => {
     const frozen = currentTile();
-    // Unowned, the same detail change resizes it; otherwise this proves nothing.
-    S().setTileScale(S().tileScale + 2);
+    // Unowned, the same grid change resizes it; otherwise this proves nothing.
+    S().setGridTile(8);
     expect(currentTile()).not.toEqual(frozen);
-    S().setTileScale(S().tileScale - 2);
+    S().setGridTile(null);
     expect(currentTile()).toEqual(frozen);
     // What the option does: the tile's own extents, refitting nothing.
     S().setTensorTile("X", frozen, 0);
     expect(S().viewCfgs.X.tile).toEqual(frozen);
-    S().setTileScale(S().tileScale + 2);
+    S().setGridTile(8);
     expect(currentTile()).toEqual(frozen);
     // Owned and already matching: nothing left to use, and something to reset.
     expect(option("own").disabled).toBe(true);

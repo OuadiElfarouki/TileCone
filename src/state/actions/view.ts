@@ -1,5 +1,4 @@
 import { remapped, unfoldRefusal, ViewCfg, viewCfgFits } from "../../view/tensor/tensor-view";
-import { TILE_SCALE_MAX, TILE_SCALE_MIN } from "../../view/tensor/tiling";
 import { Direction, idRecord, viewAnchorIndex } from "../../view/workspace";
 import { revealHidden } from "../selection-edit";
 import { GetState, SetState, State } from "../types";
@@ -30,7 +29,7 @@ export const viewActions = (set: SetState, get: GetState): Pick<
   | "setReplayDepth"
   | "setReplaySliceOnly"
   | "updateReplayPlayback"
-  | "setTileScale"
+  | "setGridTile"
   | "setFocusNode"
   | "setSelectedOp"
 > => ({
@@ -172,8 +171,7 @@ export const viewActions = (set: SetState, get: GetState): Pick<
       : null,
   })),
 
-  setTileScale: (v) =>
-    set({ tileScale: Math.max(TILE_SCALE_MIN, Math.min(TILE_SCALE_MAX, Math.round(v))) }),
+  setGridTile: (v) => set({ gridTile: v }),
 
   setFocusNode: (node) => set({ focusNode: node }),
 

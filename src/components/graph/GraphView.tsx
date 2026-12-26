@@ -397,9 +397,6 @@ export function GraphView(): React.ReactElement {
                       expandNodeInPlace(p.id);
                     }}
                   >
-                    {/* Not the tile-span glyph: a card header already reads
-                        `⊞ 4×128` a few pixels away, and one mark cannot mean
-                        both "tile span" and "substitute the definition". */}
                     ⌄
                   </button>
                 )}

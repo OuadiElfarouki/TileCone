@@ -27,7 +27,7 @@ export function AxisEditor({ index }: { index: number }): React.ReactElement | n
   const resolved = useStore((s) => s.resolved);
   const part = useStore((s) => s.selection?.parts[index]);
   const cfg = useStore((s) => (part ? s.viewCfgs[part.tensorId] : undefined));
-  const tileScale = useStore((s) => s.tileScale);
+  const gridTile = useStore((s) => s.gridTile);
   const setTensorTile = useStore((s) => s.setTensorTile);
   const setPlanTileAt = useStore((s) => s.setPlanTileAt);
   const setInspectorTab = useStore((s) => s.setInspectorTab);
@@ -40,7 +40,7 @@ export function AxisEditor({ index }: { index: number }): React.ReactElement | n
   const shape = tensor.resolved;
   if (!shape.length) return null;
   const box = part.box;
-  const tile = gestureTile(shape, cfg, displayTile(shape, tileScale));
+  const tile = gestureTile(shape, cfg, displayTile(shape, gridTile));
   const own = !!cfg?.tile;
   const { rowAxis, colAxis } = viewAxes(shape, cfg);
   const name = (axis: number) => axisName(tensor, axis);

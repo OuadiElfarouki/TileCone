@@ -42,7 +42,7 @@ test("the new tile grid only seeds untiled tensors and a replay ends on retiling
   const summary = page.getByText("New tile grid", { exact: true });
   await summary.focus();
   await summary.press("Enter");
-  const slider = page.getByRole("slider", { name: "new tile grid detail", exact: true });
+  const slider = page.getByRole("slider", { name: "new tile grid size", exact: true });
   await slider.focus();
   await slider.press("End");
   expect((await snapshot(page)).planTiles.Y).toEqual([24, 40]);

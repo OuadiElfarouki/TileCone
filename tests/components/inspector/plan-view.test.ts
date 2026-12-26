@@ -7,7 +7,6 @@ import { useStore } from "../../../src/state/store";
 import { parseTileExtent } from "../../../src/components/inspector/PlanTileControls";
 import { planAxisNames } from "../../../src/view/tensor/shape-label";
 import { gridGeometry } from "../../../src/view/tensor/grid";
-import { TILE_SCALE_NONE } from "../../../src/view/tensor/tiling";
 import { defaultViewCfg } from "../../../src/view/tensor/tensor-view";
 import { defaultPlanTile } from "../../../src/view/tensor/seeds";
 import { buildPlanPaint } from "../../../src/view/tensor/layers";
@@ -29,7 +28,7 @@ describe("planning from the canvas", () => {
   });
 
   it("tiles a produced tensor on first click, at the size the canvas is drawing", () => {
-    const expected = defaultPlanTile(S().resolved!, "Y", S().tileScale);
+    const expected = defaultPlanTile(S().resolved!, "Y", S().gridTile);
     S().planTaskAt("Y", [9, 2]);
     expect(S().planTiles.Y).toEqual(expected);
     expect(S().planTask).toEqual({
@@ -99,8 +98,8 @@ describe("planning from the canvas", () => {
   it("keeps the plan when the canvas grid changes", () => {
     S().setPlanTileAt("Y", [4, 4], [0, 0]);
     const before = S().planSupply!.demand.map((d) => d.region.boxes);
-    for (const scale of [TILE_SCALE_NONE, 0, 3, -2]) {
-      S().setTileScale(scale);
+    for (const tile of [1, null, 8, 2]) {
+      S().setGridTile(tile);
       expect(S().planTiles.Y).toEqual([4, 4]);
       expect(S().planTask).toEqual({ tensorId: "Y", coord: [0, 0] });
       expect(S().planSupply!.demand.map((d) => d.region.boxes)).toEqual(before);
@@ -227,7 +226,7 @@ describe("planning from the canvas", () => {
   it("does not let display-lattice snapping change the plan task under the pointer", () => {
     const shape = [16, 16];
     const cfg = defaultViewCfg(shape);
-    const geom = gridGeometry(shape, cfg, 1, 8);
+    const geom = gridGeometry(shape, cfg, 8, 8);
     expect(geom.rowTile).toBeGreaterThan(1);
 
     // The exact element is required here: a finer plan may put it in a
@@ -480,7 +479,7 @@ C = matmul(X, X)
 describe("what a gesture in the plan view does", () => {
   const setup = (shape: number[]) => {
     const cfg = defaultViewCfg(shape);
-    return { cfg, geom: gridGeometry(shape, cfg, 0, 6) };
+    return { cfg, geom: gridGeometry(shape, cfg, null, 6) };
   };
 
   it("divides an untiled tensor at the extents drawn, snapped to the lattice", () => {
@@ -546,7 +545,7 @@ describe("per-axis plan tile controls", () => {
   it("defaults a tile to the displayed size on the visible axes and one elsewhere", () => {
     S().applyDSL(CHAIN);
     const resolved = S().resolved!;
-    const tile = defaultPlanTile(resolved, "Y", S().tileScale);
+    const tile = defaultPlanTile(resolved, "Y", S().gridTile);
     // Y is 16x8, so the displayed tile clips to the axis rather than exceeding it.
     expect(tile).toEqual([Math.min(16, tile[0]), Math.min(8, tile[1])]);
     expect(tileFamily("Y", resolved.tensors.Y.resolved!, tile).count).toBeGreaterThan(0);
@@ -555,7 +554,7 @@ describe("per-axis plan tile controls", () => {
 R = relu(Q)
 `);
     // Hidden axes get one element each: one task per batch and head index.
-    expect(defaultPlanTile(S().resolved!, "R", S().tileScale).slice(0, 2)).toEqual([1, 1]);
+    expect(defaultPlanTile(S().resolved!, "R", S().gridTile).slice(0, 2)).toEqual([1, 1]);
   });
 });
 

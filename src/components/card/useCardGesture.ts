@@ -42,7 +42,7 @@ export function useCardGesture({ tensor, cfg, geom, canvasRef, interactive, plan
   const setSelection = useStore((s) => s.setSelection);
   const setPreviewBox = useStore((s) => s.setPreviewBox);
   const snapToGrid = useStore((s) => s.snapToGrid);
-  const tileScale = useStore((s) => s.tileScale);
+  const gridTile = useStore((s) => s.gridTile);
   const setDragging = useStore((s) => s.setDragging);
   const planTaskAt = useStore((s) => s.planTaskAt);
   const setPlanTileAt = useStore((s) => s.setPlanTileAt);
@@ -55,8 +55,8 @@ export function useCardGesture({ tensor, cfg, geom, canvasRef, interactive, plan
 
   /** The extents a click would divide this tensor at while it is untiled. */
   const planProposal = useMemo(
-    () => seedTile(shape, cfg, displayTile(shape, tileScale)),
-    [shape, cfg, tileScale]
+    () => seedTile(shape, cfg, displayTile(shape, gridTile)),
+    [shape, cfg, gridTile]
   );
 
   const commitPlan = (d: CellDrag) => {

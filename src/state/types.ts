@@ -12,6 +12,7 @@ import { BaseGraphLayout } from "../view/graph/graph-scene";
 import { NodeOffset, NodeOffsets } from "../view/graph/node-layout";
 import { AxisMode } from "../view/tensor/shape-label";
 import { ViewCfg } from "../view/tensor/tensor-view";
+import type { GridTile } from "../view/tensor/tiling";
 import type { ReuseLens } from "../view/reuse-lens";
 import {
   BoxProp,
@@ -95,7 +96,7 @@ export type WorkspaceRestore = {
   direction: Direction;
   /** Optional for callers restoring links written before entanglement existed. */
   showEntangled?: boolean;
-  tileScale: number;
+  gridTile: GridTile;
   snapToGrid: boolean;
   /** Whether a compact shape reads as semantic labels or numeric extents. */
   axisMode: AxisMode;
@@ -269,8 +270,9 @@ export type State = {
    * equal lengths and no card resizes as a side effect of a view setting.
    * View controls never recompute this value. */
   graphPx: number;
-  /** Global detail setting: shifts every tensor's tile by 2^tileScale. */
-  tileScale: number;
+  /** The canvas grid: a tile extent in elements for every axis without a tile
+   * of its tensor's own, or null to size each axis by its length (`axisTile`). */
+  gridTile: GridTile;
   /**
    * Whether a drawn box is expanded to whole tiles. On, a drag reads as "these
    * cells", which is what the drawn lattice invites. Off, it cuts an arbitrary
@@ -482,7 +484,7 @@ export type State = {
    * on screen when the axes it was seen through become hidden.
    */
   setViewAxes: (tensorId: string, axes: [number, number] | null) => void;
-  setTileScale: (v: number) => void;
+  setGridTile: (v: GridTile) => void;
   setSnapToGrid: (v: boolean) => void;
   setAxisMode: (v: AxisMode) => void;
   setInspectorTab: (tab: InspectorTab) => void;

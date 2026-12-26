@@ -56,7 +56,7 @@ describe("the tile a gesture takes", () => {
 
   it("draws a rectangular lattice and snaps a drag to it", () => {
     const cfg = { projection: true, sliders: [0, 5, 0, 0], tile: TILE };
-    const geom = gridGeometry(SHAPE, cfg, 0, 1);
+    const geom = gridGeometry(SHAPE, cfg, null, 1);
     expect([geom.rowTile, geom.colTile]).toEqual([64, 128]);
     expect([geom.tileRows, geom.tileCols]).toEqual([4, 1]);
     // One cell in the third row band: the hidden axes take the tile holding
@@ -67,14 +67,14 @@ describe("the tile a gesture takes", () => {
 
   it("gives the boundary tile its actual extent", () => {
     const cfg = { projection: false, sliders: [1, 7, 0, 0], tile: TILE };
-    const geom = gridGeometry(SHAPE, cfg, 0, 1);
+    const geom = gridGeometry(SHAPE, cfg, null, 1);
     const picked = selectionBoxFromDrag(SHAPE, cfg, geom, { r0: 199, c0: 0, r1: 199, c1: 0 }, true);
     expect(picked).toEqual(box([1, 2], [6, 8], [192, 200], [0, 128]));
   });
 
   it("divides a plan at the drawn visible extents and the tensor's tile on the rest", () => {
     const cfg = { projection: true, sliders: [0, 0, 0, 0], tile: TILE };
-    const geom = gridGeometry(SHAPE, cfg, 0, 1);
+    const geom = gridGeometry(SHAPE, cfg, null, 1);
     const gesture = planGesture(SHAPE, cfg, geom, { r0: 0, c0: 0, r1: 100, c1: 5 }, false);
     if (gesture.kind !== "divide") throw new Error(gesture.kind);
     expect(gesture.tile).toEqual([1, 2, 128, 128]);
@@ -106,8 +106,8 @@ describe("a tensor's tile in the workspace", () => {
 
   it("seeds starter tiles and plan divisions from the tensor's tile", () => {
     S().setTensorTile("Y", TILE);
-    expect(defaultPlanTile(S().resolved!, "Y", S().tileScale, S().viewCfgs)).toEqual(TILE);
-    const [output] = startingTiles(S().resolved!, S().tileScale, S().viewCfgs);
+    expect(defaultPlanTile(S().resolved!, "Y", S().gridTile, S().viewCfgs)).toEqual(TILE);
+    const [output] = startingTiles(S().resolved!, S().gridTile, S().viewCfgs);
     expect(output.box).toEqual(box([0, 1], [0, 2], [0, 64], [0, 128]));
   });
 
@@ -120,7 +120,7 @@ describe("a tensor's tile in the workspace", () => {
     S().setTensorTile("X", null);
     expect(S().viewCfgs.X.tile).toBeUndefined();
     expect(S().restoreWorkspace({
-      dsl: DSL, direction: "both", tileScale: 0, snapToGrid: true, axisMode: "symbolic",
+      dsl: DSL, direction: "both", gridTile: null, snapToGrid: true, axisMode: "symbolic",
       parts: null, viewCfgs: decoded.views,
     })).toBe(true);
     expect(S().viewCfgs.X.tile).toEqual(TILE);

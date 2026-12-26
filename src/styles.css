@@ -562,19 +562,30 @@ textarea.source.error-state { border-color: var(--err); }
   border: 1px solid var(--line); border-radius: var(--r); background: var(--panel);
 }
 .grid-controls button:disabled { opacity: .4; cursor: default; }
+/* The canvas behind this slider wears the grab hand for panning, so the slider
+   takes the arrows of the one direction it moves in. The handle's ring is the
+   panel's colour at rest, which parts it from the track, and tints when the
+   slider is pointed at, focused or dragged. */
 .grid-controls input[type="range"] {
+  --ring: var(--panel);
   appearance: none; -webkit-appearance: none; width: 104px; height: 16px; margin: 0; padding: 0;
-  border: 0; background: transparent; accent-color: var(--accent);
+  border: 0; background: transparent; accent-color: var(--accent); cursor: ew-resize;
 }
+/* Room for `auto · 16–128`, so the slider stays under the pointer as the label
+   changes during a drag. */
+.grid-controls .tile-settled { min-width: 13ch; }
+.grid-controls input[type="range"]:is(:hover, :focus-visible) { --ring: color-mix(in srgb, var(--accent) 30%, var(--panel)); }
+.grid-controls input[type="range"]:active { --ring: color-mix(in srgb, var(--accent) 50%, var(--panel)); }
 .grid-controls input[type="range"]::-webkit-slider-runnable-track { height: 1px; background: var(--muted); }
 .grid-controls input[type="range"]::-webkit-slider-thumb {
   appearance: none; -webkit-appearance: none; width: 13px; height: 13px; margin-top: -6px;
-  border: 0; border-radius: 50%; background: var(--accent); cursor: grab;
-  box-shadow: 0 0 0 3px var(--panel);
+  border: 0; border-radius: 50%; background: var(--accent);
+  box-shadow: 0 0 0 3px var(--ring);
 }
 .grid-controls input[type="range"]::-moz-range-track { height: 1px; background: var(--muted); }
 .grid-controls input[type="range"]::-moz-range-thumb {
-  width: 13px; height: 13px; border: 0; border-radius: 50%; background: var(--accent); cursor: grab;
+  width: 13px; height: 13px; border: 0; border-radius: 50%; background: var(--accent);
+  box-shadow: 0 0 0 3px var(--ring);
 }
 /* The view in force and what a press does in it, at the top of the canvas the
    press lands on. The two views give a drag two meanings, so this is read
@@ -757,7 +768,7 @@ textarea.source.error-state { border-color: var(--err); }
 .tc-slider input[type="range"] {
   appearance: none; -webkit-appearance: none;
   min-width: 0; width: 0; height: 18px; margin: 0;
-  border: 0; background: transparent; cursor: pointer;
+  border: 0; background: transparent; cursor: ew-resize;
 }
 .tc-slider input[type="range"]::-webkit-slider-runnable-track {
   height: 1px; background: var(--muted); border-radius: 1px;
@@ -765,7 +776,7 @@ textarea.source.error-state { border-color: var(--err); }
 .tc-slider input[type="range"]::-webkit-slider-thumb {
   appearance: none; -webkit-appearance: none;
   width: 9px; height: 9px; margin-top: -4px;
-  border: 0; border-radius: 50%; background: var(--muted); cursor: grab;
+  border: 0; border-radius: 50%; background: var(--muted);
 }
 .tc-slider input[type="range"]::-moz-range-track,
 .tc-slider input[type="range"]::-moz-range-progress {
@@ -773,15 +784,13 @@ textarea.source.error-state { border-color: var(--err); }
 }
 .tc-slider input[type="range"]::-moz-range-thumb {
   width: 9px; height: 9px;
-  border: 0; border-radius: 50%; background: var(--muted); cursor: grab;
+  border: 0; border-radius: 50%; background: var(--muted);
 }
 .tc-slider input[type="range"]:is(:hover, :focus-visible, :active)::-webkit-slider-thumb { background: var(--accent); }
 .tc-slider input[type="range"]:is(:hover, :focus-visible, :active)::-moz-range-thumb { background: var(--accent); }
 /* A replay is moving this slider. */
 .tc-slider.following input[type="range"]::-webkit-slider-thumb { background: var(--accent); }
 .tc-slider.following input[type="range"]::-moz-range-thumb { background: var(--accent); }
-.tc-slider input[type="range"]:active::-webkit-slider-thumb { cursor: grabbing; }
-.tc-slider input[type="range"]:active::-moz-range-thumb { cursor: grabbing; }
 .tc-slider input[type="range"]:focus-visible { outline-width: 1px; }
 .tc-slider-val { min-width: 18px; text-align: right; }
 .tc-tile-position { height: 20px; }
@@ -1130,7 +1139,7 @@ textarea.source.error-state { border-color: var(--err); }
 
 /* The name can borrow space above its own header only after scene collision
    checks. Keep the header's height fixed so zoom never moves tensor canvases. */
-.overview .tc-shape, .overview .tc-tile, .overview .tc-role, .overview .tc-scale { display: none; }
+.overview .tc-shape, .overview .tc-role, .overview .tc-scale { display: none; }
 .overview-name { position: absolute; bottom: 3px; height: calc(12px / var(--label-scale)); }
 .overview-name .tc-name {
   display: block; width: 100%; overflow: hidden; text-overflow: ellipsis;

@@ -13,7 +13,7 @@
  * selects on every axis, the arrow-key step, the starter tile, and the extents
  * a plan is first divided at. When it is absent every one of those falls back
  * to the display tile on the visible axes (`tiling.displayTile`, one extent per
- * axis), and on the hidden axes the view mode's reading. The detail slider
+ * axis), and on the hidden axes the view mode's reading. The grid slider
  * therefore only governs tensors with no tile of their own.
  *
  * Nothing here changes a stored selection. Like snapping and detail, the tile

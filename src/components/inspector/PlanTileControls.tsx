@@ -62,15 +62,15 @@ function NewTileForm({ graph, tensor, onAdded }: {
   tensor: ResolvedTensor;
   onAdded: () => void;
 }): React.ReactElement {
-  const tileScale = useStore((s) => s.tileScale);
+  const gridTile = useStore((s) => s.gridTile);
   const viewCfgs = useStore((s) => s.viewCfgs);
   const setPlanTile = useStore((s) => s.setPlanTile);
-  const seed = useMemo(() => defaultPlanTile(graph, tensor.id, tileScale, viewCfgs), [graph, tensor.id, tileScale, viewCfgs]);
+  const seed = useMemo(() => defaultPlanTile(graph, tensor.id, gridTile, viewCfgs), [graph, tensor.id, gridTile, viewCfgs]);
   const [draft, setDraft] = useState(() => seed.map(String));
   // A graph replacement can reuse the same tensor id with a different shape.
   // Grid and view changes are left out: they would discard a half-typed tile.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => setDraft(defaultPlanTile(graph, tensor.id, tileScale, viewCfgs).map(String)), [graph, tensor.id]);
+  useEffect(() => setDraft(defaultPlanTile(graph, tensor.id, gridTile, viewCfgs).map(String)), [graph, tensor.id]);
   const names = planAxisNames(tensor);
   const parsed = draft.map(parseTileExtent);
   const complete = parsed.length === tensor.resolved.length && parsed.every((n) => n !== null);

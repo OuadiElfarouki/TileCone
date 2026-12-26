@@ -8,12 +8,12 @@ import { useStore } from "../../state/store";
 /** Nothing drawn yet: teach the three relations instead of rendering empty tables. */
 export function EmptyPanel(): React.ReactElement {
   const resolved = useStore((s) => s.resolved)!;
-  const tileScale = useStore((s) => s.tileScale);
+  const gridTile = useStore((s) => s.gridTile);
   const viewCfgs = useStore((s) => s.viewCfgs);
   const setSelection = useStore((s) => s.setSelection);
   const starts = useMemo(
-    () => startingTiles(resolved, tileScale, viewCfgs),
-    [resolved, tileScale, viewCfgs]
+    () => startingTiles(resolved, gridTile, viewCfgs),
+    [resolved, gridTile, viewCfgs]
   );
 
   return (

@@ -17,7 +17,7 @@ describe("hidden-axis coverage", () => {
     };
     for (const projection of [true, false]) {
       const cfg = { sliders: [1, 1, 0, 0], projection };
-      const geom = gridGeometry(shape, cfg, 0, 20);
+      const geom = gridGeometry(shape, cfg, null, 20);
       const rects = regionFillRects(region, shape, cfg, geom);
       for (let row = 0; row < 4; row++) for (let col = 0; col < 4; col++) {
         let hits = 0;
@@ -39,7 +39,7 @@ describe("hidden-axis coverage", () => {
 
 const workspace = {
   dsl: "X = Tensor(4, 3, 8, 8)\nY = relu(X)\n",
-  direction: "both" as const, tileScale: 0, snapToGrid: true,
+  direction: "both" as const, gridTile: null, snapToGrid: true,
   axisMode: "symbolic" as const, parts: null,
 };
 const view = { projection: false, sliders: [3, 2, 0, 0] };

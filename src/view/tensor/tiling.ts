@@ -3,10 +3,12 @@
  * unit a snapped gesture and an arrow step take; analysis stays
  * element-precise whatever it is.
  *
- * One rule, per axis: about `20 / 2^tileScale` tiles across the axis, the tile
- * rounded to a power of two and capped at half the axis, so even the coarsest
- * setting leaves two tiles. It depends on the axis's extent and the setting
- * and nothing else. Two consequences are the point of it:
+ * The setting (`gridTile`) is a tile extent in elements, the same on every axis,
+ * because that is how a tiling is written down: "64 by 64", not "about 20 per
+ * axis". Under auto (`null`) each axis takes a power of two near a twentieth of
+ * its length. Either way the tile is capped at half the axis, so even the
+ * coarsest setting leaves two tiles. It depends on the axis's extent and the
+ * setting and nothing else. Two consequences are the point of it:
  *
  *   - an axis of one length is gridded alike on every card. `seq = 128` takes
  *     the same tile on Q and on the scores, so a snapped click selects the same
@@ -31,12 +33,17 @@
  */
 
 /** @internal Policy details are exported so tiling invariants can be tested directly. */
-/** The default tile as a fraction of its axis: about 20 tiles across. */
+/** The auto tile as a fraction of its axis: about 20 tiles across. */
 export const AUTO_TILE_FRACTION = 0.05;
-export const TILE_SCALE_MIN = -5;
-export const TILE_SCALE_MAX = 5;
-/** The sentinel meaning no aggregation: one element per logical tile. */
-export const TILE_SCALE_NONE = TILE_SCALE_MIN;
+
+/** The canvas grid setting: a tile extent in elements, or null for auto. */
+export type GridTile = number | null;
+
+/** Whether a value read from a link or a file is a setting the control can
+ * show. Powers of two only: every stop is one, and so is every auto tile. */
+export const isGridTile = (value: unknown): value is GridTile =>
+  value === null ||
+  (Number.isSafeInteger(value) && (value as number) >= 1 && Number.isInteger(Math.log2(value as number)));
 
 /** Px budget for the widest / tallest tensor in the graph. Soft: the floors
  * below may override them, because a tensor nobody can see is worse than a
@@ -77,20 +84,17 @@ export function planeExtents(
   };
 }
 
-/**
- * The display tile on an axis of `extent`: about `20 / 2^tileScale` tiles
- * across it, a power of two, at most half the axis. One element under None,
- * and on an axis of one element.
- */
-export function axisTile(extent: number, tileScale: number): number {
-  if (tileScale === TILE_SCALE_NONE || extent <= 1) return 1;
-  const wanted = pow2Round(AUTO_TILE_FRACTION * extent * 2 ** tileScale);
+/** The display tile on an axis of `extent`: the setting, or near a twentieth of
+ * the axis under auto, and at most half the axis. */
+export function axisTile(extent: number, gridTile: GridTile): number {
+  if (extent <= 1) return 1;
+  const wanted = gridTile ?? pow2Round(AUTO_TILE_FRACTION * extent);
   return Math.max(1, Math.min(wanted, pow2Floor(extent / 2)));
 }
 
 /** The display tile on every axis of `shape`; consumers take the axes they draw. */
-export function displayTile(shape: readonly number[], tileScale: number): number[] {
-  return shape.map((extent) => axisTile(extent, tileScale));
+export function displayTile(shape: readonly number[], gridTile: GridTile): number[] {
+  return shape.map((extent) => axisTile(extent, gridTile));
 }
 
 /**
@@ -133,81 +137,36 @@ export function cardPx(rows: number, cols: number, px: number): { w: number; h: 
   };
 }
 
-/** Every drawn axis length in the graph, once: what a tiling is decided over. */
+/** Every drawn axis length in the graph, once, shortest first. */
 function drawnExtents(planes: { rows: number; cols: number }[]): number[] {
   return [...new Set(planes.flatMap(({ rows, cols }) => [rows, cols]).filter((e) => e > 1))].sort((a, b) => a - b);
 }
 
-function tileState(extents: number[], scale: number): number[] {
-  return extents.map((extent) => axisTile(extent, scale));
-}
-
-function sameTileState(a: number[], b: number[]): boolean {
-  return a.length === b.length && a.every((tile, index) => tile === b[index]);
-}
-
 /**
- * Slider stops that produce distinct tilings of this graph's axes, plus the
- * semantically distinct None sentinel.
- *
- * `tileScale` remains the serialized power-of-two shift; this only removes UI
- * positions whose tiles are identical to a neighbour's on every axis the graph
- * draws - a small graph clamps the finest and coarsest settings together. For
- * a plateau, the representative closest to the default (zero) is kept, so old
- * share links display at the equivalent live stop.
+ * The control's stops: auto, then the powers of two up to half the longest axis
+ * the graph draws. A larger one would be capped on every axis and tile alike.
  */
-export function effectiveTileScaleStops(planes: { rows: number; cols: number }[]): number[] {
-  const extents = drawnExtents(planes);
-  const runs: { lo: number; hi: number }[] = [];
-  let runLo = TILE_SCALE_MIN;
-  let previous = tileState(extents, TILE_SCALE_MIN);
-  for (let scale = TILE_SCALE_MIN + 1; scale <= TILE_SCALE_MAX; scale++) {
-    const current = tileState(extents, scale);
-    if (!sameTileState(previous, current)) {
-      runs.push({ lo: runLo, hi: scale - 1 });
-      runLo = scale;
-    }
-    previous = current;
-  }
-  runs.push({ lo: runLo, hi: TILE_SCALE_MAX });
-  const stops = runs.map(({ lo, hi }) => Math.max(lo, Math.min(hi, 0)));
-
-  // "none" (one logical tile per element) is always the leftmost stop and is
-  // distinct from fitted scale values even when its boundaries are too dense
-  // to draw individually.
-  return stops[0] === TILE_SCALE_MIN ? stops : [TILE_SCALE_MIN, ...stops];
+export function gridTileStops(planes: { rows: number; cols: number }[]): GridTile[] {
+  const longest = Math.max(1, ...drawnExtents(planes));
+  const stops: GridTile[] = [null, 1];
+  for (let tile = 2; tile <= longest / 2; tile *= 2) stops.push(tile);
+  return stops;
 }
 
-/**
- * What a setting asks for, the same on every tensor and in every graph: about
- * how many tiles cross each axis. The tile is rounded to a power of two, so an
- * axis lands near the number rather than on it, and never below two.
- */
-export function tileScaleLabel(scale: number): string {
-  if (scale === TILE_SCALE_NONE) return "elements";
-  // Whole numbers down to 5; below that the half-axis cap holds an axis at
-  // two tiles, so 2.5 would overstate it.
-  return `≈${Math.max(2, Math.floor(1 / (AUTO_TILE_FRACTION * 2 ** scale)))} per axis`;
+/** The stop that shows a setting. One chosen on a graph with longer axes is
+ * capped here to the coarsest stop, which tiles this graph identically. */
+export function gridTileIndex(stops: readonly GridTile[], gridTile: GridTile): number {
+  const exact = stops.indexOf(gridTile);
+  return exact >= 0 ? exact : stops.length - 1;
 }
 
-/** Find which effective stop tiles this graph's axes as `scale` does. */
-export function effectiveTileScaleIndex(
-  planes: { rows: number; cols: number }[],
-  stops: number[],
-  scale: number
-): number {
-  // Intent wins over coincident geometry. On a small graph None and the
-  // finest settings can both tile by one element, but the control must still
-  // show the setting the user chose.
-  const exact = stops.indexOf(scale);
-  if (exact >= 0) return exact;
-  const extents = drawnExtents(planes);
-  const wanted = tileState(extents, scale);
-  const found = stops.findIndex((stop) => sameTileState(tileState(extents, stop), wanted));
-  if (found >= 0) return found;
-  // Defensive fallback for a future non-monotone tiling policy.
-  let best = 0;
-  for (let i = 1; i < stops.length; i++)
-    if (Math.abs(stops[i] - scale) < Math.abs(stops[best] - scale)) best = i;
-  return best;
+/** A setting as the tile it draws, `4×4`: a bare count of elements would read as
+ * the tile's total, which is what the tile list counts. Auto names the extents
+ * it settles on, shortest to longest axis, since those differ between axes. */
+export function gridTileLabel(gridTile: GridTile, planes: { rows: number; cols: number }[]): string {
+  if (gridTile !== null) return `${gridTile}×${gridTile}`;
+  const tiles = drawnExtents(planes).map((extent) => axisTile(extent, null));
+  if (!tiles.length) return "auto";
+  const [least, most] = [tiles[0], tiles[tiles.length - 1]];
+  return `auto · ${least === most ? least : `${least}–${most}`}`;
 }

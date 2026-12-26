@@ -251,7 +251,7 @@ export function validateKeptTilings(
  * it. The extents are defaults like any other and can be changed or removed.
  */
 export function withProducedInputs(
-  state: Pick<State, "resolved" | "tileScale" | "viewCfgs">,
+  state: Pick<State, "resolved" | "gridTile" | "viewCfgs">,
   tiles: Record<string, number[]>,
   tensorId: string
 ): Record<string, number[]> {
@@ -261,7 +261,7 @@ export function withProducedInputs(
   const next = { ...tiles };
   for (const input of node.inputs)
     if (resolved.tensors[input]?.producer && !next[input])
-      next[input] = defaultPlanTile(resolved, input, state.tileScale, state.viewCfgs);
+      next[input] = defaultPlanTile(resolved, input, state.gridTile, state.viewCfgs);
   return next;
 }
 

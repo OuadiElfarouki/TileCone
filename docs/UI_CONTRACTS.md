@@ -186,16 +186,17 @@ a half-lit cell and not a rounded-out tile.
 **Why.** Quantising the fill would read as "partly selected" when the truth is "these exact
 elements". The lattice is drawn over the top and never quantises the marks.
 
-### C2 · None means one element
-**Do.** Set detail to **None**. Then cycle None → a coarse stop → None.
-**Expect.** The readout says `elements` and every card's header `⊞ 1×1`. Drawing, hover, starter
+### C2 · A grid of one means one element
+**Do.** Set the grid to `1×1`. Then cycle `1×1` → a coarse stop → `1×1`.
+**Expect.** The readout says `1×1`, and each card's right-click menu `grid 1×1` unless the
+tensor has a grid of its own. Drawing, hover, starter
 tiles and arrow movement all operate one element at a time. No coarse stride survives the round
 trip.
-**Why.** None is semantic, not a best-effort rendering request. A large tensor may be too dense to
+**Why.** The setting is semantic, not a best-effort rendering request. A large tensor may be too dense to
 draw every boundary - the drawn boundaries thin out (C3), the semantics never do.
 
 ### C3 · The lattice is drawn wherever it is used
-**Do.** Sweep the detail slider across its range on a large tensor, at several zoom levels,
+**Do.** Sweep the grid slider across its range on a large tensor, at several zoom levels,
 including below 50%. With snap on, drag a band and release it.
 **Expect.** The lattice is visible at every zoom where snapping is active. Zooming out thins it
 rather than removing it: drawn boundaries stride by powers of two, so every line that remains is a
@@ -207,25 +208,29 @@ subset of the snapping boundaries, not all of them, so a released edge can land 
 lines; deriving the tile from the viewport would make the same drag select a different range at a
 different zoom. The hover outline closes the gap instead: the tile a click takes is always shown.
 
-### C4 · Detail re-lattices without resizing
-**Do.** Move the detail slider back and forth.
+### C4 · The grid re-lattices without resizing
+**Do.** Move the grid slider back and forth.
 **Expect.** Cards keep their size and position; only the lattice inside them changes. The graph
 does not reflow.
 **Why.** Card size is a property of the tensor's shape and the graph's scale, never of the tile.
 A reflow on a reading-aid change would move the thing being read.
 
 ### C5 · An axis of one length is gridded alike on every card
-**Do.** Load **Multi-head attention** and compare the headers of Qp and Qh, then click once on
-each card's `seq` rows. Change a size parameter that only some tensors use (`D`), then compare
-the headers of tensors without `D` before and after.
+**Do.** Load **Multi-head attention** and right-click Qp and Qh to compare their `grid` lines, then
+click once on each card's `seq` rows. Change a size parameter that only some tensors use (`D`),
+then compare the `grid` lines of tensors without `D` before and after. Set the grid to
+`16×16` and click on both cards again.
 **Expect.** `seq = 128` takes the same tile on every card that draws it, so the two clicks select
-the same rows; Qh's tile is rectangular, `⊞ 8×2`, because its other axis is 32 long. The setup
-strip reads `≈20 per axis` - what the setting asks of every axis - and each card's header states
-the tile it settled on. Tensors without `D` keep their tiles when `D` changes.
+the same rows; Qh's tile is rectangular, `grid 8×2`, because its other axis is 32 long. The setup
+strip reads `auto` with the least and greatest tile it settled on, and each card's right-click
+menu states its own. Tensors without `D` keep their tiles when `D` changes. At `16×16` every
+axis of 32 or more takes 16; a shorter one takes at most half its length.
 **Why.** The tile is a property of an axis's length and the setting, nothing else. A square tile
 from each tensor's smaller axis gave `seq` 8 on one card and 2 on the next, and a fit-to-pixels
-rule tied every tile to the largest tensor, so an edit anywhere re-gridded everything. The header
-label's width is reserved either way, so detail changes never relayout the graph (C4).
+rule tied every tile to the largest tensor, so an edit anywhere re-gridded everything. The strip
+states the tile as `16×16` because that is how a tiling is chosen, and because a bare count of
+elements reads as the tile's total; it used to state tiles per axis, which hid
+the size and read `≈20` where every power-of-two axis had 16.
 
 ---
 
@@ -233,7 +238,7 @@ label's width is reserved either way, so detail changes never relayout the graph
 
 ### D1 · A typed range is authoritative
 **Do.** With snap **on**, type a range that is off the lattice into the inspector's range fields.
-**Expect.** It is accepted exactly as typed. Nothing rounds it. Toggling snap or changing detail
+**Expect.** It is accepted exactly as typed. Nothing rounds it. Toggling snap or changing the grid
 afterwards does not rewrite it.
 **Why.** Snap governs future gestures, not stored state. Silently editing a number the user typed
 is the fastest way to lose their trust in every other number on screen.
@@ -318,9 +323,9 @@ the tiles ends that.
 another was drawn changes the merged numbers without anyone asking for it.
 
 ### D8a · The keys go where the reader is working
-**Do.** Drag the grid detail slider, then draw a tile and press an arrow. Click into the source
+**Do.** Drag the grid slider, then draw a tile and press an arrow. Click into the source
 editor, draw a tile, and press an arrow and `d`. Pick an example with the mouse and press ↓. Then
-Tab to the detail slider and press an arrow; then press on a card and press an arrow again.
+Tab to the grid slider and press an arrow; then press on a card and press an arrow again.
 **Expect.** After the slider, the editor or the picker, a press on a card returns the keys to the
 workspace: the arrow moves the tile, `d` toggles **What it feeds**, ↓ does not reopen the picker,
 and nothing is typed into the source. A slider reached with Tab shows its focus ring and takes the
@@ -885,9 +890,9 @@ per axis hid that each choice also moved another axis.
 ## H. Persistence
 
 ### H1 · A share link restores the whole workspace
-**Do.** Move several cards, make a multi-tile selection across more than one tensor, set detail and
+**Do.** Move several cards, make a multi-tile selection across more than one tensor, set the grid and
 snap, switch shape view. Copy the link, open it in a new tab.
-**Expect.** Source, every selection part *in order*, cone direction, detail, snap, shape view and
+**Expect.** Source, every selection part *in order*, cone direction, grid, snap, shape view and
 card positions all come back together.
 **Why.** Part order assigns hues and footprint rows, so it is load-bearing, not cosmetic. A
 half-restored workspace is worse than a fresh one.
@@ -1074,8 +1079,7 @@ paint has moved.
 **Expect.** The mark retains at least one screen pixel unless the whole canvas is smaller. Lattice
 lines and card borders stay hairlines; cells below five screen pixels stride to a coarser power of
 two rather than disappearing (C3).
-The coordinate tooltip stays at its normal screen size. The tile span every card shows (C5) is
-distinguished from the shape by `⊞`.
+The coordinate tooltip stays at its normal screen size.
 **Why.** Minimum visibility and line density are screen-space judgements.
 
 ### K2 · Approximate solid fills have contrasting dashes
@@ -1119,7 +1123,7 @@ what one task reads, what it computes, who supplies it, and what the plan costs,
 card vocabulary rather than adding to it.
 
 ### L1 · The lattice is the plan's, and absence of one is an answer
-**Do.** Enter the Plan view with nothing tiled, then tile a tensor and move the detail slider
+**Do.** Enter the Plan view with nothing tiled, then tile a tensor and move the grid slider
 across its range. Compare a produced tensor with a graph input.
 **Expect.** Before anything is tiled, every produced tensor shows a faint proposed cover at the
 extents a click would use, and graph inputs show nothing. Opening **New tile grid** and moving its slider changes that

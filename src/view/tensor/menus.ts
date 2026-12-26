@@ -57,12 +57,12 @@ export function axisTableMenu({
       label: "use as card grid",
       // Offered whenever the tensor has no grid of its own, even when this
       // tile already matches the canvas lattice: owning it is still a change,
-      // because a detail change would otherwise resize it.
+      // because a grid change would otherwise resize it.
       disabled: own && matchesTile,
       title: own && matchesTile
         ? "this tile is already a cell of the tensor's grid"
         : matchesTile
-          ? "keep this grid as the tensor's own, so later detail changes no longer resize it"
+          ? "keep this grid as the tensor's own, so later grid changes no longer resize it"
           : "make this tile's extents the tensor's grid, so later gestures and steps use them",
     },
     {
@@ -71,7 +71,7 @@ export function axisTableMenu({
       label: "reset card grid",
       disabled: !own,
       title: own
-        ? "return this tensor to the canvas grid: the detail setting on the visible axes and the view mode on the others"
+        ? "return this tensor to the canvas grid: the grid setting on the visible axes and the view mode on the others"
         : "the tensor already follows the canvas grid",
     },
   ];

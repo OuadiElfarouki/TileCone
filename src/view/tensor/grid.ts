@@ -11,7 +11,7 @@
  */
 
 import { Box, Interval, Region, disjointify } from "../../core/region";
-import { cardPx, displayTile, planeExtents } from "./tiling";
+import { cardPx, displayTile, type GridTile, planeExtents } from "./tiling";
 import { viewAxes, type ViewCfg } from "./tensor-view";
 import { gestureTile } from "./tile-spec";
 import { cardScaleFor } from "./card-size";
@@ -46,7 +46,7 @@ export type CardCell = { row: number; col: number; panel?: number[] };
 export function gridGeometry(
   shape: number[],
   cfg: ViewCfg | undefined,
-  tileScale: number,
+  gridTile: GridTile,
   px: number
 ): GridGeom {
   const { rowAxis, colAxis } = viewAxes(shape, cfg);
@@ -60,7 +60,7 @@ export function gridGeometry(
   const canvasH = fold ? fold.down.total : panelH;
   // The tile is a quantity, display or the tensor's own, and is drawn as given
   // however dense; `latticeStride` keeps the drawn boundaries apart on screen.
-  const tile = gestureTile(shape, cfg, displayTile(shape, tileScale));
+  const tile = gestureTile(shape, cfg, displayTile(shape, gridTile));
   const rowTile = rowAxis >= 0 ? tile[rowAxis] : 1;
   const colTile = colAxis >= 0 ? tile[colAxis] : 1;
   const tileRows = Math.ceil(rows / rowTile);

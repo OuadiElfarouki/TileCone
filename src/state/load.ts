@@ -12,7 +12,7 @@ import { BaseGraphLayout, readNodeKey } from "../view/graph/graph-scene";
 import { NodeOffset, NodeOffsets } from "../view/graph/node-layout";
 import { planesOf } from "../view/tensor/seeds";
 import { defaultViewCfg, remapped, ViewCfg, viewCfgFits } from "../view/tensor/tensor-view";
-import { graphScale, TILE_SCALE_MAX, TILE_SCALE_MIN } from "../view/tensor/tiling";
+import { graphScale, isGridTile } from "../view/tensor/tiling";
 import { idRecord, MAX_NODE_OFFSET, operationForTensor, withHues } from "../view/workspace";
 import { planRestoreArtifact } from "../worker/analysis-jobs";
 import type { PlanRestoreArtifact } from "../worker/analysis-protocol";
@@ -206,7 +206,7 @@ export function installedDSLState(
  */
 export function experimentWorkspace(
   text: string,
-  state: Pick<State, "direction" | "showEntangled" | "tileScale" | "snapToGrid" | "axisMode" | "planBudget" | "planRates">
+  state: Pick<State, "direction" | "showEntangled" | "gridTile" | "snapToGrid" | "axisMode" | "planBudget" | "planRates">
 ): WorkspaceRestore | null {
   const example = EXAMPLES.find((candidate) => candidate.dsl === text);
   const experiment = example?.experiment;
@@ -216,7 +216,7 @@ export function experimentWorkspace(
     dsl: text,
     direction: state.direction,
     showEntangled: state.showEntangled,
-    tileScale: state.tileScale,
+    gridTile: state.gridTile,
     snapToGrid: state.snapToGrid,
     axisMode: state.axisMode,
     planBudget: state.planBudget,
@@ -234,7 +234,7 @@ export function experimentWorkspace(
 export const validWorkspaceFields = (workspace: WorkspaceRestore): boolean =>
   ["none", "backward", "forward", "both"].includes(workspace.direction) &&
   (workspace.showEntangled === undefined || typeof workspace.showEntangled === "boolean") &&
-  Number.isFinite(workspace.tileScale) &&
+  isGridTile(workspace.gridTile) &&
   typeof workspace.snapToGrid === "boolean" &&
   ["symbolic", "numeric"].includes(workspace.axisMode);
 
@@ -342,7 +342,7 @@ export function restoredWorkspaceState(
     focusNode: null,
     direction: workspace.direction,
     showEntangled: workspace.showEntangled ?? false,
-    tileScale: Math.max(TILE_SCALE_MIN, Math.min(TILE_SCALE_MAX, Math.round(workspace.tileScale))),
+    gridTile: workspace.gridTile,
     snapToGrid: workspace.snapToGrid,
     axisMode: workspace.axisMode,
     nodeOffsets: checkedOffsets,

@@ -81,7 +81,7 @@ function TensorCardView({
    *  card, from a right-click rather than from the inspected tile's table. */
   const viewMenu = useOptionsMenu(interactive);
   const axisMode = useStore((s) => s.axisMode);
-  const tileScale = useStore((s) => s.tileScale);
+  const gridTile = useStore((s) => s.gridTile);
   const graphPx = useStore((s) => s.graphPx);
   const planView = useStore((s) => s.inspectorTab === "plan");
   const plan = useStore((s) => s.plan);
@@ -92,8 +92,8 @@ function TensorCardView({
   /** The picture from before a slice change, which the deal carries away. */
   const outRef = useRef<HTMLCanvasElement>(null);
   const geom = useMemo(
-    () => gridGeometry(shape, cfg, tileScale, graphPx),
-    [shape, cfg, tileScale, graphPx]
+    () => gridGeometry(shape, cfg, gridTile, graphPx),
+    [shape, cfg, gridTile, graphPx]
   );
   const { rowAxis, colAxis } = viewAxes(shape, cfg);
   const mode = rank > 2 ? hiddenMode(cfg) : "project";
@@ -156,12 +156,6 @@ function TensorCardView({
   const tileSpanRows = Math.min(geom.rows, geom.rowTile);
   const tileSpanCols = Math.min(geom.cols, geom.colTile);
   const ownTile = cfg.tile;
-  /**
-   * The tile this card snaps to, always in the header: the setup strip names
-   * how many tiles cross an axis, and axes of different lengths settle on
-   * different tiles, so only the card can say which one it has. `cardSize`
-   * reserves the label's width, so detail changes re-rasterise in place (C4).
-   */
   const roleTag = tensor.producer ? null : tensor.role === "weight" ? "weight" : "input";
   const planFamily = planView ? plan?.families.get(tensor.id) : undefined;
   // While its menu or size dialog is open, the card shows it is the one being

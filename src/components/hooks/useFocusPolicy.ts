@@ -16,7 +16,7 @@ import { useEffect } from "react";
  *
  * 2. A pointer leaves no control holding the keys. A button or slider used
  *    with the pointer is released when the press ends, so the keys return to
- *    the workspace: the arrows move the tile just drawn, not the detail slider
+ *    the workspace: the arrows move the tile just drawn, not the grid slider
  *    dragged a moment before, which held them with no sign that it did. A
  *    control reached with the keyboard keeps focus, and shows it.
  *
