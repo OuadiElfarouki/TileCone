@@ -341,8 +341,8 @@ Y = matmul(H, V)
 
   it("flags a tensor even when its note did not fit the list", () => {
     const { findings } = findingsFor(STACK, "Y", [[0, 4], [0, 4]]);
-    expect(findings.flags.get("V")?.[0]).toContain("contracted");
-    expect(findings.flags.get("H")?.[0]).toContain("contracted");
+    expect(findings.flags.get("V")?.[0]).toContain("summed over for each output element");
+    expect(findings.flags.get("H")?.[0]).toContain("summed over for each output element");
   });
 
   it("addresses flags to the tensors the constraint is visible on", () => {

@@ -27,16 +27,18 @@ npm run build    # typecheck + production bundle
 
 The source panel has built-in examples: multi-head attention, KV-cache and grouped-query decode,
 a SwiGLU block, MoE dispatch, and three worked experiments on tile size, fusion and a split
-`layer_norm`. `P` switches between the two views and `?` lists the shortcuts.
+`layer_norm`. Expand **Operations** below the editor to jump to an operation and select a tile
+of its output. `P` switches between the two views and `?` lists the shortcuts.
 
 ## Two views
 
 **Dependencies** shows facts about the graph. Draw tiles on the tensor cards, on one tensor or
 several, and each relation gets its own mark: a solid fill for the Backward Cone, a ruling for the
 Forward Cone, a stipple for the Co-access Surface, and a dashed hatch for any region that is an
-over-approximation. **What it needs** and **What it feeds** show the first two tensors of each
-group immediately. Expand a longer group to see every tensor with its slice, footprint and
-distance. Dependency notes explain which contraction to stage or which axis a softmax needs whole.
+over-approximation. **What it needs** and **What it feeds** show groups of up to three tensors in full.
+Longer groups show two rows until expanded. Edit an existing tile to compare the slices, bytes,
+work and operand reuse with its previous range. Above twelve tiles the inspector traces merged
+regions, so only the previous range is available for comparison. Dependency notes explain which contraction to stage or which axis a softmax needs whole.
 
 Forward Cone rows say whether the tile **completes** a downstream region or only **partly**
 contributes to it: a tile covering part of a contracted axis reaches an output without determining
@@ -70,7 +72,10 @@ From there the Plan view can:
 - keep two plans beside the current one, including chunks, loop order and accumulator dtype.
   **Restore** brings back all those choices. Compare largest steps under the same budget, see
   exact changes in logical reads, writes and recomputation, and, where available, see a pair
-  of tasks that compute the same intermediate slice in a family whose recomputation changed;
+  of tasks computing a shared slice of an intermediate whose recomputation changed. If an
+  intermediate’s contribution is uncertain, the comparison can show the total change alone.
+  For an over-budget step, **use** applies a verified chunk when available. **Explore alternatives**
+  opens the budget search without running it.
 - search for the plans within the budget that no other plan beats on recomputed work, FLOPs, bytes moved
   and the size of the largest task and step;
 - show a lower bound on time under **Time bound and hardware rates**. Enter a FLOP rate and
@@ -193,5 +198,6 @@ tests/         mirrors src/; tests/corpus/ holds the oracle
 ```
 
 Imports only point down that list, and a test fails on any that does not. `SYSTEM.md` is the
-architecture: the invariants, the data flow, and how each figure is computed. `docs/README.md` says
-which other design documents are current.
+architecture: the invariants, the data flow, and how each figure is computed. The [documentation map](docs/README.md)
+lists the maintained guides. The [roadmap](docs/roadmap.md) tracks product priorities and
+first-use testing.

@@ -265,8 +265,8 @@ export function ConeRow({
    direction. The shortcut letters come from the manifest that binds them. */
 
 export const CONE = {
-  backward: { title: "Backward Cone", arrow: "↑", paint: "needs", key: SHORTCUTS.needs },
-  forward: { title: "Forward Cone", arrow: "↓", paint: "feeds", key: SHORTCUTS.feeds },
+  backward: { title: "What it needs", arrow: "↑", paint: "needs", key: SHORTCUTS.needs },
+  forward: { title: "What it feeds", arrow: "↓", paint: "feeds", key: SHORTCUTS.feeds },
 } as const satisfies Record<ConeDirection, unknown>;
 
 /* The two classes of question the panel answers, and the promise each one
@@ -322,8 +322,7 @@ export function ConeSection({
         >
           <span className={`cone-key ${paint}`} aria-hidden />
           <span className="cone-arrow" aria-hidden>{arrow}</span>
-          <span>{direction === "backward" ? "What it needs" : "What it feeds"}</span>
-          <span className="sr-only"> ({title})</span>
+          <span>{title}</span>
         </button>
         <span className="rollup">
           {rows.length} tensor{rows.length === 1 ? "" : "s"}
@@ -343,8 +342,8 @@ export function ConeSection({
                   </span>
                 </div>
               )}
-              {group.rows.slice(0, 2).map(renderRow)}
-              {group.rows.length > 2 && (
+              {group.rows.slice(0, group.rows.length <= 3 ? group.rows.length : 2).map(renderRow)}
+              {group.rows.length > 3 && (
                 <details className="cone-more">
                   {/* The rows in view say what changed for themselves; the folded ones are counted. */}
                   <summary>

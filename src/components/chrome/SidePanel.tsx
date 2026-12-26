@@ -567,16 +567,16 @@ export function SidePanel(): React.ReactElement {
         </div>
 
         <div className="side-divider" />
-        <section
+        <details
           className={`operations-section${sourcePending ? " pending" : ""}`}
           title={sourcePending ? "Operations from the currently built graph" : undefined}
         >
-          <div className="operations-heading">
+          <summary className="operations-heading">
             <h3 className="panel-title">Operations</h3>
             {sourcePending && <span className="operations-pending">built graph</span>}
-          </div>
+          </summary>
           <Operations />
-        </section>
+        </details>
       </div>
     </aside>
   );

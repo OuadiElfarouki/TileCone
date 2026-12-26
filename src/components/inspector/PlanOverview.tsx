@@ -255,7 +255,9 @@ function PlanTotals({ report }: { report: PlanReport | null }): React.ReactEleme
   );
 }
 
-export function TiledTensors({ plan, run }: { plan: TilePlan | null; run: PlanRun }): React.ReactElement {
+export function TiledTensors({ plan, run, exploreAlternatives }: {
+  plan: TilePlan | null; run: PlanRun; exploreAlternatives: () => void;
+}): React.ReactElement {
   const resolved = useStore((s) => s.resolved)!;
   // The store refuses a requested evaluation while a replay of this plan is
   // computed (`evaluatePlan`); the button says so rather than doing nothing.
@@ -336,7 +338,7 @@ export function TiledTensors({ plan, run }: { plan: TilePlan | null; run: PlanRu
                 {report?.status === "over-budget" && (
                   <span className="plan-work muted">over the budget of {report.budget} tasks</span>
                 )}
-                {plan && <TensorSteps plan={plan} tensorId={family.tensorId} />}
+                {plan && <TensorSteps plan={plan} tensorId={family.tensorId} exploreAlternatives={exploreAlternatives} />}
                 {plan && stagingOf(plan, family.tensorId).staged && (
                   <TensorLaws plan={plan} tensorId={family.tensorId} />
                 )}

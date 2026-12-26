@@ -270,8 +270,9 @@ kbd {
   display: flex; flex-direction: column; width: 100%; min-width: 0; height: 100%;
   border-right: 1px solid var(--line); background: var(--panel); overflow: hidden;
 }
-/* Positioned for the same reason as `.inspector-scroll`. */
-.side-panel-scroll { position: relative; min-height: 0; overflow-y: auto; padding-bottom: 18px; }
+/* Keep the sample menu's clipping boundary at the panel edge even when
+   Operations is closed and the source occupies only part of the height. */
+.side-panel-scroll { flex: 1; position: relative; min-height: 0; overflow-y: auto; padding-bottom: 18px; }
 /* Every panel heading, in the left rail and the inspector alike. */
 .panel-title { margin: 0; font: 600 var(--t-head)/1.3 var(--mono); }
 /* Right padding keeps the whole heading - title as well as prose - clear of the
@@ -355,8 +356,12 @@ kbd {
 .side-divider { height: 1px; margin: 14px 12px 0; background: var(--line); }
 .operations-heading {
   display: flex; align-items: center; justify-content: space-between; gap: 8px;
-  padding: 11px 12px 4px;
+  padding: 11px 12px 4px; cursor: pointer; list-style: none;
 }
+.operations-heading::-webkit-details-marker { display: none; }
+.operations-heading::before { content: "▸"; color: var(--muted); }
+.operations-section[open] > .operations-heading::before { content: "▾"; }
+.operations-heading .panel-title { flex: 1; }
 .operations-pending {
   color: var(--muted); font-size: var(--t-micro); letter-spacing: .06em;
   text-transform: uppercase;

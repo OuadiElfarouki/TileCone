@@ -106,7 +106,12 @@ export function RegionEditor({ edit, activeTensorId, onSelectGroup, coneExprs }:
           </button>
         </span>
       </div>
-      {!perBox && <p className="hint">{MERGED_AT_CAP}</p>}
+      {!perBox && (
+        <p className="hint">
+          {MERGED_AT_CAP}
+          {edit && ". The previous range is shown, but changes in dependencies and cost are unavailable."}
+        </p>
+      )}
       {overlap.summed > overlap.unique && (
         <p className="hint overlap">
           tiles overlap: {fmt(overlap.summed)} counted across parts,{" "}

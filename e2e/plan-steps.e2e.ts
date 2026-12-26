@@ -86,6 +86,28 @@ test("a step no chunk brings within the budget says what one still reads", async
   await expect(page.getByRole("button", { name: /use the chunk that fits/ })).toHaveCount(0);
 });
 
+test("the budget suggestion opens the search and moves keyboard focus to it", async ({ page }) => {
+  await act(page, "setPlanTile", "C", [64, 64]);
+  await act(page, "setInspectorTab", "plan");
+  const explore = page.getByRole("button", { name: "explore alternatives", exact: true });
+  const heading = page.getByRole("button", { name: "Plans within the budget" });
+  await expect(explore).toBeVisible();
+  await expect(heading).toHaveAttribute("aria-expanded", "false");
+  await explore.focus();
+  await explore.press("Enter");
+  await expect(heading).toHaveAttribute("aria-expanded", "true");
+  await expect(heading).toBeFocused();
+  await expect(page.getByRole("button", { name: "these tensors" })).toBeVisible();
+  // Opening the search leaves the choice to the reader and does not run it.
+  await expect(page.getByRole("button", { name: "stop", exact: true })).toHaveCount(0);
+  await heading.press("Enter");
+  await expect(heading).toHaveAttribute("aria-expanded", "false");
+  await explore.focus();
+  await explore.press("Space");
+  await expect(heading).toBeFocused();
+  await expect(heading).toHaveAttribute("aria-expanded", "true");
+});
+
 test("the chunk search follows the row's own paint, and survives steps past the safe range", async ({ page }) => {
   await act(page, "setInspectorTab", "plan");
   // What the page holds as a frame is about to paint: the figure, without waiting for the search.

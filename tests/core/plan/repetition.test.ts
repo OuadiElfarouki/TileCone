@@ -92,6 +92,21 @@ Z = matmul(G, V)
     expect(addedRepetition(plan(left, { Y: [64, 64] }), before)).toMatchObject({ tensorId: "H" });
   });
 
+  it("measures a region-dependent intermediate as each task computes it", () => {
+    const dsl = `X = Tensor(4, 6)
+P = softmax(X, axis=1)
+W = Tensor(6, 8)
+Y = matmul(P, W)
+`;
+    const before = plan(dsl, { Y: [4, 8] });
+    const after = plan(dsl, { Y: [4, 4] });
+    expect(before.work.recomputedByTensor.get("Y")?.get("P"))
+      .toMatchObject({ value: 0, status: "exact" });
+    expect(after.work.recomputedByTensor.get("Y")?.get("P"))
+      .toMatchObject({ value: 192, status: "exact" });
+    expect(addedRepetition(after, before)).toMatchObject({ tensorId: "P" });
+  });
+
   it("gives none when a tensor's repetition moves to another family", () => {
     const shared = `${inputs}W = Tensor(n=128, p=128)
 H = matmul(A, B)

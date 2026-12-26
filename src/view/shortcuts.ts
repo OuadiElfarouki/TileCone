@@ -91,8 +91,8 @@ export const SHORTCUTS = {
     keys: ["z"],
     primary: true,
   },
-  needs: { id: "needs", label: "U", action: "toggle Backward Cone", keys: ["u"] },
-  feeds: { id: "feeds", label: "D", action: "toggle Forward Cone", keys: ["d"] },
+  needs: { id: "needs", label: "U", action: "toggle what it needs", keys: ["u"] },
+  feeds: { id: "feeds", label: "D", action: "toggle what it feeds", keys: ["d"] },
   entangled: {
     id: "entangled",
     label: "E",

@@ -234,7 +234,7 @@ export function useInspectorAnalysis({
      edited one's earlier cone in its place. That cone is traced again rather than kept. The
      earlier range is the snapshot's own object, so while an arrow key is held, which is one
      edit, it is traced once. */
-  const covered = dependencies && readoutCovers(edit, parts, hiddenBoxes, focusedBox, activeTensorId) ? edit : null;
+  const covered = dependencies && perBox && readoutCovers(edit, parts, hiddenBoxes, focusedBox, activeTensorId) ? edit : null;
   const editedIndex = covered?.index ?? null;
   const earlierBox = covered?.before ?? null;
   const earlier = useMemo(() => {

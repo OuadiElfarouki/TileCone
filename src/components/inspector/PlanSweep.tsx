@@ -36,7 +36,7 @@ function describeRow(graph: ResolvedGraph, row: SweepRow, plan: TilePlan): { nam
  * a whole plan - tiling and chunks - with the figures plans are compared by,
  * and installing one is an ordinary plan edit.
  */
-export function PlanSweep(): React.ReactElement {
+export function PlanSweep({ openRequest }: { openRequest?: number }): React.ReactElement {
   const resolved = useStore((s) => s.resolved)!;
   const sweep = useStore((s) => s.sweep);
   const planTiles = useStore((s) => s.planTiles);
@@ -92,6 +92,7 @@ export function PlanSweep(): React.ReactElement {
       actions={explain.button}
       lead={explain.panel}
       startOpen={sweep.status !== "idle"}
+      openRequest={openRequest}
     >
       {sweep.status === "idle" && (
         <p className="hint">

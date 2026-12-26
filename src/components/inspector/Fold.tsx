@@ -1,4 +1,4 @@
-import React, { useId, useState } from "react";
+import React, { useEffect, useId, useRef, useState } from "react";
 
 /**
  * A panel section that opens from its heading. The heading stays, with a short
@@ -14,6 +14,7 @@ export function Fold({
   lead,
   closed,
   startOpen = false,
+  openRequest,
   children,
 }: {
   title: React.ReactNode;
@@ -27,14 +28,23 @@ export function Fold({
    *  with the contents, such as the switch of something still drawn. */
   closed?: React.ReactNode;
   startOpen?: boolean;
+  /** A changing request opens the section and brings its heading into view. */
+  openRequest?: number;
   children: React.ReactNode;
 }): React.ReactElement {
   const [open, setOpen] = useState(startOpen);
   const id = useId();
+  const heading = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!openRequest) return;
+    setOpen(true);
+    heading.current?.focus({ preventScroll: true });
+    heading.current?.scrollIntoView({ block: "nearest" });
+  }, [openRequest]);
   return (
     <section className="ins-section" aria-label={label}>
       <div className="ins-title with-action">
-        <button className="fold-toggle" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
+        <button ref={heading} className="fold-toggle" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
           <span className="fold-mark" aria-hidden>{open ? "▾" : "▸"}</span>
           <span>{title}</span>
         </button>

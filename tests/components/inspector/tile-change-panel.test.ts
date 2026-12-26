@@ -57,6 +57,16 @@ const marks = (html: string) => Object.fromEntries(
 describe("a readout after an edit of its tile", () => {
   beforeEach(() => load("Plain GEMM"));
 
+  it("explains why an edit above the per-tile limit shows only the previous range", () => {
+    for (let i = 0; i < 13; i++) draw("C", [i, i + 1], [0, 64]);
+    expect(panel()).not.toContain("changes in dependencies and cost are unavailable");
+    S().replaceBox(0, box([0, 1], [0, 128]));
+    const html = panel();
+    expect(html).toContain("was [0, 0:64]");
+    expect(html).toContain("changes in dependencies and cost are unavailable");
+    expect(html).not.toContain('class="tile-change"');
+  });
+
   it("says what each row, figure and count changed by, against the earlier range", () => {
     draw("C", [64, 128], [0, 64]);
     expect(panel()).not.toContain("tile-change");
@@ -90,6 +100,15 @@ describe("a readout after an edit of its tile", () => {
     S().replaceBox(0, box([0, 1], [17, 25], [0, 128]));
     const folds = [...panel().matchAll(/<summary>(\d+ more tensors[^<]*)<\/summary>/g)].map(([, text]) => text);
     expect(folds).toEqual(["3 more tensors · unchanged", "12 more tensors · 6 changed"]);
+  });
+
+  it("shows all three rows in a short dependency list", () => {
+    S().applyDSL("A = Tensor(4)\nB = Tensor(4)\nC = Tensor(4)\nY = concat([A, B, C], axis=0)\n");
+    S().clearSelection();
+    draw("Y", [0, 12]);
+    const needs = panel().split("What it feeds")[0];
+    for (const name of ["A", "B", "C"]) expect(needs).toContain(`<b>${name}</b>`);
+    expect(needs).not.toContain("more tensors");
   });
 
   it("names the tensors it stopped needing, and says so in no other case", () => {

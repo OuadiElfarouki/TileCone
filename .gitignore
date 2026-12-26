@@ -26,3 +26,11 @@ docs/on_symbolics.md
 docs/repairs_sweep*.md
 docs/pre_shipping_*.md
 docs/*
+
+# Maintained documentation only.
+!docs/README.md
+!docs/roadmap.md
+!docs/first-use-sessions.md
+!docs/UI_CONTRACTS.md
+!docs/CONCRETE_REGIONS.md
+!docs/OVERLAPPING_BOXES.md

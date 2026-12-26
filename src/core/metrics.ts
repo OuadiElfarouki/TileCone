@@ -249,8 +249,9 @@ export function layoutsOf(graph: ResolvedGraph): ReturnType<typeof viewLayouts> 
  */
 export function flopsOver(
   graph: ResolvedGraph,
-  regions: ReadonlyMap<string, { region: Region }>
-): { flops: Figure; unknownOperations: number } {
+  regions: ReadonlyMap<string, { region: Region }>,
+  options: { byTensor?: boolean } = {}
+): { flops: Figure; unknownOperations: number; byTensor?: Map<string, Figure> } {
   let flops = 0;
   let overflow = false;
   let exact = true;
@@ -259,6 +260,7 @@ export function flopsOver(
   // FLOP total meaningless; they are collected rather than counted so the
   // reason can name them.
   const unknownWork = new Map<string, string>();
+  const byTensor = options.byTensor ? new Map<string, Figure>() : undefined;
   const add = (value: number) => {
     if (!Number.isSafeInteger(value) || flops > Number.MAX_SAFE_INTEGER - value) {
       overflow = true;
@@ -277,17 +279,20 @@ export function flopsOver(
       // stops that zero from being summed in beside real upper bounds as if it were one.
       if (spec.unknownWork) {
         unknownWork.set(node.id, opLabel(node));
+        byTensor?.set(tid, figure(0, "unknown", [`unknown work in ${opLabel(node)}`]));
         return;
       }
       if (!region.exact) {
         exact = false;
         region.reasons.forEach((reason) => reasons.add(reason));
       }
-      add(
-        spec.flopsForRegion
-          ? spec.flopsForRegion(slot, region, ctx)
-          : count(region) * spec.flopsPerElement(slot, ctx)
-      );
+      const amount = spec.flopsForRegion
+        ? spec.flopsForRegion(slot, region, ctx)
+        : count(region) * spec.flopsPerElement(slot, ctx);
+      add(amount);
+      byTensor?.set(tid, Number.isSafeInteger(amount)
+        ? figure(amount, region.exact ? "exact" : "upper", region.reasons)
+        : figure(0, "unknown", ["FLOP count exceeds safe integer range"]));
     });
   }
   // Unknown beats every other claim: a total that skipped an operation's
@@ -299,7 +304,7 @@ export function flopsOver(
         ...(overflow ? ["FLOP count exceeds safe integer range"] : []),
       ])
     : figure(flops, exact ? "exact" : "upper", [...reasons]);
-  return { flops: total, unknownOperations: unknownWork.size };
+  return { flops: total, unknownOperations: unknownWork.size, ...(byTensor && { byTensor }) };
 }
 
 export function computeMetrics(graph: ResolvedGraph, back: PropResult): AggregateReadout {

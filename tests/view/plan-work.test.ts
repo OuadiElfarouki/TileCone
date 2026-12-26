@@ -212,6 +212,46 @@ Z = matmul(T, F)
     expect(reverse).not.toMatch(/Widening|Y \(/);
   });
 
+  it("names the intermediate whose recomputation rose within a family", () => {
+    const graph = compileDSL(`A = Tensor(64, 64)
+B = Tensor(64, 64)
+H = matmul(A, B)
+P = concat([H, H], axis=1)
+D = Tensor(64, 1)
+E = Tensor(1, 1)
+V = Tensor(1, 128)
+G = matmul(D, E)
+Q = matmul(G, V)
+Y = add(P, Q)
+`).resolved;
+    const measure = (width: number) => {
+      const tiles = { Y: [64, width] };
+      const plan = tilePlan(graph, tiles);
+      return { tiles, plan, work: planReport(plan).total! };
+    };
+    const before = measure(64);
+    const after = measure(48);
+    const repeated = (state: typeof before, id: string) => state.work.recomputedByTensor.get("Y")?.get(id)?.value;
+    expect([repeated(before, "H"), repeated(after, "H")]).toEqual([524288, 524288]);
+    expect([repeated(before, "G"), repeated(after, "G")]).toEqual([64, 128]);
+    const forward = compare(before, after);
+    expect(forward).toContain("64 more recomputed FLOPs.");
+    expect(forward).toContain("both compute G[");
+    expect(forward).not.toContain("both compute H[");
+    const backward = compare(after, before);
+    expect(backward).toContain("64 fewer recomputed FLOPs.");
+    expect(backward).toContain("both compute G[");
+    expect(backward).not.toMatch(/both compute H\[|Widening/);
+
+    const family = new Map(after.work.recomputedByTensor.get("Y"));
+    family.set("G", figure(128, "upper"));
+    const recomputedByTensor = new Map(after.work.recomputedByTensor);
+    recomputedByTensor.set("Y", family);
+    const bounded = compare(before, { ...after, work: { ...after.work, recomputedByTensor } });
+    expect(bounded).toContain("64 more recomputed FLOPs.");
+    expect(bounded).not.toContain("both compute");
+  });
+
   it("does not offer the unchanged branch when the recomputation is removed", () => {
     const text = compare(narrow, wide);
     expect(text).toContain("In P1, Z (0, 0) and Z (0, 1) both compute G");

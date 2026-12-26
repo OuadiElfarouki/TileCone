@@ -19,7 +19,7 @@
  * its replay).
  */
 
-import React, { useMemo } from "react";
+import React, { useMemo, useState } from "react";
 import { producerNode } from "../../core/graph";
 import { operandReads } from "../../core/multiplicity";
 import { opLabel } from "../../core/ops/index";
@@ -43,6 +43,7 @@ import type { PlanReplayControl } from "./usePlanReplay";
 import { usePlanRun } from "./usePlanRun";
 
 export function PlanPanel({ replay }: { replay: PlanReplayControl }): React.ReactElement {
+  const [sweepRequest, setSweepRequest] = useState(0);
   const resolved = useStore((s) => s.resolved)!;
   const plan = useStore((s) => s.plan);
   const task = useStore((s) => s.planTask);
@@ -137,7 +138,7 @@ export function PlanPanel({ replay }: { replay: PlanReplayControl }): React.Reac
           </section>
         </>
       ) : null}
-      <TiledTensors plan={plan} run={run} />
+      <TiledTensors plan={plan} run={run} exploreAlternatives={() => setSweepRequest((n) => n + 1)} />
       {plan && task && family && tensor && node && supply ? (
         <>
           <TaskStepsSection plan={plan} task={task} />
@@ -155,7 +156,7 @@ export function PlanPanel({ replay }: { replay: PlanReplayControl }): React.Reac
           <FamilySection plan={plan} task={task} run={run} replay={replay} />
         </>
       ) : null}
-      <PlanSweep />
+      <PlanSweep openRequest={sweepRequest} />
     </div>
   );
 }

@@ -28,7 +28,7 @@ export function EmptyPanel(): React.ReactElement {
             <span className="cone-arrow" aria-hidden>
               ↑
             </span>
-            Backward Cone
+            What it needs
           </dt>
           <dd>Everything upstream the tile requires.</dd>
         </div>
@@ -37,7 +37,7 @@ export function EmptyPanel(): React.ReactElement {
             <span className="cone-arrow" aria-hidden>
               ↓
             </span>
-            Forward Cone
+            What it feeds
           </dt>
           <dd>Everything downstream the tile affects.</dd>
         </div>

@@ -39,6 +39,12 @@ beforeEach(() => {
 });
 
 describe("inactive compiled graph", () => {
+  it("starts with operations closed and keeps the list available in the disclosure", () => {
+    const source = render(SidePanel);
+    expect(source).toMatch(/<details class="operations-section"[^>]*><summary class="operations-heading">/);
+    expect(source).toContain('class="operation-row');
+  });
+
   it.each(["empty", "example", "building", "failed"])(
     "keeps navigation and disables inspection for %s source", (kind) => {
       const { resolved, selection, nodeOffsets } = useStore.getState();

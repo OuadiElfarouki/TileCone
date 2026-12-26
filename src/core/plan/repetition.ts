@@ -47,8 +47,9 @@ function overlapsOf(plan: TilePlan, include?: ReadonlySet<string>): Overlap[] {
  * less: never an estimate of the total. The slice worth the most FLOPs is
  * returned; a view computes nothing and is never the example.
  *
- * Require an exact increase within the family first. A finer grid can
- * redistribute the same work across more tasks, e.g. for concat([H, H]).
+ * Require an exact increase for the family and the named intermediate. A
+ * finer grid can redistribute the same work across more tasks, e.g. for
+ * concat([H, H]), while another intermediate accounts for the increase.
  * An overlap both plans have explains no difference between them, however
  * large, so it is left out. One qualifies when no overlap in `before` computes
  * the tensor twice, or when the same family did and is now cut finer on the
@@ -76,6 +77,12 @@ export function addedRepetition(
   let best: { found: Overlap; flops: number } | null = null;
   for (const found of candidates) {
     const { family, axis, tensorId, shared } = found;
+    const now = work.recomputedByTensor.get(family.tensorId)?.get(tensorId);
+    const priorFamily = previous.recomputedByTensor.get(family.tensorId);
+    const prior = priorFamily?.get(tensorId);
+    if (!now || now.status !== "exact" || now.value <= 0) continue;
+    if (before.families.has(family.tensorId) &&
+      (!priorFamily || (prior && (prior.status !== "exact" || now.value <= prior.value)))) continue;
     const known = earlier.filter((overlap) => overlap.tensorId === tensorId);
     if (known.length) {
       const was = before.families.get(family.tensorId);

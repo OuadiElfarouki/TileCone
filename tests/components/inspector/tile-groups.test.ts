@@ -377,7 +377,7 @@ D = matmul(CC, W)
 
     const single = render();
     expect(single).toContain("Cost to compute");
-    expect(single).toContain("Backward Cone");
+    expect(single).toContain("What it needs");
     // Sharing compares tiles: it appears once there are two to compare.
     expect(single).not.toContain("Shared graph-input demand");
     S().setSelection("D", fromBox(box([16, 32], [0, 16])), "union");
@@ -391,7 +391,7 @@ D = matmul(CC, W)
     const plan = render();
     expect(plan).toContain("Tiled tensors");
     expect(plan).not.toContain("Cost to compute");
-    expect(plan).not.toContain("Backward Cone");
+    expect(plan).not.toContain("What it needs");
     S().setInspectorTab("dependencies");
   });
 

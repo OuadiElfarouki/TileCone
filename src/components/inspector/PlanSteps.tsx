@@ -100,7 +100,9 @@ function useChunkFit(plan: TilePlan, tensorId: string, over: boolean, stepBytes:
  * the budget, with the chunk that would bring an over-budget step within it.
  * A tensor without steps says why in a word, and in full on hover.
  */
-export function TensorSteps({ plan, tensorId }: { plan: TilePlan; tensorId: string }): React.ReactElement {
+export function TensorSteps({ plan, tensorId, exploreAlternatives }: {
+  plan: TilePlan; tensorId: string; exploreAlternatives?: () => void;
+}): React.ReactElement {
   const budget = useStore((s) => s.planBudget);
   const setPlanSteps = useStore((s) => s.setPlanSteps);
   const staging: Staging = useMemo(() => stagingOf(plan, tensorId), [plan, tensorId]);
@@ -200,6 +202,11 @@ export function TensorSteps({ plan, tensorId }: { plan: TilePlan; tensorId: stri
                   onClick={() => setPlanSteps(tensorId, fit.spec)}
                 >
                   use
+                </button>
+              )}
+              {exploreAlternatives && (
+                <button className="mini" onClick={exploreAlternatives}>
+                  explore alternatives
                 </button>
               )}
             </span>

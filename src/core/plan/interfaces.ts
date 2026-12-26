@@ -106,6 +106,8 @@ export type TaskSupply = {
   computes: Computed[];
   /** FLOPs to compute the tile and everything in `computes`. */
   flops: Figure;
+  /** Present when requested by a family evaluation. */
+  flopsByTensor?: ReadonlyMap<string, Figure>;
   /**
    * What the task computes of each tensor: its own tile, and each region in
    * `computes`. The input `flops` is measured over, and the one operand reuse
@@ -122,7 +124,8 @@ export type TaskSupply = {
 export function taskSupplyOf(
   plan: TilePlan,
   task: TaskRef,
-  cone: Pick<BoundedCone, "crossings" | "tensors"> = taskDemand(plan, task)
+  cone: Pick<BoundedCone, "crossings" | "tensors"> = taskDemand(plan, task),
+  options: { flopsByTensor?: boolean } = {}
 ): TaskSupply {
   const demand: Demand[] = cone.crossings.map((c) => ({
     node: c.node,
@@ -160,13 +163,15 @@ export function taskSupplyOf(
   const work = new Map<string, { region: Region }>(computes.map((c) => [c.tensorId, c]));
   const own = cone.tensors.get(task.tensorId);
   if (own) work.set(task.tensorId, own);
+  const measured = flopsOver(plan.graph, work, { byTensor: options.flopsByTensor });
 
   return {
     task: { tensorId: task.tensorId, coord: [...task.coord] },
     demand,
     producerGroups,
     computes,
-    flops: flopsOver(plan.graph, work).flops,
+    flops: measured.flops,
+    ...(measured.byTensor && { flopsByTensor: measured.byTensor }),
     work,
   };
 }
@@ -276,6 +281,8 @@ type FamilyEvaluation = {
   reads: Map<string, Region>;
   /** Per tensor computed, including the family's own, the union of what the tasks compute. */
   computed: Map<string, Region>;
+  /** Within-family repeated work for each computed intermediate. */
+  recomputedByTensor: Map<string, Figure>;
 };
 
 /** The fan-out of the tiles counted in `counts`, without spreading them into arguments. */
@@ -305,6 +312,7 @@ function evaluateFamily(plan: TilePlan, tensorId: string, limits: PlanLimits): F
       report: { status: "over-budget", tensorId, tasks: family.count, budget: limits.familyTasks },
       reads: new Map(),
       computed: new Map(),
+      recomputedByTensor: new Map(),
     };
 
   // Per tensor read: one region per task that reads it, each the union of
@@ -312,6 +320,7 @@ function evaluateFamily(plan: TilePlan, tensorId: string, limits: PlanLimits): F
   type Acc = { supplier: Supplier; regions: Region[]; fanOut: Map<number, number> | null };
   const acc = new Map<string, Acc>();
   const computed = new Map<string, Region[]>();
+  const summedByTensor = new Map<string, Figure>();
   let flops = figure(0, "exact");
   let largestTask = figure(0, "exact");
   let edges = 0;
@@ -319,7 +328,7 @@ function evaluateFamily(plan: TilePlan, tensorId: string, limits: PlanLimits): F
   let fanOutCounted = true;
 
   for (const coord of tiles(family)) {
-    const supply = taskSupplyOf(plan, { tensorId, coord });
+    const supply = taskSupplyOf(plan, { tensorId, coord }, undefined, { flopsByTensor: true });
 
     const perTensor = new Map<string, { supplier: Supplier; regions: Region[] }>();
     for (const d of supply.demand) {
@@ -367,6 +376,10 @@ function evaluateFamily(plan: TilePlan, tensorId: string, limits: PlanLimits): F
       regions.push(region);
       computed.set(id, regions);
     }
+    for (const [id, cost] of supply.flopsByTensor ?? []) {
+      if (id === tensorId) continue;
+      summedByTensor.set(id, addFigures(summedByTensor.get(id) ?? figure(0, "exact"), cost));
+    }
   }
 
   const reads = new Map<string, Region>();
@@ -388,6 +401,11 @@ function evaluateFamily(plan: TilePlan, tensorId: string, limits: PlanLimits): F
   });
 
   const unions = new Map([...computed].map(([id, regions]) => [id, unionOf(regions)]));
+  const canonical = new Map([...unions].map(([id, region]) => [id, { region: canonicalize(region) }]));
+  const once = flopsOver(plan.graph, canonical, { byTensor: true });
+  const onceByTensor = once.byTensor!;
+  const recomputedByTensor = new Map([...summedByTensor].map(([id, sum]) =>
+    [id, differenceFigure(sum, onceByTensor.get(id) ?? figure(0, "exact"))]));
   const tensor = plan.graph.tensors[tensorId];
   const work = workOf(plan, {
     tasks: family.count,
@@ -401,22 +419,24 @@ function evaluateFamily(plan: TilePlan, tensorId: string, limits: PlanLimits): F
       reasons: [],
     }),
     computed: unions,
-  });
+  }, once.flops);
   return {
     report: { status: "evaluated", tensorId, tasks: family.count, boundary, work },
     reads,
     computed: unions,
+    recomputedByTensor,
   };
 }
 
 /** The derived figures of a `Work`, from what was summed over its tasks. */
 function workOf(
   plan: TilePlan,
-  sums: Omit<Work, "recomputed" | "intensity"> & { computed: Map<string, Region> }
+  sums: Omit<Work, "recomputed" | "intensity"> & { computed: Map<string, Region> },
+  measuredOnce?: Figure
 ): Work {
   // Measured on canonical unions: tiles of one tensor merge back into few
   // boxes, which keeps a per-box cost off an exponential partition.
-  const once = flopsOver(
+  const once = measuredOnce ?? flopsOver(
     plan.graph,
     new Map([...sums.computed].map(([id, region]) => [id, { region: canonicalize(region) }]))
   ).flops;
@@ -445,6 +465,8 @@ function workOf(
 export type PlanTotal = Work & {
   /** Within-family repetition only. The total also counts work shared across families. */
   recomputedByFamily: ReadonlyMap<string, Figure>;
+  /** Within-family repetition by computed intermediate, excluding shared family work. */
+  recomputedByTensor: ReadonlyMap<string, ReadonlyMap<string, Figure>>;
 };
 
 export type PlanReport = {
@@ -478,12 +500,14 @@ export function planReport(
 
   const works: Work[] = [];
   const recomputedByFamily = new Map<string, Figure>();
+  const recomputedByTensor = new Map<string, ReadonlyMap<string, Figure>>();
   for (const r of families) {
     if (r.status !== "evaluated") continue;
     works.push(r.work);
     recomputedByFamily.set(r.tensorId, r.work.recomputed);
   }
   if (works.length < families.length) return { families, total: null, unwritten };
+  for (const e of evaluations) recomputedByTensor.set(e.report.tensorId, e.recomputedByTensor);
 
   const reads = new Map<string, Region[]>();
   const computed = new Map<string, Region[]>();
@@ -506,5 +530,5 @@ export function planReport(
     written: sumFigures(works.map((w) => w.written)),
     computed: new Map([...computed].map(([id, regions]) => [id, unionOf(regions)])),
   });
-  return { families, total: { ...total, recomputedByFamily }, unwritten };
+  return { families, total: { ...total, recomputedByFamily, recomputedByTensor }, unwritten };
 }

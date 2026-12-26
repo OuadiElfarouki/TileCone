@@ -35,12 +35,12 @@ describe("the Dependencies panel's reading order", () => {
     expect(at("Dependency notes")).toBeLessThan(at("Operand reuse"));
     expect(at("What it needs")).toBeLessThan(at("Cost to compute"));
     expect(at("more tensors")).toBeLessThan(at("Cost to compute"));
-    expect(at("Backward Cone")).toBeLessThan(at("Forward Cone"));
+    expect(at("What it needs")).toBeLessThan(at("What it feeds"));
   });
 
   it("lists the backward cone's graph inputs before its intermediates", () => {
     const html = attention();
-    expect(html.indexOf("Graph inputs")).toBeGreaterThan(html.indexOf("Backward Cone"));
+    expect(html.indexOf("Graph inputs")).toBeGreaterThan(html.indexOf("What it needs"));
     expect(html.indexOf("Graph inputs")).toBeLessThan(html.indexOf("Intermediates"));
     expect(html.indexOf("<b>Wo</b>")).toBeLessThan(html.indexOf("Intermediates"));
     expect(html.indexOf("<b>Scores</b>")).toBeGreaterThan(html.indexOf("Intermediates"));
