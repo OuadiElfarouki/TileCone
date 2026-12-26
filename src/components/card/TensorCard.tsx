@@ -9,6 +9,7 @@ import type { MenuHandlers } from "../../view/menu";
 import { viewTags } from "../../view/tensor/card-size";
 import { DECK_ROOM_PX, DECK_STEP_PX, deckSheets } from "../../view/tensor/deck";
 import { canvasTile } from "../../view/tensor/axis-grid";
+import { proposedPlanTile } from "../../view/tensor/seeds";
 import { gridGeometry } from "../../view/tensor/grid";
 import { gestureTile } from "../../view/tensor/tile-spec";
 import { displayTile } from "../../view/tensor/tiling";
@@ -102,7 +103,16 @@ function TensorCardView({
     () => graph?.tensors[tensor.id] ? canvasTile(graph, tensor.id, grid) : displayTile(shape, grid.gridTile),
     [graph, tensor.id, shape, grid]
   );
-  const geom = useMemo(() => gridGeometry(shape, cfg, display, graphPx), [shape, cfg, display, graphPx]);
+  /* In Plan, an untiled tensor is gridded by the tile proposed for it, so what
+     is drawn, what a click takes and what a drag snaps to are one lattice. */
+  const viewCfgs = useStore((s) => (s.inspectorTab === "plan" ? s.viewCfgs : null));
+  const gestureCfg = useMemo(
+    () => viewCfgs && tensor.producer && graph?.tensors[tensor.id] && !plan?.families.has(tensor.id)
+      ? { ...cfg, tile: proposedPlanTile(graph, plan, tensor.id, grid, viewCfgs) }
+      : cfg,
+    [viewCfgs, tensor.producer, tensor.id, graph, plan, grid, cfg]
+  );
+  const geom = useMemo(() => gridGeometry(shape, gestureCfg, display, graphPx), [shape, gestureCfg, display, graphPx]);
   const { rowAxis, colAxis } = viewAxes(shape, cfg);
   const mode = rank > 2 ? hiddenMode(cfg) : "project";
   /** A slice card is a deck: the slices still to come lie behind the one shown. */
@@ -110,7 +120,7 @@ function TensorCardView({
   const ordinal = sliceOrdinal(shape, cfg);
   const sheets = slicing ? deckSheets(ordinal.index, ordinal.count) : 0;
 
-  const gesture = useCardGesture({ tensor, cfg, geom, canvasRef, interactive, planView, plan, lens, following, display });
+  const gesture = useCardGesture({ tensor, cfg: gestureCfg, geom, canvasRef, interactive, planView, plan, lens, following, display });
   const { isSelected, approximation } = useCardPaint({
     tensor, cfg, geom, canvasRef, outRef, interactive, planView, plan, lens, gesture,
     slice: slicing ? ordinal.index : null, viewScale, renderScale, rasterize, rasterPixels,
@@ -169,6 +179,9 @@ function TensorCardView({
   const ownTile = cfg.tile;
   const roleTag = tensor.producer ? null : tensor.role === "weight" ? "weight" : "input";
   const planFamily = planView ? plan?.families.get(tensor.id) : undefined;
+  // What a press does here: draw, pick a task of a tiling that a drag cannot
+  // redraw, or nothing on a graph input, which a plan never tiles.
+  const cursor = !planView ? "crosshair" : planFamily ? "pointer" : tensor.producer ? "crosshair" : "default";
   // While its menu or a dialog of it is open, the card shows it is the one being
   // set up, in the grey a card takes while pointed at to move.
   const settingUp = (!!viewMenu.anchor || scaleEditor !== null || gridEditor) && interactive;
@@ -218,7 +231,7 @@ function TensorCardView({
           highlight is exact. */}
       <div className="tc-header">
         <span className={`tc-name-wrap${overviewWidth ? " overview-name" : ""}`} style={overviewWidth ? { width: overviewWidth } : undefined}>
-          <span className="tc-name" tabIndex={0} title={tensor.name}>{tensor.name}</span>
+          <span className="tc-name" tabIndex={0} title={overviewWidth ? tensor.name : undefined}>{tensor.name}</span>
           <span className="tc-info" role="tooltip">
             {shapeReadings(tensor).map((reading) => (
               <React.Fragment key={reading.label}>
@@ -367,7 +380,7 @@ function TensorCardView({
         <canvas
           ref={canvasRef}
           className="tc-front"
-          style={{ width: geom.canvasW, height: geom.canvasH, cursor: "crosshair" }}
+          style={{ width: geom.canvasW, height: geom.canvasH, cursor }}
           {...gesture.handlers}
         />
         {resizing && onResizeStart && (["top", "bottom"] as const).map((corner) => (

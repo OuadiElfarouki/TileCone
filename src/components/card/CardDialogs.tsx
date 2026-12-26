@@ -32,7 +32,7 @@ function CardDialog({ label, hint, onApply, onClose, children }: {
     }}>
       {children}
       <p className="hint">{hint}</p>
-      <div className="card-dialog-actions"><button type="button" onClick={onClose}>cancel</button><button type="submit">apply</button></div>
+      <div className="card-dialog-actions"><button type="button" onClick={onClose}>cancel</button><button type="submit" className="primary">apply</button></div>
     </form>
   </dialog>, document.body);
 }

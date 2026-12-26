@@ -1,10 +1,6 @@
 /* The steps line's two selectors read as the chunk fields do. */
 .plan-steps-choice { display: inline-flex; align-items: baseline; gap: 4px; }
-/* The select takes the typed fields' face, so the accumulator reads as one
-   more field of the row rather than a page-level control. */
-.plan-steps-choice select {
-  padding: 2px 2px 2px 6px; background: var(--bg); font: var(--t-small)/1.5 var(--mono);
-}
+.plan-steps-choice select { padding: 2px 2px 2px 6px; }
 /* styles.css loads after this file and its `.plan-list .box-range` would let
    the order field grow to the line's width. */
 .plan-list .plan-steps-choice .plan-order-field { width: 12ch; flex: 0 0 auto; }

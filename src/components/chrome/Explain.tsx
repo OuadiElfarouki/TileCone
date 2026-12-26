@@ -19,7 +19,7 @@ export function useExplanation(
   return {
     button: (
       <button
-        className="mini explain-toggle"
+        className={`mini explain-toggle${open ? " on" : ""}`}
         aria-expanded={open}
         aria-label={`what ${topic} means`}
         title={open ? "hide the explanation" : `what ${topic} means`}

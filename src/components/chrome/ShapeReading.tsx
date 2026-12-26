@@ -18,7 +18,7 @@ export function ShapeReading(): React.ReactElement | null {
     <div className="shape-reading" role="group" aria-label="how shapes are written">
       <span className="setup-kicker">shapes</span>
       {READINGS.map(({ mode, label, title }) => (
-        <button key={mode} className="mini" aria-pressed={axisMode === mode} title={`${title}; hover a tensor name for all readings`}
+        <button key={mode} className={`mini${axisMode === mode ? " on" : ""}`} aria-pressed={axisMode === mode} title={`${title}; hover a tensor name for all readings`}
           onClick={() => setAxisMode(mode)}>{label}</button>
       ))}
     </div>

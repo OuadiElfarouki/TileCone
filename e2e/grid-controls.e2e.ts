@@ -1,23 +1,16 @@
-import { act, expect, runSource, test } from "./fixtures";
+import { act, expect, runSource, snapshot, test } from "./fixtures";
 
-test("the Plan grid disclosure stays inside the canvas when the HUD wraps", async ({ page }) => {
-  await act(page, "setInspectorTab", "plan");
-  await page.locator(".grid-popover > summary").click();
-  const panel = page.locator(".grid-popover-panel");
+test("the axes panel stays inside the canvas when the HUD wraps", async ({ page }) => {
   for (const width of [1280, 760, 1000]) {
     await page.setViewportSize({ width, height: 800 });
-    await expect.poll(async () => {
-      const canvas = (await page.locator(".graph-canvas").boundingBox())!;
-      const box = (await panel.boundingBox())!;
-      return box.x >= canvas.x && box.x + box.width <= canvas.x + canvas.width;
-    }).toBe(true);
+    await page.locator(".grid-popover > summary").click();
+    const canvas = (await page.locator(".graph-canvas").boundingBox())!;
+    const box = (await page.locator(".grid-popover-panel").boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(canvas.x);
+    expect(box.x + box.width).toBeLessThanOrEqual(canvas.x + canvas.width);
     await expect(page.getByLabel("grid tile for M", { exact: true })).toBeInViewport({ ratio: 1 });
-    await expect(page.getByLabel("new tile grid size", { exact: true })).toBeInViewport({ ratio: 1 });
+    await page.keyboard.press("Escape");
   }
-  const field = page.getByLabel("grid tile for M", { exact: true });
-  await field.fill("24");
-  await field.press("Enter");
-  await expect(field).toHaveValue("24");
 });
 
 test("the axes list scrolls without zooming the graph, including at its edge", async ({ page }) => {
@@ -60,11 +53,16 @@ test("Ctrl+wheel over the grid popover zooms neither the page nor the graph", as
   expect(await graph.evaluate((element) => (element as HTMLElement).style.transform)).toBe(transform);
 });
 
-test("the Plan view draws no grid box once every produced tensor is tiled", async ({ page }) => {
+test("Plan sets the tile of the studied tensor alone, starting from the graph's result", async ({ page }) => {
   await act(page, "setInspectorTab", "plan");
-  await expect(page.getByText("New tile grid", { exact: true })).toBeVisible();
-  await act(page, "setPlanTile", "C", [64, 64]);
-  await expect(page.locator(".grid-controls")).toHaveCount(0);
-  await act(page, "setPlanTile", "C", null);
-  await expect(page.getByText("New tile grid", { exact: true })).toBeVisible();
+  await expect(page.locator(".grid-popover")).toHaveCount(0);
+  const m = page.getByLabel("C tile M on the canvas", { exact: true });
+  await expect(m).toHaveValue("16");
+  await m.fill("100");
+  await m.press("Enter");
+  const planned = await snapshot(page);
+  expect(planned.planTiles).toEqual({ C: [100, 16] });
+  expect(planned.planTask).toEqual({ tensorId: "C", coord: [0, 0] });
+  // The canvas and the panel edit one tile.
+  await expect(page.getByLabel("C tile M", { exact: true })).toHaveValue("100");
 });

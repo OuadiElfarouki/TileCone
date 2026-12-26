@@ -1,10 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import type { ResolvedGraph, ResolvedTensor } from "../../core/graph";
+import { graphOutputs, type ResolvedGraph, type ResolvedTensor } from "../../core/graph";
 import { checkTile } from "../../core/plan/plan";
 import { useStore } from "../../state/store";
 import { useCanvasGrid } from "../hooks/useCanvasGrid";
 import { distinctAxisNames } from "../../view/tensor/shape-label";
-import { defaultPlanTile } from "../../view/tensor/seeds";
+import { proposedPlanTile } from "../../view/tensor/seeds";
 import { DraftField } from "../chrome/DraftField";
 import "./PlanTileControls.css";
 
@@ -19,13 +19,20 @@ function validTile(graph: ResolvedGraph, id: string, tile: number[]): boolean {
   return checkTile(graph, id, tile) === null;
 }
 
-/** One field per axis of an existing family's tile, applied as a plan edit. */
-export function PlanTileAxes({ tensor, tile }: { tensor: ResolvedTensor; tile: readonly number[] }): React.ReactElement {
+/** One field per axis of a tensor's plan tile, applied as a plan edit. */
+export function PlanTileAxes({ tensor, tile, where = "", onApply }: {
+  tensor: ResolvedTensor;
+  tile: readonly number[];
+  /** Tells these fields from the panel's to a reader who hears their names. */
+  where?: string;
+  /** What to do with a new tile; by default the tensor is retiled. */
+  onApply?: (tile: number[]) => void;
+}): React.ReactElement {
   const graph = useStore((s) => s.resolved)!;
   const setPlanTile = useStore((s) => s.setPlanTile);
   const names = distinctAxisNames(tensor);
   return (
-    <div className="plan-tile-axes" role="group" aria-label={`${tensor.name} tile`}>
+    <div className="plan-tile-axes" role="group" aria-label={`${tensor.name} tile${where}`}>
       <span className="muted">tile</span>
       {tile.length === 0 ? <span className="muted">scalar</span> : tile.map((extent, axis) => (
         <label className="plan-tile-axis" key={axis}>
@@ -43,10 +50,11 @@ export function PlanTileAxes({ tensor, tile }: { tensor: ResolvedTensor; tile: r
               if (value === extent) return;
               const next = [...tile];
               next[axis] = value;
-              setPlanTile(tensor.id, next);
+              if (onApply) onApply(next);
+              else setPlanTile(tensor.id, next);
             }}
-            label={`${tensor.name} tile ${names[axis]}`}
-            title={`tile extent on ${names[axis]}; Enter or leaving the field applies, Escape abandons`}
+            label={`${tensor.name} tile ${names[axis]}${where}`}
+            title={`tile extent on ${names[axis]}, of ${tensor.resolved[axis]}; Enter or leaving the field applies, Escape abandons`}
             invalidTitle="expected a positive whole number and a safe task count"
             className="box-range plan-tile-axis-field"
             inputMode="numeric"
@@ -66,9 +74,10 @@ function NewTileForm({ graph, tensor, onAdded }: {
   const grid = useCanvasGrid();
   const viewCfgs = useStore((s) => s.viewCfgs);
   const setPlanTile = useStore((s) => s.setPlanTile);
-  const seed = useMemo(() => defaultPlanTile(graph, tensor.id, grid, viewCfgs), [graph, tensor.id, grid, viewCfgs]);
-  // An untouched axis follows the grid. Keep each typed field independent, so a
-  // grid change updates untouched axes without discarding a partial edit.
+  const plan = useStore((s) => s.plan);
+  const seed = useMemo(() => proposedPlanTile(graph, plan, tensor.id, grid, viewCfgs), [graph, plan, tensor.id, grid, viewCfgs]);
+  // An untouched axis follows the proposal. Keep each typed field independent, so
+  // a new proposal updates untouched axes without discarding a partial edit.
   const [edits, setEdits] = useState<Partial<Record<number, string>>>({});
   // A graph replacement can reuse the same tensor id with a different shape.
   useEffect(() => setEdits({}), [graph, tensor.id]);
@@ -145,5 +154,34 @@ export function AddPlanTensor(): React.ReactElement {
         </>
       ) : <p className="hint">Every produced tensor is tiled.</p>}
     </details>
+  );
+}
+
+/**
+ * The studied tensor's tile, on the canvas: the inspected task's tensor, or the
+ * graph's result before anything is inspected. Any extent can be typed. Only
+ * this tensor is set here; the ones it is computed from follow its tile.
+ */
+export function StudiedTile(): React.ReactElement | null {
+  const graph = useStore((s) => s.resolved);
+  const plan = useStore((s) => s.plan);
+  const studied = useStore((s) => s.planTask?.tensorId);
+  const viewCfgs = useStore((s) => s.viewCfgs);
+  const setPlanTileAt = useStore((s) => s.setPlanTileAt);
+  const setPlanTile = useStore((s) => s.setPlanTile);
+  const grid = useCanvasGrid();
+  const tensor = graph && (studied ? graph.tensors[studied] : graphOutputs(graph).find((output) => output.producer));
+  const tile = useMemo(
+    () => tensor && (plan?.families.get(tensor.id)?.tile ?? proposedPlanTile(graph, plan, tensor.id, grid, viewCfgs)),
+    [graph, plan, tensor, grid, viewCfgs]
+  );
+  if (!tensor || !tile?.length) return null;
+  return (
+    <div className="grid-controls studied-tile"
+      title={`${tensor.name}'s tile, in elements per axis. The tensors it is computed from follow it, unless you set their own.`}>
+      <b>{tensor.name}</b>
+      <PlanTileAxes tensor={tensor} tile={tile} where=" on the canvas"
+        onApply={(next) => plan?.families.has(tensor.id) ? setPlanTile(tensor.id, next) : setPlanTileAt(tensor.id, next, next.map(() => 0))} />
+    </div>
   );
 }

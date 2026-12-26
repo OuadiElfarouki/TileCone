@@ -1,7 +1,7 @@
 import { checkTile } from "../../core/plan/plan";
 import { tileBox } from "../../core/plan/tile-family";
 import { hasUnitStride, stepCoordinate } from "../../core/coordinates";
-import { defaultPlanTile } from "../../view/tensor/seeds";
+import { proposedPlanTile } from "../../view/tensor/seeds";
 import { idRecord, operationForTensor } from "../../view/workspace";
 import { recordWorkspace, sameNumbers, sameTask, sameTiles } from "../history";
 import {
@@ -17,6 +17,7 @@ import {
   planTaskCount,
   presentRates,
   replayDepthOf,
+  retiled,
   sameBudget,
   sameRates,
   tileContaining,
@@ -74,24 +75,26 @@ export const planActions = (set: SetState, get: GetState): Pick<
     const state = get();
     const { resolved, planTiles, planTask } = state;
     if (!resolved) return;
-    const tiles = idRecord(planTiles);
+    let tiles = idRecord(planTiles);
     if (tile) {
       // The panel validates before calling; an invalid tile changes nothing.
       if (checkTile(resolved, tensorId, tile)) return;
       if (planTiles[tensorId] && sameNumbers(planTiles[tensorId], tile)) return;
-      tiles[tensorId] = [...tile];
+      tiles = retiled(state, tensorId, tile);
     } else if (tensorId in tiles) delete tiles[tensorId];
     else return;
-    // A task on the retiled tensor moves to the new tile holding its first element.
-    const previous = planTask?.tensorId === tensorId ? planTiles[tensorId] : undefined;
+    // A task on a retiled tensor moves to the new tile holding its first
+    // element, whether the tensor was retiled here or followed one that was.
+    const previous = planTask ? planTiles[planTask.tensorId] : undefined;
+    const settled = planTask ? tiles[planTask.tensorId] : undefined;
     const task =
       planTask && previous
-        ? tile
-          ? {
-              tensorId,
-              coord: tileContaining(tile, planTask.coord.map((c, axis) => c * previous[axis])),
+        ? !settled ? null
+          : sameNumbers(settled, previous) ? planTask
+          : {
+              tensorId: planTask.tensorId,
+              coord: tileContaining(settled, planTask.coord.map((c, axis) => c * previous[axis])),
             }
-          : null
         : planTask;
     set({
       workspaceHistory: recordWorkspace(state),
@@ -362,7 +365,7 @@ export const planActions = (set: SetState, get: GetState): Pick<
     if (!resolved?.tensors[tensorId]?.producer) return;
     const tile =
       state.planTiles[tensorId] ??
-      defaultPlanTile(resolved, tensorId, state, state.viewCfgs);
+      proposedPlanTile(resolved, state.plan, tensorId, state, state.viewCfgs);
     inspectTask(state, set, tensorId, tile, element);
   },
 
@@ -379,7 +382,7 @@ export const planActions = (set: SetState, get: GetState): Pick<
     if (!resolved?.tensors[tensorId]?.producer || state.planTiles[tensorId]) return;
     get().setPlanTile(
       tensorId,
-      defaultPlanTile(resolved, tensorId, state, state.viewCfgs)
+      proposedPlanTile(resolved, state.plan, tensorId, state, state.viewCfgs)
     );
   },
 

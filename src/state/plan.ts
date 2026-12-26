@@ -4,6 +4,7 @@ import { producerNode, ResolvedGraph } from "../core/graph";
 import { PlanReport, taskSupplyOf } from "../core/plan/interfaces";
 import { checkTile, StepSpec, TaskRef, TilePlan, tilePlan } from "../core/plan/plan";
 import type { Budget } from "../core/plan/sweep";
+import { inputTiles } from "../core/plan/input-tiles";
 import { replayDepthLimit } from "../core/plan/replay";
 import { canonicalSteps } from "../core/plan/steps";
 import { isTile, PlanError } from "../core/plan/tile-family";
@@ -248,7 +249,8 @@ export function validateKeptTilings(
  * consumer alone would open on a task that recomputes its whole upstream graph
  * and names no producer. Starting from one operation per task shows the
  * interface the view is for; clearing an operand's tiling is then what fuses
- * it. The extents are defaults like any other and can be changed or removed.
+ * it. The extents are what one consumer task reads of each operand
+ * (`inputTiles`), and can be changed or removed like any other.
  */
 export function withProducedInputs(
   state: Pick<State, "resolved" | "gridTile" | "axisTiles" | "viewCfgs">,
@@ -259,10 +261,48 @@ export function withProducedInputs(
   const node = producerNode(resolved, tensorId);
   if (!node) return tiles;
   const next = { ...tiles };
+  const inferred = inputTiles(resolved, tensorId, tiles[tensorId]);
   for (const input of node.inputs)
-    if (resolved.tensors[input]?.producer && !next[input])
-      next[input] = defaultPlanTile(resolved, input, state, state.viewCfgs);
+    if (resolved.tensors[input]?.producer && !next[input]) {
+      const own = state.viewCfgs[input]?.tile;
+      next[input] = (own ? undefined : inferred.get(input)) ?? defaultPlanTile(resolved, input, state, state.viewCfgs);
+    }
   return next;
+}
+
+/**
+ * Retile what followed a tensor's old tile, upstream through the plan.
+ *
+ * An operand still at the extents its consumer's tile gave it is following that
+ * tile, and moves with it. One at any other extents was chosen, and stays. The
+ * comparison needs no record of which is which, so links and undo carry nothing
+ * extra. Changes `tiles` in place.
+ */
+function retileFollowers(
+  state: Pick<State, "resolved" | "viewCfgs">, tiles: Record<string, number[]>, tensorId: string, before: readonly number[]
+): void {
+  const resolved = state.resolved!;
+  const old = inputTiles(resolved, tensorId, before);
+  for (const [input, wanted] of inputTiles(resolved, tensorId, tiles[tensorId])) {
+    const current = tiles[input];
+    const followed = old.get(input);
+    if (!current || !followed || state.viewCfgs[input]?.tile) continue;
+    if (!sameNumbers(current, followed) || sameNumbers(current, wanted) || checkTile(resolved, input, wanted)) continue;
+    tiles[input] = wanted;
+    retileFollowers(state, tiles, input, current);
+  }
+}
+
+/** The tiling after `tensorId` takes `tile`: a tensor tiled already takes the
+ * tiles that followed it along. */
+export function retiled(
+  state: Pick<State, "resolved" | "viewCfgs" | "planTiles">, tensorId: string, tile: readonly number[]
+): Record<string, number[]> {
+  const tiles = idRecord(state.planTiles);
+  const before = tiles[tensorId];
+  tiles[tensorId] = [...tile];
+  if (before && !sameNumbers(before, tile)) retileFollowers(state, tiles, tensorId, before);
+  return tiles;
 }
 
 /** The tile of a tiling that contains `element`. */
@@ -294,9 +334,10 @@ export function inspectTask(
     if (selectedOp !== state.selectedOp) set({ selectedOp });
     return;
   }
-  const tiles = idRecord(state.planTiles);
-  tiles[tensorId] = tile;
-  const completedTiles = withProducedInputs(state, tiles, tensorId);
+  const tiles = retiled(state, tensorId, tile);
+  // Only a first division tiles the operands: one that was cleared since is
+  // fused on purpose, and inspecting another task must not undo that.
+  const completedTiles = state.planTiles[tensorId] ? tiles : withProducedInputs(state, tiles, tensorId);
   const next = derivePlan(resolved, completedTiles, task, state);
   if (!next.planTask) return;
   set({

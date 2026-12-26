@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useStore } from "../../state/store";
 import { idRecord } from "../../view/workspace";
 import { STEP_LABEL, StepMode, stepModeOf, stepValue, withParamNamed } from "../../view/params";
@@ -34,11 +34,15 @@ export function ParamControls(): React.ReactElement | null {
   const [fields, setFields] = useState(() => idRecord<string>());
   const [runs, setRuns] = useState(() => idRecord<StepMode>());
 
+  /** The value a field held when it took focus, which Escape puts back. */
+  const entered = useRef<number | null>(null);
+
   // Running the same text also installs a new build, without changing the
   // parent's key. Drop local edits and stepping modes for that build too.
   useEffect(() => {
     setFields(idRecord<string>());
     setRuns(idRecord<StepMode>());
+    entered.current = null;
   }, [built]);
 
   const params = Object.entries(built ?? {}).filter(
@@ -108,7 +112,17 @@ export function ParamControls(): React.ReactElement | null {
                 const next = parsed(typed);
                 if (next !== null) write(name, next);
               }}
+              onFocus={() => { entered.current = value; }}
               onKeyDown={(e) => {
+                if (e.key === "Escape") {
+                  // As in every other field: abandon the edit and leave.
+                  e.stopPropagation();
+                  const back = entered.current ?? builtValue;
+                  setFields((f) => idRecord({ ...f, [name]: String(back) }));
+                  write(name, back);
+                  e.currentTarget.blur();
+                  return;
+                }
                 if (value === null || (e.key !== "ArrowUp" && e.key !== "ArrowDown")) return;
                 e.preventDefault();
                 step(name, value, e.key === "ArrowUp" ? 1 : -1);
@@ -119,6 +133,7 @@ export function ParamControls(): React.ReactElement | null {
                 type="button"
                 tabIndex={-1}
                 aria-label={`increase ${name}`}
+                title={`increase ${name}`}
                 disabled={value === null}
                 onClick={() => value !== null && step(name, value, 1)}
               >
@@ -128,6 +143,7 @@ export function ParamControls(): React.ReactElement | null {
                 type="button"
                 tabIndex={-1}
                 aria-label={`decrease ${name}`}
+                title={`decrease ${name}`}
                 disabled={value === null}
                 onClick={() => value !== null && step(name, value, -1)}
               >

@@ -19,7 +19,6 @@ test("a plan starts with explicit independent tile axes, without a canvas gestur
   await page.getByRole("button", { name: "tile", exact: true }).click();
   await expect.poll(async () => (await snapshot(page)).planTiles).toEqual({ Y: [24, 40] });
   await expect(page.getByRole("group", { name: "Y tile", exact: true })).toBeVisible();
-  await expect(page.getByText("New tile grid", { exact: true })).toHaveCount(0);
   const m = page.getByLabel("Y tile M", { exact: true });
   await m.fill("13");
   await m.press("Enter");
@@ -50,19 +49,17 @@ test("a small drag inside a short edge cell keeps the full plan tile", async ({ 
   expect((await snapshot(page)).planTask?.coord[0]).toBe(10);
 });
 
-test("the new tile grid only seeds untiled tensors and a replay ends on retiling", async ({ page }) => {
+test("the studied tensor takes any tile on the canvas, what it reads follows, and a replay ends on retiling", async ({ page }) => {
   await runSource(page, source.replace("Y = matmul(A, B)", "C = matmul(A, B)\nY = relu(C)"));
   await act(page, "setPlanTile", "Y", [24, 40]);
   await act(page, "selectPlanTask", { tensorId: "Y", coord: [0, 0] });
   await act(page, "setInspectorTab", "plan");
-  const summary = page.getByText("New tile grid", { exact: true });
-  await summary.focus();
-  await summary.press("Enter");
-  const slider = page.getByRole("slider", { name: "new tile grid size", exact: true });
-  await slider.focus();
-  await slider.press("End");
-  expect((await snapshot(page)).planTiles.Y).toEqual([24, 40]);
-  await expect(page.getByText("For untiled tensors. Existing plan tiles stay unchanged.")).toBeVisible();
+  await act(page, "setPlanTile", "C", [24, 40]);
+  const onCanvas = page.getByLabel("Y tile N on the canvas", { exact: true });
+  await expect(onCanvas).toHaveValue("40");
+  await onCanvas.fill("37");
+  await onCanvas.press("Enter");
+  expect((await snapshot(page)).planTiles).toEqual({ Y: [24, 37], C: [24, 37] });
   await page.getByRole("button", { name: "replay", exact: true }).click();
   await expect.poll(async () => (await snapshot(page)).replayPlayback).not.toBeNull();
   const m = page.getByLabel("Y tile M", { exact: true });
@@ -72,7 +69,7 @@ test("the new tile grid only seeds untiled tensors and a replay ends on retiling
     const s = (window as unknown as { __TILECONE__: { getState(): State } }).__TILECONE__.getState();
     return s.replayPlayback === null || s.replayPlayback.exiting;
   })).toBe(true);
-  expect((await snapshot(page)).planTiles.Y).toEqual([13, 40]);
+  expect((await snapshot(page)).planTiles.Y).toEqual([13, 37]);
 });
 
 test("a narrow workspace keeps canvas space and source focus without changing panel preferences", async ({ page }) => {

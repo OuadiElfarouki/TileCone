@@ -12,6 +12,7 @@ export type Snapshot = {
   history: number;
   parts: { tensorId: string; box: { lo: number; hi: number }[]; hue?: number }[];
   planTiles: State["planTiles"];
+  axisTiles: State["axisTiles"];
   planTask: State["planTask"];
   resizingTensor: string | null;
   built: boolean;
@@ -25,7 +26,7 @@ export async function snapshot(page: Page): Promise<Snapshot> {
     return JSON.parse(JSON.stringify({
       dslText: s.dslText, draftText: s.draftText, loadError: s.loadError, diagnostics: s.diagnostics,
       viewCfgs: s.viewCfgs, nodeOffsets: s.nodeOffsets, history: s.workspaceHistory.length,
-      parts: s.selection?.parts ?? [], planTiles: s.planTiles, planTask: s.planTask,
+      parts: s.selection?.parts ?? [], planTiles: s.planTiles, axisTiles: s.axisTiles, planTask: s.planTask,
       resizingTensor: s.resizingTensor, built: s.resolved !== null,
       replayPlayback: s.replayPlayback && { visited: s.replayPlayback.visited, paused: s.replayPlayback.paused },
     }));

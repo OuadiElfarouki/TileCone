@@ -133,6 +133,7 @@ describe("family replay in the Plan view", () => {
   /* C is tiled, so Y's tasks have producers upstream, and the replay can follow
      them one level further. */
   it("offers a depth per family, and steps through producer tasks deeper than 1", () => {
+    S().setPlanTile("C", [2, 2]);
     const html = render();
     expect(html).toContain('aria-label="replay depth"');
     expect(html).toMatch(/aria-pressed="true"[^>]*>1<\/button>/);
@@ -155,6 +156,7 @@ describe("family replay in the Plan view", () => {
   });
 
   it("says when a deeper replay steps the inspected task alone, and why", () => {
+    S().setPlanTile("C", [2, 2]);
     // The family's 1024 steps pass the path limit; the inspected task's 64 do not.
     S().setReplayDepth("Y", 2);
     const replay = familyReplay(S().plan!, S().planTask!, { depth: 2, limits: { ...DEFAULT_PLAN_LIMITS, stepPaths: 100 } });

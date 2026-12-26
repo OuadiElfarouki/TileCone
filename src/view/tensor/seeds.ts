@@ -2,6 +2,8 @@
 
 import { graphOutputs, producerNode, ResolvedGraph } from "../../core/graph";
 import { Box } from "../../core/region";
+import { inferredTiles } from "../../core/plan/input-tiles";
+import type { TilePlan } from "../../core/plan/plan";
 import { type CanvasGrid, canvasTile } from "./axis-grid";
 import { planeExtents } from "./tiling";
 import { viewAxes, ViewCfg } from "./tensor-view";
@@ -66,4 +68,21 @@ export function defaultPlanTile(
 ): number[] {
   const shape = resolved.tensors[tensorId].resolved;
   return seedTile(shape, viewCfgs[tensorId], canvasTile(resolved, tensorId, grid));
+}
+
+/**
+ * The tile Plan proposes for an untiled tensor: its own grid when it has one,
+ * else what the tiled tensors downstream read of it, one operation at a time.
+ * With nothing downstream tiled there is nothing to infer from, and the grid
+ * the canvas draws is the starting point.
+ */
+export function proposedPlanTile(
+  resolved: ResolvedGraph,
+  plan: TilePlan | null,
+  tensorId: string,
+  grid: CanvasGrid,
+  viewCfgs: Record<string, ViewCfg> = {}
+): number[] {
+  const inferred = plan?.graph === resolved && !viewCfgs[tensorId]?.tile ? inferredTiles(plan).get(tensorId) : undefined;
+  return inferred ? [...inferred] : defaultPlanTile(resolved, tensorId, grid, viewCfgs);
 }

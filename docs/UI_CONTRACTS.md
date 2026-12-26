@@ -255,11 +255,10 @@ canvas the hint drops below. It is absent where the two readings are the same.
 named the current state did not say what pressing it would do.
 
 ### C5c · Grid controls stay usable on narrow canvases and empty axes
-**Do.** At 760×800 open **New tile grid** in Plan. In a graph with sixteen named sizes,
+**Do.** At 760×800 open **axes**. In a graph with sixteen named sizes,
 scroll the axes list to each end. In Dependencies open the card grid of a slice `E = X[0:0, :]`.
 **Expect.** The panel fits inside the canvas. The wheel scrolls the list and leaves graph zoom
-alone even at the ends, and Ctrl+wheel or a pinch over the panel does not zoom the page (E6).
-Once every produced tensor is tiled, Plan has no grid control to show and draws no box for it. The empty axis is disabled at one and marked empty. Focus starts on
+alone even at the ends, and Ctrl+wheel or a pinch over the panel does not zoom the page (E6). The empty axis is disabled at one and marked empty. Focus starts on
 the first editable field and applying a change preserves the empty axis.
 **Why.** A clipped label or a wheel event taken by the canvas makes the grid hard to edit.
 An empty axis has no cells and must not block valid edits on the other axes.
@@ -615,7 +614,8 @@ vocabulary this UI already uses.
 
 ### F3 · Accent means active, nowhere else
 **Do.** Scan the whole interface for the accent colour (magenta in light, amber in dark).
-**Expect.** It appears only on active controls, focus rings and hot edges. No static text, badge or
+**Expect.** It appears only on active controls, the button that carries out what was entered (**run**, a
+dialog's **apply**), slider handles, focus rings and hot edges. No static text, badge or
 note carries it.
 **Why.** Accent is the one colour reserved for meaning. A static mark wearing it reads as
 clickable - and it must stay outside the categorical data hues so a hot edge is never mistaken for
@@ -623,7 +623,7 @@ a cone.
 
 ### F3a · The third question is typeset as a peer
 **Do.** Open the inspector with a selection. Compare the three section headings.
-**Expect.** **What it is combined with** is set at the same size, weight and ink as **What it
+**Expect.** **Co-access Surface** is set at the same size, weight and ink as **What it
 needs** and **What it feeds**, carries its own legend chip (a dot field), and sits beside them
 rather than among Cost, Reuse and Notes.
 **Why.** Type hierarchy is a claim about rank. The engine holds that entanglement is a third
@@ -969,6 +969,23 @@ both themes.
 **Why.** The palette's contrast and colour-blindness validation is recorded per theme in
 `palette.ts`; a colour added to one theme only silently leaves that validation.
 
+### I1a · One look and one response per kind of control
+**Do.** Hover, hold, Tab to and disable one control of each kind, in both views and both themes. Open
+**axes**, press Escape, open it again and press on a card. Type in a parameter field and press
+Escape. With **move** on, drag a card.
+**Expect.** A button takes the pointer cursor, a darker border on hover and a grey fill while held;
+disabled, it is faded with the default cursor and does not react. An option or toggle in force wears
+the 2px accent frame; the Dependencies/Plan switch alone is filled, because it changes what the whole
+canvas means. A disclosure is a muted label after a ▸ or ▾, ink on hover; a button that drops a panel
+has a ▾ after its label. A field is mono on grey, Enter applies and Escape restores. A slider is a
+hairline and a round handle with a horizontal resize cursor; the cards' are smaller and grey at rest.
+Menus and dropped panels float on a shadow and close on Escape or a press elsewhere. Over a tensor the
+cursor is a crosshair where a drag draws, a pointer where a press picks a plan task and the default on
+a graph input in Plan. A node shows an open hand under **move** and a closed one while it is dragged.
+**Why.** A control is learned once. When the same kind looked or answered differently by section,
+each section had to be tried to find out what it did, and a disabled button that still reacted
+looked broken. The rules live at the top of `styles.css`, so a new control gets them by default.
+
 ### I2 · Panels collapse to rails, and the graph does not notice
 **Do.** Collapse each side panel with `Alt + 1` / `Alt + 2` and by dragging the strip, from a fitted
 view and again after panning and zooming somewhere deliberate. Then resize the window in both states.
@@ -1155,12 +1172,12 @@ what one task reads, what it computes, who supplies it, and what the plan costs,
 card vocabulary rather than adding to it.
 
 ### L1 · The lattice is the plan's, and absence of one is an answer
-**Do.** Enter the Plan view with nothing tiled, then tile a tensor and move the grid slider
-across its range. Compare a produced tensor with a graph input.
+**Do.** Set a grid under Dependencies and enter the Plan view with nothing tiled, then tile a
+tensor. Compare a produced tensor with a graph input.
 **Expect.** Before anything is tiled, every produced tensor shows a faint proposed cover at the
-extents a click would use, and graph inputs show nothing. Opening **New tile grid** and moving its slider changes that
-proposal, since nothing is planned yet. The disclosure explains that existing plan tiles stay unchanged, and disappears when every produced tensor is tiled. A tiled tensor's lattice is its own tiling, and the slider does not
-touch it.
+extents a click would use, and graph inputs show nothing. That cover is the canvas grid until something downstream is tiled, and
+then the tile the downstream tasks read (L5b). A tiled tensor's lattice is its own tiling, and the
+grid does not touch it.
 **Why.** In this view the lines a reader counts are tasks. Showing the display lattice would invite
 counting the wrong thing, and no lattice says "no tasks here", which is the difference between a
 tensor that has producers and one that does not. The proposed cover is what makes the difference
@@ -1209,10 +1226,10 @@ takes a new extent only where the drag leaves its first tile. The last task cove
 tiling. Redrawing in place would move the lattice under a reader mid-study and silently change what
 the numbers mean, so a different tiling is a deliberate act: clear this one, or type the extents.
 
-### L5c · A plan drag always snaps, and the toggle says so
-**Do.** Turn **snap** off under Dependencies, then switch to the Plan view and look at the control.
-Divide a tensor by drawing.
-**Expect.** The snap control is disabled in the Plan view and explains that plan drags always snap.
+### L5c · A plan drag always snaps
+**Do.** Turn **snap** off under Dependencies, then switch to the Plan view and divide a tensor by
+drawing.
+**Expect.** The snap control is absent in the Plan view, where it would have no effect.
 The extents that result are whole cells of the lattice on screen, never the raw pointer extents.
 **Why.** A plan extent is a quantity, not a highlight. `73 x 128`, from wherever a pointer happened
 to stop, is not a tiling anyone chose, and every figure in the view would carry it.
@@ -1220,11 +1237,15 @@ to stop, is not a tiling anyone chose, and every figure in the view would carry 
 ### L5b · Tiling a consumer tiles what it reads
 **Do.** With nothing tiled, click a tile of a tensor whose operation reads another produced tensor.
 **Expect.** Both are tiled, and the Reads section names producer tasks straight away rather than
-reporting that the tensor it reads is not tiled. The added extents appear under **Tiled tensors**
-and can be changed or removed like any other.
+reporting that the tensor it reads is not tiled. The added extents are what one consumer task
+reads: a `matmul` operand takes the task's rows and its whole contracted axis, and a convolution's
+takes the stride and leaves the halo out. They appear under **Tiled tensors**. Retiling the consumer
+moves them along, back through the plan, in one undo step; extents typed for an operand are its own
+and stay. An operand that was fused stays fused while other tasks are inspected.
 **Why.** An untiled tensor is computed inside every task that reads it, so tiling the consumer alone
 would open on a task that recomputes its whole upstream graph and names no producer. Starting from
-one operation per task shows the interface the view is about. It is a default, not a claim:
+one operation per task shows the interface the view is about. A tile taken from the canvas grid
+said nothing about the operation and cut a contracted axis no task reads in parts. It is a default, not a claim:
 removing the family fuses that tensor into the consumer (L9).
 
 ### L6 · The arrows step the task, and only in this view
@@ -1273,7 +1294,7 @@ beside `C`, then **materialize** beside `C` under "Computed in this task".
 recomputed. After clearing it, `Y (1, 0)` reads `A` and `B` (labelled `of C`) and `W`, lists `C`'s
 row band under "Computed in this task", and its FLOPs grow by that band's work. The plan reports 8
 tasks, no dependencies and `C`'s whole FLOPs as recomputed, because two `Y` column tiles compute
-each band of `C`. **materialize** restores the first state. The whole-plan rows stay in the same
+each band of `C`. **materialize** tiles `C` again, at 64 rows and its whole other axis, which is what a `Y` task reads. The whole-plan rows stay in the same
 order throughout. Beside `Y`, a graph output, the button reads **stop writing** instead of **fuse**.
 **Why.** Whether a tensor reaches memory is the one fusion decision a plan makes, and it is made by
 tiling. The recomputed row is the price of fusing and the read and written rows are what it saves;
@@ -1490,12 +1511,14 @@ replaying a whole family: each level is the whole tiles the previous level's pro
 
 
 ### L14 · Plan tile sizes are explicit and independent
-**Do.** Open Plan without touching the canvas. Open **tile tensor**, select a produced tensor and
+**Do.** Open Plan without touching the canvas and type 100 for `M` in the fields at the bottom of the
+canvas. Click a tile of another produced tensor and look at the fields again. Open **tile tensor**, select a produced tensor and
 enter different non-power-of-two extents on its named axes. Apply, edit one axis, abandon another
 with Escape, and try zero. Start replay and edit the tile again.
-**Expect.** Before creation, change **New tile grid**. Untouched axes follow the proposal,
-typed axes keep their drafts and Escape returns each to the grid. This keeps a fresh form
-consistent with a canvas click without losing edits. Creation applies all axes in one edit. Existing axis fields apply on Enter or blur,
+**Expect.** The canvas fields name one tensor: the inspected task's, or the graph's result before any
+task is inspected. Any extent is accepted, not only powers of two, and only that tensor is set; the
+ones it reads follow (L5b). The panel shows the same values. In the form, untouched axes follow the
+proposal, typed axes keep their drafts and Escape returns each to the proposal. Creation applies all axes in one edit. Existing axis fields apply on Enter or blur,
 invalid values stay marked, Escape restores the value, and other axes keep their extents. Edge
 tasks shorten to the remaining elements. Retiling ends the old replay. Scalars need no axis fields.
 **Why.** A planning quantity must be directly editable; a global density slider cannot express

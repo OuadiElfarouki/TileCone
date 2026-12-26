@@ -19,6 +19,7 @@ import { displayedCards } from "../../view/tensor/resize";
 import { activeCanvasTool, focusOperation, graphIsInteractive, involvedTensorIds, layoutMovable } from "../../view/workspace";
 import { TensorCard } from "../card/TensorCard";
 import { GridControls } from "../chrome/GridControls";
+import { StudiedTile } from "../inspector/PlanTileControls";
 import { LayoutControls } from "../chrome/LayoutControls";
 import { ViewModeBar } from "../chrome/ViewModeBar";
 import { useGraphLayout } from "../hooks/useGraphLayout";
@@ -493,7 +494,7 @@ export function GraphView(): React.ReactElement {
         </div>
           {interactive && <LayoutControls onResetLayout={resetLayout} />}
         </div>
-        {interactive && <GridControls />}
+        {interactive && (planView ? <StudiedTile /> : <GridControls />)}
       </div>
     </div>
   );

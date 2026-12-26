@@ -224,7 +224,7 @@ function SourceEditor({ parametersActive }: { parametersActive: boolean }): Reac
         />
       </div>
       <div className="source-actions">
-        <button className="run-btn" onClick={run} disabled={compiling || (!unbuilt && !loadError)}>
+        <button className="run-btn primary" onClick={run} disabled={compiling || (!unbuilt && !loadError)}>
           ▶ run
         </button>
         <ShareButton onTooLong={setShareTooLong} />

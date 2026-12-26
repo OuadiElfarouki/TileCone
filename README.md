@@ -50,8 +50,8 @@ Clicking a "uses per element" figure shades an operand by how many outputs use e
 which shows where a convolution's windows overlap or a `take` reads more than once.
 
 Use **axes** beside the grid slider to set a tile extent for a shared dimension such as `M`.
-In **Plan**, **New tile grid** sets the defaults for untiled tensors. The **tile tensor** form
-follows those defaults until you edit a field. Escape returns that field to the grid.
+In **Plan**, the fields at the bottom of the canvas set the tile of the tensor you are studying, at
+any size. The tensors it is computed from take the tiles its tasks read, unless you set their own.
 A click or drag inside a shortened edge cell keeps the full tile size for the plan.
 
 **Plan** shows what a declared tiling does. Tiling a tensor writes it to memory. A tensor left

@@ -3,7 +3,6 @@
   flex: 1 0 100%; min-width: 0; margin: -3px 0 5px; padding-left: 10px;
   border-left: 2px solid var(--line); font-size: var(--t-small);
 }
-.plan-laws > summary { cursor: pointer; color: var(--accent); }
 .plan-laws-head { margin-top: 4px; font: 600 var(--t-small)/1.5 var(--mono); color: var(--muted); }
 .plan-laws-note { margin: 1px 0 2px; }
 .plan-laws .plan-laws-rows { font-size: var(--t-small); }

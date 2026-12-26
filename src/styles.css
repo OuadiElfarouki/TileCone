@@ -1,4 +1,8 @@
 :root {
+  /* Scrollbars, spinners and open select lists are the browser's to draw. */
+  color-scheme: light;
+  /* Behind a dialog. Black in both themes: a wash of ink would light a dark page up. */
+  --backdrop: rgba(0, 0, 0, 0.35);
   --bg: #f6f7f9;
   --panel: #ffffff;
   --ink: #1b1e24;
@@ -62,6 +66,7 @@
   --dim-soft: 0.5;
 }
 :root[data-theme="dark"] {
+    color-scheme: dark;
     --bg: #15171b;
     --panel: #1c1f24;
     --ink: #dde1e8;
@@ -106,10 +111,16 @@ button, select, input {
   border-radius: var(--r);
   padding: 2px 8px;
 }
+/* Anything typed or picked from a list is mono on the page's grey, so a field
+   reads as a field wherever it sits. */
+select, input { background: var(--bg); font: var(--t-small)/1.5 var(--mono); }
 button { cursor: pointer; }
 /* Hover is neutral so that accent means *active* and nothing else. When hover
    also went accent, a hovered chip and a live one were the same mark. */
-button:hover { border-color: var(--muted); }
+button:hover:where(:not(:disabled)) { border-color: var(--muted); }
+/* A small button sets its own face: a heading it sits in would lend it mono,
+   muted text, and the same button would look different in every section. */
+button.mini { padding: 0 6px; font: 400 var(--t-small)/1.45 var(--sans); color: var(--ink); }
 /* Active is a frame, not a fill. Everything else in this UI is drawn --
    hairlines, outlined swatches, stroke-weight cone edges, a 2px outline on the
    selected card -- and filled chrome slabs were the only place that broke, in
@@ -121,7 +132,50 @@ button.on {
   border-color: var(--accent);
   box-shadow: inset 0 0 0 1px var(--accent);
 }
-button.mini { padding: 0 6px; font-size: var(--t-small); }
+/* The one button that carries out what was entered: run, and a dialog's apply. */
+button.primary:not(:disabled) { color: var(--accent); border-color: var(--accent); font-weight: 600; }
+/* Their border already wears the accent, so these answer the pointer with a wash. */
+button:is(.on, .primary):hover { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+button:active:not(:disabled) { background: color-mix(in srgb, var(--ink) 10%, var(--panel)); }
+
+/* One slider: a hairline track and a round handle, with the arrows of the one
+   direction it moves in, since the canvas behind most of them wears the grab
+   hand. The ring parts the handle from the track at rest, and tints while the
+   slider is pointed at, focused or dragged. */
+input[type="range"] {
+  --ring: var(--ring-rest, var(--panel));
+  appearance: none; -webkit-appearance: none; height: 16px; margin: 0; padding: 0;
+  border: 0; background: transparent; cursor: ew-resize;
+}
+input[type="range"]:is(:hover, :focus-visible) { --ring: color-mix(in srgb, var(--accent) 30%, var(--panel)); }
+input[type="range"]:active { --ring: color-mix(in srgb, var(--accent) 50%, var(--panel)); }
+input[type="range"]::-webkit-slider-runnable-track { height: 1px; background: var(--muted); }
+input[type="range"]::-webkit-slider-thumb {
+  appearance: none; -webkit-appearance: none;
+  width: var(--thumb, 13px); height: var(--thumb, 13px); margin-top: calc((1px - var(--thumb, 13px)) / 2);
+  border: 0; border-radius: 50%; background: var(--thumb-ink, var(--accent));
+  box-shadow: 0 0 0 3px var(--ring);
+}
+input[type="range"]::-moz-range-track,
+input[type="range"]::-moz-range-progress { height: 1px; background: var(--muted); }
+input[type="range"]::-moz-range-thumb {
+  width: var(--thumb, 13px); height: var(--thumb, 13px);
+  border: 0; border-radius: 50%; background: var(--thumb-ink, var(--accent));
+  box-shadow: 0 0 0 3px var(--ring);
+}
+
+/* Unavailable looks and feels the same everywhere: faded, with no response to
+   the pointer. */
+:is(button, select, input):disabled { opacity: .4; cursor: default; }
+
+/* A disclosure is a quiet label behind a small triangle, both ink when pointed
+   at, whether it is a native `details` or a `Fold` heading. */
+summary { cursor: pointer; list-style: none; color: var(--muted); }
+summary::-webkit-details-marker { display: none; }
+summary::before { content: "\25B8"; margin-right: 5px; }
+details[open] > summary::before { content: "\25BE"; }
+summary:hover { color: var(--ink); }
+
 button.mini.danger:hover, button.mini.danger:focus-visible { color: var(--err); border-color: var(--err); }
 button.copy-failed { color: var(--err); border-color: var(--err); }
 .muted { color: var(--muted); }
@@ -162,7 +216,7 @@ button.copy-failed { color: var(--err); border-color: var(--err); }
 .shortcut-backdrop {
   position: fixed; inset: 0; z-index: 100;
   display: grid; place-items: center; padding: 20px;
-  background: color-mix(in srgb, var(--ink) 30%, transparent);
+  background: var(--backdrop);
 }
 .shortcut-dialog {
   width: min(960px, 100%); max-height: calc(100vh - 40px); overflow: auto;
@@ -356,12 +410,12 @@ kbd {
 .side-divider { height: 1px; margin: 14px 12px 0; background: var(--line); }
 .operations-heading {
   display: flex; align-items: center; justify-content: space-between; gap: 8px;
-  padding: 11px 12px 4px; cursor: pointer; list-style: none;
+  padding: 11px 12px 4px;
 }
-.operations-heading::-webkit-details-marker { display: none; }
-.operations-heading::before { content: "▸"; color: var(--muted); }
-.operations-section[open] > .operations-heading::before { content: "▾"; }
-.operations-heading .panel-title { flex: 1; }
+/* The gap stands in for the marker's margin, and the panel clips an outer ring. */
+.operations-heading::before { margin-right: 0; }
+.operations-heading:focus-visible { outline-offset: -2px; }
+.operations-heading .panel-title { flex: 1; color: var(--ink); }
 .operations-pending {
   color: var(--muted); font-size: var(--t-micro); letter-spacing: .06em;
   text-transform: uppercase;
@@ -450,7 +504,6 @@ textarea.source {
 .param-stepper button:first-child { border-radius: var(--r) var(--r) 0 0; border-bottom: 0; }
 .param-stepper button:last-child { border-radius: 0 0 var(--r) var(--r); }
 .param-stepper button:hover:not(:disabled) { color: var(--ink); }
-.param-stepper button:disabled { opacity: .4; cursor: default; }
 .param-step { min-width: 4ch; color: var(--muted); font: var(--t-micro)/1 var(--mono); }
 .syntax-comment { color: var(--syntax-comment); }
 /* Border and padding are not repeated here: they are part of the shared
@@ -460,13 +513,12 @@ textarea.source {
   background: transparent; color: transparent; caret-color: var(--ink);
 }
 textarea.source::selection { background: color-mix(in srgb, var(--accent) 24%, transparent); }
-textarea.source:focus { outline: none; border-color: var(--accent); }
-textarea.source.error-state { border-color: var(--err); }
+/* Inside the border: the editor's frame clips anything drawn beyond it. */
+textarea.source:focus-visible { outline-offset: -2px; }
+textarea.source.error-state { border-color: var(--err); outline-color: var(--err); }
 .source-actions { display: flex; align-items: center; gap: 8px; flex: none; }
 .share-btn { flex: none; }
 .run-btn { font-weight: 600; padding: 3px 12px; }
-.run-btn:not(:disabled) { color: var(--accent); border-color: var(--accent); }
-.run-btn:disabled { opacity: 0.45; cursor: default; }
 .source-status { font-size: var(--t-small); min-width: 0; overflow: hidden; }
 .source-status .ok { color: var(--muted); }
 .source-status .error { white-space: normal; }
@@ -562,32 +614,10 @@ textarea.source.error-state { border-color: var(--err); }
   padding: 3px 9px; pointer-events: auto;
   border: 1px solid var(--line); border-radius: var(--r); background: var(--panel);
 }
-.grid-controls button:disabled { opacity: .4; cursor: default; }
-/* The canvas behind this slider wears the grab hand for panning, so the slider
-   takes the arrows of the one direction it moves in. The handle's ring is the
-   panel's colour at rest, which parts it from the track, and tints when the
-   slider is pointed at, focused or dragged. */
-.grid-controls input[type="range"] {
-  --ring: var(--panel);
-  appearance: none; -webkit-appearance: none; width: 92px; height: 16px; margin: 0; padding: 0;
-  border: 0; background: transparent; accent-color: var(--accent); cursor: ew-resize;
-}
+.grid-controls input[type="range"] { width: 80px; }
 /* Room for `auto · 16–128`, so the slider stays under the pointer as the label
    changes during a drag. */
 .grid-controls .tile-settled { min-width: 13ch; }
-.grid-controls input[type="range"]:is(:hover, :focus-visible) { --ring: color-mix(in srgb, var(--accent) 30%, var(--panel)); }
-.grid-controls input[type="range"]:active { --ring: color-mix(in srgb, var(--accent) 50%, var(--panel)); }
-.grid-controls input[type="range"]::-webkit-slider-runnable-track { height: 1px; background: var(--muted); }
-.grid-controls input[type="range"]::-webkit-slider-thumb {
-  appearance: none; -webkit-appearance: none; width: 13px; height: 13px; margin-top: -6px;
-  border: 0; border-radius: 50%; background: var(--accent);
-  box-shadow: 0 0 0 3px var(--ring);
-}
-.grid-controls input[type="range"]::-moz-range-track { height: 1px; background: var(--muted); }
-.grid-controls input[type="range"]::-moz-range-thumb {
-  width: 13px; height: 13px; border: 0; border-radius: 50%; background: var(--accent);
-  box-shadow: 0 0 0 3px var(--ring);
-}
 /* The view in force and what a press does in it, at the top of the canvas the
    press lands on. The two views give a drag two meanings, so this is read
    before every gesture rather than looked up in a panel. Only the switch takes
@@ -634,8 +664,6 @@ textarea.source.error-state { border-color: var(--err); }
   display: inline-flex; align-items: center; gap: 4px; flex: none; padding: 3px 6px;
   pointer-events: auto; border: 1px solid var(--line); border-radius: var(--r); background: var(--panel);
 }
-.shape-reading button { border-color: transparent; color: var(--muted); }
-.shape-reading button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
 /* What plays on the cards, controlled beside them: a replay's transport,
    on a line of its own. */
 .canvas-controls-slot { flex: 1 0 100%; display: flex; min-width: 0; pointer-events: none; }
@@ -652,7 +680,6 @@ textarea.source.error-state { border-color: var(--err); }
   display: inline-flex; align-items: center; gap: 4px; flex: none; pointer-events: auto;
 }
 .zoom-controls button { min-width: 28px; padding: 2px 8px; background: var(--panel); }
-.zoom-controls button:disabled { opacity: .4; cursor: default; }
 .zoom-controls span {
   min-width: 42px; padding-left: 3px; color: var(--muted);
   font: var(--t-small)/1.4 var(--mono);
@@ -707,7 +734,7 @@ textarea.source.error-state { border-color: var(--err); }
   color: var(--ink); opacity: 0.24; cursor: pointer;
   transition: opacity 90ms linear, color 90ms linear;
 }
-.expand-btn:hover, .expand-btn:focus-visible { color: var(--accent); opacity: 1; }
+.expand-btn:hover, .expand-btn:focus-visible { opacity: 1; }
 
 .card-slot { position: absolute; cursor: default; }
 .card-slot.dim { opacity: var(--dim); }
@@ -724,7 +751,9 @@ textarea.source.error-state { border-color: var(--err); }
 .graph-canvas.move-tool .card-slot:hover,
 .graph-canvas.move-tool .op-node:hover { opacity: 1; }
 .card-slot:has(> .tensor-card.setting-up) { opacity: 1; }
-.card-slot.moving, .op-node.moving { cursor: grabbing; }
+/* Under the canvas class, or the tool's open hand above would outrank it. */
+.graph-canvas .card-slot.moving,
+.graph-canvas .op-node.moving { cursor: grabbing; }
 .graph-canvas.move-tool .tensor-card > *,
 .graph-canvas.move-tool .op-node > * { pointer-events: none; }
 /* Pointer capture keeps the pan alive across nodes; keep its cursor equally
@@ -786,33 +815,14 @@ textarea.source.error-state { border-color: var(--err); }
    would put its opaque canvas back over the edge layer. */
 .tc-slider { display: flex; align-items: center; gap: 5px; font-size: var(--t-small); color: var(--muted); }
 .tc-slider input { flex: 1; padding: 0; }
+/* The common slider, smaller and grey at rest: a graph shows many at once, and
+   an accent handle is how a card says a replay is moving it (`following`). */
 .tc-slider input[type="range"] {
-  appearance: none; -webkit-appearance: none;
-  min-width: 0; width: 0; height: 18px; margin: 0;
-  border: 0; background: transparent; cursor: ew-resize;
+  --thumb: 9px; --thumb-ink: var(--muted); --ring-rest: transparent;
+  min-width: 0; width: 0; height: 18px;
 }
-.tc-slider input[type="range"]::-webkit-slider-runnable-track {
-  height: 1px; background: var(--muted); border-radius: 1px;
-}
-.tc-slider input[type="range"]::-webkit-slider-thumb {
-  appearance: none; -webkit-appearance: none;
-  width: 9px; height: 9px; margin-top: -4px;
-  border: 0; border-radius: 50%; background: var(--muted);
-}
-.tc-slider input[type="range"]::-moz-range-track,
-.tc-slider input[type="range"]::-moz-range-progress {
-  height: 1px; background: var(--muted); border-radius: 1px;
-}
-.tc-slider input[type="range"]::-moz-range-thumb {
-  width: 9px; height: 9px;
-  border: 0; border-radius: 50%; background: var(--muted);
-}
-.tc-slider input[type="range"]:is(:hover, :focus-visible, :active)::-webkit-slider-thumb { background: var(--accent); }
-.tc-slider input[type="range"]:is(:hover, :focus-visible, :active)::-moz-range-thumb { background: var(--accent); }
-/* A replay is moving this slider. */
-.tc-slider.following input[type="range"]::-webkit-slider-thumb { background: var(--accent); }
-.tc-slider.following input[type="range"]::-moz-range-thumb { background: var(--accent); }
-.tc-slider input[type="range"]:focus-visible { outline-width: 1px; }
+.tc-slider input[type="range"]:is(:hover, :focus-visible, :active),
+.tc-slider.following input[type="range"] { --thumb-ink: var(--accent); }
 .tc-slider-val { min-width: 18px; text-align: right; }
 .tc-tile-position { height: 20px; }
 .tc-tile-position input { flex: 0 1 60px; min-width: 0; width: 60px; height: 18px; font-size: var(--t-small); }
@@ -848,8 +858,8 @@ textarea.source.error-state { border-color: var(--err); }
 .card-slot.blocked .tc-canvas-wrap canvas { outline: calc(2px / var(--view-scale, 1)) solid var(--warn-ink); }
 /* The padding is the form's, so every press inside the box lands on the form
    and only the backdrop is the dialog element itself. */
-.card-dialog { width: 300px; max-width: calc(100vw - 40px); padding: 0; color: var(--ink); background: var(--card-surface); border: 1px solid var(--line); border-radius: 6px; }
-.card-dialog::backdrop { background: rgb(0 0 0 / 25%); }
+.card-dialog { width: 300px; max-width: calc(100vw - 40px); padding: 0; color: var(--ink); background: var(--panel); border: 1px solid var(--card-line); border-radius: var(--r-pop); box-shadow: var(--shadow-pop); }
+.card-dialog::backdrop { background: var(--backdrop); }
 .card-dialog form { display: grid; gap: 12px; padding: 18px; }
 .card-dialog label { font-size: var(--t-small); }
 .card-dialog-field { display: flex; align-items: center; gap: 6px; margin-top: 8px; }
@@ -867,7 +877,7 @@ textarea.source.error-state { border-color: var(--err); }
 }
 .tc-resize-handle.top { cursor: nesw-resize; }
 .tc-resize-handle.bottom { cursor: nwse-resize; }
-.tc-resize-handle:hover, .tc-resize-handle:focus-visible { border-color: var(--accent); background: var(--accent); }
+.tc-resize-handle:is(:hover, :focus-visible, :active:not(:disabled)) { border-color: var(--accent); background: var(--accent); }
 .graph-canvas.move-tool .tensor-card > .tc-canvas-wrap:has(.tc-resize-handle) { pointer-events: auto; }
 .graph-canvas.move-tool .tc-canvas-wrap:has(.tc-resize-handle) canvas { pointer-events: none; }
 .options-info { padding: 4px 8px; color: var(--muted); font-size: var(--t-small); }
@@ -983,7 +993,7 @@ textarea.source.error-state { border-color: var(--err); }
 }
 .cone-bar i { display: block; height: 100%; }
 .cone-flag {
-  display: block; margin-top: 3px; color: var(--accent);
+  display: block; margin-top: 3px; color: var(--ink);
   font-size: var(--t-micro); line-height: 1.5;
 }
 .cone-row .copy-exprs { margin-left: auto; opacity: 0; transition: opacity .12s; }
@@ -1016,12 +1026,10 @@ textarea.source.error-state { border-color: var(--err); }
 .ins-title { margin-bottom: 4px; color: var(--muted); font: 600 var(--t-body)/1.3 var(--mono); }
 /* Headings that pair a name with an action become a row; the rest stay text. */
 .ins-title.with-action { display: flex; align-items: baseline; justify-content: space-between; gap: 5px; }
-.ins-title.with-action .mini { font-weight: 400; }
 .ins-title-actions { display: inline-flex; align-items: baseline; gap: 4px; }
 
 /* A section's explanation, opened from the "?" in its heading. */
 .explain-toggle { min-width: 20px; padding: 0 5px; }
-.explain-toggle[aria-expanded="true"] { color: var(--accent); border-color: var(--accent); }
 .hint.explain {
   margin: 4px 0 6px; padding: 5px 8px; border-left: 2px solid var(--line);
   font-size: var(--t-small); line-height: 1.55;
@@ -1064,6 +1072,7 @@ textarea.source.error-state { border-color: var(--err); }
   display: flex; align-items: flex-start; gap: 8px; padding: 6px 3px; border-radius: var(--r);
   border: 1px solid transparent; border-bottom: 1px solid var(--line); cursor: pointer;
 }
+.box-row:has(.box-pin:disabled) { cursor: default; }
 .box-row:hover { background: var(--bg); }
 .box-row.active { background: var(--bg); border-color: var(--muted); }
 .box-row.pinned { border-color: var(--accent); }
@@ -1071,9 +1080,10 @@ textarea.source.error-state { border-color: var(--err); }
    while included and goes hollow when excluded. */
 .box-row .vis-toggle {
   flex: none; width: 12px; height: 12px; margin-top: 2px; padding: 0;
-  border: 1px solid var(--muted); border-radius: var(--r); cursor: pointer;
+  border: 1px solid var(--muted); border-radius: var(--r);
 }
-.box-row .vis-toggle:disabled { opacity: 0.4; cursor: default; }
+/* Its border is the tile's hue, so the pointer is answered around it. */
+.box-row .vis-toggle:hover:not(:disabled) { box-shadow: 0 0 0 2px color-mix(in srgb, var(--muted) 45%, transparent); }
 .box-row .box-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
 .box-row .box-label { font-size: var(--t-small); color: var(--muted); }
 .box-row .box-label b { font-size: var(--t-base); color: var(--ink); }
@@ -1081,7 +1091,8 @@ textarea.source.error-state { border-color: var(--err); }
   align-self: flex-start; max-width: 100%; padding: 0; border: 0;
   background: transparent; text-align: left;
 }
-.box-row .box-pin:disabled { opacity: 1; cursor: default; }
+.box-row .box-pin:disabled { opacity: 1; }
+.box-row .box-pin:active:not(:disabled) { background: transparent; }
 /* Under the range it was, and set like it, so the two read against each other. */
 .box-row .box-was { padding-left: 7px; color: var(--muted); font: var(--t-small)/1.2 var(--mono); overflow-wrap: anywhere; }
 .box-row.hidden-cone .box-body { opacity: var(--dim-soft); }
@@ -1111,7 +1122,7 @@ textarea.source.error-state { border-color: var(--err); }
 .axis-table .boundary.on { color: var(--warn-ink); }
 .axis-extent {
   width: 3.8em; padding: 1px 3px; border-radius: var(--r); text-align: right;
-  background: var(--bg); color: var(--muted); font: inherit;
+  color: var(--muted);
 }
 /* A tile the tensor owns reads as ink; the canvas default reads as muted. */
 .axis-extent.own { color: var(--ink); }
@@ -1126,11 +1137,9 @@ textarea.source.error-state { border-color: var(--err); }
   margin: 0 0 4px; padding-left: 8px; font-size: var(--t-body); line-height: 1.5; color: var(--ink);
   text-wrap: pretty;
 }
-/* One line per constraint; the marker sits at the end so the op chips align. */
-.notes-list summary { cursor: pointer; list-style: none; }
-.notes-list summary::-webkit-details-marker { display: none; }
-.notes-list summary::after { content: " ▸"; color: var(--muted); }
-.notes-list details[open] > summary::after { content: " ▾"; }
+/* A constraint is the finding itself, so its line stays ink. */
+.notes-list summary { color: var(--ink); }
+.notes-list summary:not(:hover)::before { color: var(--muted); }
 .notes-list details > p { margin: 3px 0 6px; line-height: 1.62; color: var(--muted); }
 .notes-list li.severity-1 { border-left: 1px solid var(--muted); }
 .notes-list li.severity-2 { border-left: 2px solid var(--warn-ink); }
@@ -1213,7 +1222,6 @@ textarea.source.error-state { border-color: var(--err); }
 /* Occasional actions behind ⋯ or a right-click: the same floating surface as
    the example picker, at fixed coordinates so a scrolling panel cannot clip it. */
 .options-trigger { padding: 0 5px; line-height: 1.2; }
-.options-trigger.on { color: var(--accent); border-color: var(--accent); }
 .options-menu {
   position: fixed; z-index: 40; min-width: 168px;
   margin: 0; padding: 3px; list-style: none;
@@ -1238,8 +1246,9 @@ textarea.source.error-state { border-color: var(--err); }
   font: var(--t-small)/1.4 var(--mono); cursor: pointer;
 }
 .options-value:hover, .options-value:focus-visible { background: var(--bg); outline: none; }
-.options-value.on { color: var(--accent); border-color: var(--accent); cursor: default; }
-.options-value[aria-disabled="true"] { color: var(--muted); opacity: 0.55; cursor: not-allowed; }
+.options-value.on, .options-value.on:hover { background: transparent; color: var(--accent); border-color: var(--accent); cursor: default; }
+.options-value[aria-disabled="true"] { color: var(--muted); opacity: 0.55; cursor: default; }
+.options-value[aria-disabled="true"]:hover { background: transparent; border-color: var(--line); }
 .options-separator { height: 1px; margin: 3px 4px; background: var(--line); }
 
 /* ---------------- plan view ---------------- */
@@ -1259,7 +1268,6 @@ textarea.source.error-state { border-color: var(--err); }
   padding: 1px 5px; border-radius: var(--r); background: var(--bg);
   font: var(--t-body)/1.4 var(--mono); color: var(--ink); border: 1px solid transparent;
 }
-.plan-task:hover, .plan-task:focus-visible { border-color: var(--accent); }
 
 .plan-demand { padding: 5px 0; }
 .plan-demand + .plan-demand { border-top: 1px dashed var(--line); }
@@ -1294,9 +1302,7 @@ textarea.source.error-state { border-color: var(--err); }
 .verdict.over { color: var(--err); }
 
 .plan-step-nav { display: flex; align-items: center; gap: 4px; margin: 4px 0 2px; }
-/* Accent, as the grid slider is: the browser's default blue would read as the
-   needs fill the cards use for the step. */
-.plan-step-nav input[type="range"] { flex: 1 1 auto; min-width: 0; accent-color: var(--accent); }
+.plan-step-nav input[type="range"] { flex: 1 1 auto; min-width: 0; }
 .plan-step-where { margin: 2px 0; font-size: var(--t-body); font-variant-numeric: tabular-nums; }
 /* Slices listed in a sentence break between slices, never inside one. */
 .plan-steps-slices code { white-space: nowrap; }
@@ -1355,10 +1361,10 @@ textarea.source.error-state { border-color: var(--err); }
 /* A section heading that opens its section, set as the other headings are. */
 .fold-toggle {
   display: inline-flex; align-items: baseline; gap: 5px; padding: 0; border: 0; background: none;
-  color: inherit; font: inherit; text-align: left; cursor: pointer;
+  color: inherit; font: inherit; text-align: left;
 }
 .fold-toggle:hover { color: var(--ink); }
-.fold-mark { color: var(--accent); }
+.fold-toggle:active:not(:disabled) { background: none; }
 .fold-note { color: var(--muted); font: 400 var(--t-small)/1.4 var(--sans); white-space: nowrap; }
 .plan-total-head {
   display: flex; align-items: baseline; justify-content: space-between;
@@ -1382,17 +1388,17 @@ textarea.source.error-state { border-color: var(--err); }
 .plan-matrix-label { font-size: var(--t-micro); margin-bottom: 2px; }
 .plan-matrix { display: block; max-width: 100%; }
 .plan-matrix-row { fill: transparent; }
-.plan-matrix g:hover .plan-matrix-row { fill: color-mix(in srgb, var(--accent) 12%, transparent); }
+.plan-matrix g { cursor: pointer; }
+.plan-matrix g:hover .plan-matrix-row:not(.current) { fill: color-mix(in srgb, var(--ink) 9%, transparent); }
 .plan-matrix-row.current { fill: color-mix(in srgb, var(--accent) 18%, transparent); }
 
 .plan-producer-pages { display: flex; align-items: center; gap: 8px; }
 /* The replay's depth and slices sit under the family heading they apply to. */
 .plan-replay-depth { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; margin: 2px 0 6px; }
-.plan-replay-depth button:disabled { opacity: .4; cursor: default; }
 /* The tasks followed to reach the inspected one, above its heading. */
 .plan-trail { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; margin-bottom: 4px; font-size: var(--t-small); }
 .plan-lineage-level + .plan-lineage-level { margin-top: 6px; }
 .plan-lineage-head { font-size: var(--t-micro); text-transform: uppercase; letter-spacing: .06em; }
 /* Replay stepping shares the card sliders' look (.tc-slider). */
 .plan-replay-controls { margin: 2px 0 4px; }
-.cone-more > summary { cursor: pointer; color: var(--muted); font-size: var(--t-body); padding: 4px 0; }
+.cone-more > summary { font-size: var(--t-body); padding: 4px 0; }

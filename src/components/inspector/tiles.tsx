@@ -127,7 +127,7 @@ export function RegionEditor({ edit, activeTensorId, onSelectGroup, coneExprs }:
           >
             {groups.length > 1 && (
               <div className="tile-group-head">
-                <button className="mini" aria-pressed={group.tensorId === activeTensorId}
+                <button className={`mini${group.tensorId === activeTensorId ? " on" : ""}`} aria-pressed={group.tensorId === activeTensorId}
                   onClick={() => onSelectGroup(group.tensorId)}
                   title="analyse this tensor's enabled tiles together">
                   <b>{resolved.tensors[group.tensorId].name}</b>

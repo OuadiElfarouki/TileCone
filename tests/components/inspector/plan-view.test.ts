@@ -51,6 +51,30 @@ describe("planning from the canvas", () => {
     expect(S().planSupply!.producerGroups.length).toBeGreaterThan(0);
   });
 
+  it("tiles what a tensor reads from its own tile, and keeps that in step when it changes", () => {
+    S().setPlanTileAt("Y", [4, 4], [9, 2]);
+    // A task of Y reads four rows of C and the whole contracted axis.
+    const k = S().resolved!.tensors.C.resolved[1];
+    expect(S().planTiles.C).toEqual([4, k]);
+    S().setPlanTile("Y", [5, 3]);
+    expect(S().planTiles).toEqual({ Y: [5, 3], C: [5, k] });
+    // One edit, one undo step.
+    S().undoWorkspace();
+    expect(S().planTiles).toEqual({ Y: [4, 4], C: [4, k] });
+    // Extents chosen for C are C's own from then on.
+    S().setPlanTile("C", [2, 2]);
+    S().setPlanTile("Y", [8, 4]);
+    expect(S().planTiles).toEqual({ Y: [8, 4], C: [2, 2] });
+  });
+
+  it("keeps a fused operand fused while other tasks are inspected", () => {
+    S().setPlanTileAt("Y", [4, 4], [9, 2]);
+    S().setPlanTile("C", null);
+    S().planTaskAt("Y", [0, 0]);
+    expect(Object.keys(S().planTiles)).toEqual(["Y"]);
+    expect(S().planTask!.coord).toEqual([0, 0]);
+  });
+
   it("fuses an operand whose tiling is cleared into the tasks that read it", () => {
     S().setPlanTileAt("Y", [4, 4], [9, 2]);
     S().setPlanTile("C", null);
