@@ -12,6 +12,7 @@ import { BaseGraphLayout, readNodeKey } from "../view/graph/graph-scene";
 import { NodeOffset, NodeOffsets } from "../view/graph/node-layout";
 import { planesOf } from "../view/tensor/seeds";
 import { defaultViewCfg, remapped, ViewCfg, viewCfgFits } from "../view/tensor/tensor-view";
+import { carriedAxisTiles } from "../view/tensor/axis-grid";
 import { graphScale, isGridTile } from "../view/tensor/tiling";
 import { idRecord, MAX_NODE_OFFSET, operationForTensor, withHues } from "../view/workspace";
 import { planRestoreArtifact } from "../worker/analysis-jobs";
@@ -32,7 +33,7 @@ export function loadResolvedGraph(
   | "perBox" | "focusedBox" | "pinnedBox" | "editBox" | "viewCfgs" | "preview" | "graphPx"
   | "hiddenBoxes" | "analysisGroup" | "workspaceHistory" | "nodeOffsets"
   | "planTiles" | "planSteps" | "sweep" | "planEvaluation" | "replayJob" | "planTask" | "plan" | "planSupply" | "keptPlans" | "planTrail" | "lineageFocus" | "planStep"
-  | "replayPlayback" | "reuseLens" | "replayDepth" | "placementCarry" | "resizingTensor"
+  | "replayPlayback" | "reuseLens" | "replayDepth" | "placementCarry" | "resizingTensor" | "axisTiles"
 > {
   const viewCfgs = Object.create(null) as Record<string, ViewCfg>;
   for (const t of Object.values(resolved.tensors)) viewCfgs[t.id] = defaultViewCfg(t.resolved);
@@ -63,6 +64,7 @@ export function loadResolvedGraph(
     replayDepth: idRecord<number>(),
     preview: null,
     viewCfgs,
+    axisTiles: idRecord<number>(),
     graphPx: worker?.graphPx ?? graphScale(planesOf(resolved)),
     // A plan names tensors and tile coordinates in one graph, as the selection
     // does, and a kept plan's totals were measured on this graph alone.
@@ -145,18 +147,19 @@ export function installedDSLState(
   graph: Graph,
   resolved: ResolvedGraph,
   worker?: { graphId: number; layout: BaseGraphLayout; graphPx: number },
-  previous?: Pick<State, "graph" | "viewCfgs" | "dslText">,
+  previous?: Pick<State, "graph" | "viewCfgs" | "axisTiles" | "dslText">,
   warnings: CompilerDiagnostic[] = []
 ): Partial<State> {
   const base = loadResolvedGraph(graph, resolved, worker);
   /* A run that changed only sizes keeps the workspace the reader arranged:
-     each card's view here, and the placement of every node, which the canvas
+     each card's view and the grid here, and the placement of every node, which the canvas
      carries over once it has the new layout to measure against. The selection
      and the plan are still reset - their coordinates belong to the old sizes.
      Building the very text already built is a reload, and starts fresh. */
   if (previous?.graph && previous.dslText !== text && sameStructure(previous.graph, graph)) {
     for (const t of Object.values(resolved.tensors))
       base.viewCfgs[t.id] = carriedViewCfg(t.resolved, previous.viewCfgs[t.id]);
+    base.axisTiles = carriedAxisTiles(resolved, previous.axisTiles);
     base.placementCarry = true;
   }
   const exampleIndex = EXAMPLES.findIndex((example) => example.dsl === text);
@@ -343,6 +346,7 @@ export function restoredWorkspaceState(
     direction: workspace.direction,
     showEntangled: workspace.showEntangled ?? false,
     gridTile: workspace.gridTile,
+    axisTiles: carriedAxisTiles(resolved, workspace.axisTiles ?? {}),
     snapToGrid: workspace.snapToGrid,
     axisMode: workspace.axisMode,
     nodeOffsets: checkedOffsets,

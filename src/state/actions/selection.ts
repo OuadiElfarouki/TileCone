@@ -2,7 +2,7 @@ import { executeQuery } from "../../core/executor";
 import { hasUnitStride } from "../../core/coordinates";
 import { addPart, Box, Region, sameBox, subtractFromParts, translatePart } from "../../core/region";
 import { nudgeDelta } from "../../view/tensor/grid";
-import { displayTile } from "../../view/tensor/tiling";
+import { canvasTile } from "../../view/tensor/axis-grid";
 import { nudgeBoxes } from "../../view/tensor/movement";
 import { viewAxes } from "../../view/tensor/tensor-view";
 import { gestureTile, tileFits, tileSpanAt } from "../../view/tensor/tile-spec";
@@ -164,9 +164,10 @@ export const selectionActions = (set: SetState, get: GetState): Pick<
     moveParts(get, set, record, (box, shape, state) => {
       if (!Number.isSafeInteger(axis) || axis < 0 || axis >= shape.length ||
           (sign !== -1 && sign !== 1) || !Number.isSafeInteger(multiplier) || multiplier < 1) return box;
-      const cfg = state.viewCfgs[state.selection!.parts[keyboardTile(state)!].tensorId];
+      const tensorId = state.selection!.parts[keyboardTile(state)!].tensorId;
+      const cfg = state.viewCfgs[tensorId];
       const units = state.snapToGrid
-        ? gestureTile(shape, cfg, displayTile(shape, state.gridTile))
+        ? gestureTile(shape, cfg, canvasTile(state.resolved!, tensorId, state))
         : shape.map(() => 1);
       // Non-contiguous axes keep the existing clamped translation policy.
       if (!hasUnitStride(shape, axis)) {

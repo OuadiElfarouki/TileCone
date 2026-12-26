@@ -34,6 +34,22 @@ test("a plan starts with explicit independent tile axes, without a canvas gestur
   expect((await snapshot(page)).planTiles.Y).toEqual([13, 40]);
 });
 
+test("a small drag inside a short edge cell keeps the full plan tile", async ({ page }) => {
+  await act(page, "setAxisTile", "M", 24);
+  await act(page, "setInspectorTab", "plan");
+  const canvas = page.locator('[data-tensor="C"] canvas').first();
+  await expect(canvas).toBeVisible();
+  const bounds = (await canvas.boundingBox())!;
+  const x = bounds.x + bounds.width * 0.275;
+  const y = bounds.y + bounds.height * 0.96;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x, y + 2);
+  await page.mouse.up();
+  await expect.poll(async () => (await snapshot(page)).planTiles.C).toEqual([24, 16]);
+  expect((await snapshot(page)).planTask?.coord[0]).toBe(10);
+});
+
 test("the new tile grid only seeds untiled tensors and a replay ends on retiling", async ({ page }) => {
   await runSource(page, source.replace("Y = matmul(A, B)", "C = matmul(A, B)\nY = relu(C)"));
   await act(page, "setPlanTile", "Y", [24, 40]);

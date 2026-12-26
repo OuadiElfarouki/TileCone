@@ -2,7 +2,8 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import type { ResolvedGraph, ResolvedTensor } from "../../core/graph";
 import { checkTile } from "../../core/plan/plan";
 import { useStore } from "../../state/store";
-import { planAxisNames } from "../../view/tensor/shape-label";
+import { useCanvasGrid } from "../hooks/useCanvasGrid";
+import { distinctAxisNames } from "../../view/tensor/shape-label";
 import { defaultPlanTile } from "../../view/tensor/seeds";
 import { DraftField } from "../chrome/DraftField";
 import "./PlanTileControls.css";
@@ -22,7 +23,7 @@ function validTile(graph: ResolvedGraph, id: string, tile: number[]): boolean {
 export function PlanTileAxes({ tensor, tile }: { tensor: ResolvedTensor; tile: readonly number[] }): React.ReactElement {
   const graph = useStore((s) => s.resolved)!;
   const setPlanTile = useStore((s) => s.setPlanTile);
-  const names = planAxisNames(tensor);
+  const names = distinctAxisNames(tensor);
   return (
     <div className="plan-tile-axes" role="group" aria-label={`${tensor.name} tile`}>
       <span className="muted">tile</span>
@@ -62,16 +63,17 @@ function NewTileForm({ graph, tensor, onAdded }: {
   tensor: ResolvedTensor;
   onAdded: () => void;
 }): React.ReactElement {
-  const gridTile = useStore((s) => s.gridTile);
+  const grid = useCanvasGrid();
   const viewCfgs = useStore((s) => s.viewCfgs);
   const setPlanTile = useStore((s) => s.setPlanTile);
-  const seed = useMemo(() => defaultPlanTile(graph, tensor.id, gridTile, viewCfgs), [graph, tensor.id, gridTile, viewCfgs]);
-  const [draft, setDraft] = useState(() => seed.map(String));
+  const seed = useMemo(() => defaultPlanTile(graph, tensor.id, grid, viewCfgs), [graph, tensor.id, grid, viewCfgs]);
+  // An untouched axis follows the grid. Keep each typed field independent, so a
+  // grid change updates untouched axes without discarding a partial edit.
+  const [edits, setEdits] = useState<Partial<Record<number, string>>>({});
   // A graph replacement can reuse the same tensor id with a different shape.
-  // Grid and view changes are left out: they would discard a half-typed tile.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => setDraft(defaultPlanTile(graph, tensor.id, gridTile, viewCfgs).map(String)), [graph, tensor.id]);
-  const names = planAxisNames(tensor);
+  useEffect(() => setEdits({}), [graph, tensor.id]);
+  const draft = seed.map((value, axis) => edits[axis] ?? String(value));
+  const names = distinctAxisNames(tensor);
   const parsed = draft.map(parseTileExtent);
   const complete = parsed.length === tensor.resolved.length && parsed.every((n) => n !== null);
   const tile = complete ? parsed as number[] : null;
@@ -97,12 +99,12 @@ function NewTileForm({ graph, tensor, onAdded }: {
               title="positive whole-number tile extent"
               onChange={(event) => {
                 const value = event.target.value;
-                setDraft((old) => old.map((v, i) => i === axis ? value : v));
+                setEdits((old) => ({ ...old, [axis]: value }));
               }}
               onKeyDown={(event) => {
                 if (event.key === "Escape") {
                   event.stopPropagation();
-                  setDraft((old) => old.map((v, i) => i === axis ? String(seed[axis]) : v));
+                  setEdits((old) => ({ ...old, [axis]: undefined }));
                   event.currentTarget.blur();
                 }
               }}

@@ -49,6 +49,11 @@ block is only ever multiplied against `B[0:4, :]`.
 Clicking a "uses per element" figure shades an operand by how many outputs use each element,
 which shows where a convolution's windows overlap or a `take` reads more than once.
 
+Use **axes** beside the grid slider to set a tile extent for a shared dimension such as `M`.
+In **Plan**, **New tile grid** sets the defaults for untiled tensors. The **tile tensor** form
+follows those defaults until you edit a field. Escape returns that field to the grid.
+A click or drag inside a shortened edge cell keeps the full tile size for the plan.
+
 **Plan** shows what a declared tiling does. Tiling a tensor writes it to memory. A tensor left
 untiled is computed inside each task that reads it, so fusion is simply the absence of a tiling,
 and its cost shows up as recomputed work. For the two-layer MLP in the [API example](#headless-use):

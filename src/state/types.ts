@@ -97,6 +97,8 @@ export type WorkspaceRestore = {
   /** Optional for callers restoring links written before entanglement existed. */
   showEntangled?: boolean;
   gridTile: GridTile;
+  /** Grid tiles per named size; a name the graph lacks is left out. */
+  axisTiles?: Record<string, number>;
   snapToGrid: boolean;
   /** Whether a compact shape reads as semantic labels or numeric extents. */
   axisMode: AxisMode;
@@ -273,6 +275,10 @@ export type State = {
   /** The canvas grid: a tile extent in elements for every axis without a tile
    * of its tensor's own, or null to size each axis by its length (`axisTile`). */
   gridTile: GridTile;
+  /** Tiles chosen per named size (`axis-grid.ts`), which outrank `gridTile` on
+   * every axis of that size. They name this graph's sizes, as `viewCfgs` names
+   * its tensors, and are kept or dropped with those. */
+  axisTiles: Record<string, number>;
   /**
    * Whether a drawn box is expanded to whole tiles. On, a drag reads as "these
    * cells", which is what the drawn lattice invites. Off, it cuts an arbitrary
@@ -485,6 +491,9 @@ export type State = {
    */
   setViewAxes: (tensorId: string, axes: [number, number] | null) => void;
   setGridTile: (v: GridTile) => void;
+  /** Give a named size its own grid tile, or null to return it to the slider. */
+  setAxisTile: (size: string, tile: number | null) => void;
+  clearAxisTiles: () => void;
   setSnapToGrid: (v: boolean) => void;
   setAxisMode: (v: AxisMode) => void;
   setInspectorTab: (tab: InspectorTab) => void;

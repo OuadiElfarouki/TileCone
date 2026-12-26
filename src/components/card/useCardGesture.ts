@@ -7,7 +7,7 @@ import { lensReading, lensReadingText } from "../../view/reuse-lens";
 import {
   CellDrag,
   dragAt,
-  dragMoved,
+  dragSpansTiles,
   planElementFromCell,
   planGesture,
   samePanel,
@@ -16,7 +16,6 @@ import {
 import { CardCell, elementFromEvent, type GridGeom } from "../../view/tensor/grid";
 import type { ViewCfg } from "../../view/tensor/tensor-view";
 import { seedTile } from "../../view/tensor/tile-spec";
-import { displayTile } from "../../view/tensor/tiling";
 import { graphIsInteractive } from "../../view/workspace";
 import { useFrameThrottle } from "../hooks/useFrameThrottle";
 import { isPrimaryPress } from "../pointer";
@@ -26,7 +25,7 @@ import type { useLensPaint } from "./useLensPaint";
  * The pointer on a card's canvas: drawing and cutting tiles, dividing and
  * inspecting tasks in the Plan view, the hover readout and the preview cone.
  */
-export function useCardGesture({ tensor, cfg, geom, canvasRef, interactive, planView, plan, lens, following }: {
+export function useCardGesture({ tensor, cfg, geom, canvasRef, interactive, planView, plan, lens, following, display }: {
   tensor: ResolvedTensor;
   cfg: ViewCfg;
   geom: GridGeom;
@@ -35,6 +34,8 @@ export function useCardGesture({ tensor, cfg, geom, canvasRef, interactive, plan
   planView: boolean;
   plan: TilePlan | null;
   lens: ReturnType<typeof useLensPaint>;
+  /** The tile the canvas grid gives each axis. */
+  display: readonly number[];
   /** A replay chooses the slice in `cfg`, and would turn it under a press. */
   following: boolean;
 }) {
@@ -42,7 +43,6 @@ export function useCardGesture({ tensor, cfg, geom, canvasRef, interactive, plan
   const setSelection = useStore((s) => s.setSelection);
   const setPreviewBox = useStore((s) => s.setPreviewBox);
   const snapToGrid = useStore((s) => s.snapToGrid);
-  const gridTile = useStore((s) => s.gridTile);
   const setDragging = useStore((s) => s.setDragging);
   const planTaskAt = useStore((s) => s.planTaskAt);
   const setPlanTileAt = useStore((s) => s.setPlanTileAt);
@@ -55,8 +55,8 @@ export function useCardGesture({ tensor, cfg, geom, canvasRef, interactive, plan
 
   /** The extents a click would divide this tensor at while it is untiled. */
   const planProposal = useMemo(
-    () => seedTile(shape, cfg, displayTile(shape, gridTile)),
-    [shape, cfg, gridTile]
+    () => seedTile(shape, cfg, display),
+    [shape, cfg, display]
   );
 
   const commitPlan = (d: CellDrag) => {
@@ -70,10 +70,10 @@ export function useCardGesture({ tensor, cfg, geom, canvasRef, interactive, plan
   const planPointer = useMemo(() => {
     if (!planView || !tensor.producer) return null;
     const tiled = !!plan?.families.get(tensor.id);
-    const moved = drag && dragMoved(drag);
     // The tile as it will commit. A tensor that already has a tiling cannot be
     // redrawn, so a drag over one previews the task it will inspect, not a band.
-    if (drag && moved && !tiled) return fromBox(selectionBoxFromDrag(shape, cfg, geom, drag, true));
+    if (drag && !tiled && dragSpansTiles(cfg, geom, drag))
+      return fromBox(selectionBoxFromDrag(shape, cfg, geom, drag, true));
     const cell = drag ? { row: drag.r0, col: drag.c0, panel: drag.p0 } : hoverCell;
     if (!cell) return null;
     const extents = plan?.families.get(tensor.id)?.tile ?? planProposal;

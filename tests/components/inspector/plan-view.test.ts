@@ -1,3 +1,4 @@
+import { displayTile } from "../../../src/view/tensor/tiling";
 import { producerPage, planReport } from "../../../src/core/plan/interfaces";
 import { beforeEach, describe, expect, it } from "vitest";
 import { DEFAULT_PLAN_LIMITS } from "../../../src/core/plan/limits";
@@ -5,7 +6,7 @@ import { tileFamily } from "../../../src/core/plan/tile-family";
 import { box, fromBox } from "../../../src/core/region";
 import { useStore } from "../../../src/state/store";
 import { parseTileExtent } from "../../../src/components/inspector/PlanTileControls";
-import { planAxisNames } from "../../../src/view/tensor/shape-label";
+import { distinctAxisNames } from "../../../src/view/tensor/shape-label";
 import { gridGeometry } from "../../../src/view/tensor/grid";
 import { defaultViewCfg } from "../../../src/view/tensor/tensor-view";
 import { defaultPlanTile } from "../../../src/view/tensor/seeds";
@@ -28,7 +29,7 @@ describe("planning from the canvas", () => {
   });
 
   it("tiles a produced tensor on first click, at the size the canvas is drawing", () => {
-    const expected = defaultPlanTile(S().resolved!, "Y", S().gridTile);
+    const expected = defaultPlanTile(S().resolved!, "Y", S());
     S().planTaskAt("Y", [9, 2]);
     expect(S().planTiles.Y).toEqual(expected);
     expect(S().planTask).toEqual({
@@ -226,7 +227,7 @@ describe("planning from the canvas", () => {
   it("does not let display-lattice snapping change the plan task under the pointer", () => {
     const shape = [16, 16];
     const cfg = defaultViewCfg(shape);
-    const geom = gridGeometry(shape, cfg, 8, 8);
+    const geom = gridGeometry(shape, cfg, displayTile(shape, 8), 8);
     expect(geom.rowTile).toBeGreaterThan(1);
 
     // The exact element is required here: a finer plan may put it in a
@@ -479,7 +480,7 @@ C = matmul(X, X)
 describe("what a gesture in the plan view does", () => {
   const setup = (shape: number[]) => {
     const cfg = defaultViewCfg(shape);
-    return { cfg, geom: gridGeometry(shape, cfg, null, 6) };
+    return { cfg, geom: gridGeometry(shape, cfg, displayTile(shape, null), 6) };
   };
 
   it("divides an untiled tensor at the extents drawn, snapped to the lattice", () => {
@@ -514,6 +515,29 @@ describe("what a gesture in the plan view does", () => {
     });
   });
 
+  it("keeps the proposed tile inside a short edge cell and divides across a boundary", () => {
+    const shape = [256, 256];
+    const cfg = defaultViewCfg(shape);
+    const geom = gridGeometry(shape, cfg, [24, 16], 1);
+    const drag = { r0: 245, c0: 70, r1: 249, c1: 73 };
+    expect(planGesture(shape, cfg, geom, drag, false)).toEqual({ kind: "inspect", element: [245, 70] });
+    expect(planGesture(shape, cfg, geom, { ...drag, r1: 239 }, false)).toEqual({
+      kind: "divide", tile: [40, 16], element: [216, 64],
+    });
+  });
+
+  it("decides each axis alone, so a drag along a short edge row keeps the full row tile", () => {
+    const shape = [256, 250];
+    const cfg = defaultViewCfg(shape);
+    const geom = gridGeometry(shape, cfg, [24, 16], 1);
+    expect(planGesture(shape, cfg, geom, { r0: 246, c0: 20, r1: 250, c1: 60 }, false)).toEqual({
+      kind: "divide", tile: [24, 48], element: [240, 16],
+    });
+    expect(planGesture(shape, cfg, geom, { r0: 20, c0: 244, r1: 60, c1: 248 }, false)).toEqual({
+      kind: "divide", tile: [72, 16], element: [0, 240],
+    });
+  });
+
   it("treats a press that did not move as inspecting the tile under it", () => {
     const shape = [64, 64];
     const { cfg, geom } = setup(shape);
@@ -532,20 +556,20 @@ describe("per-axis plan tile controls", () => {
 
   it("names axes by source names or distinct symbolic extents", () => {
     S().applyDSL(`M = 96\nK = 80\nN = 72\nA = Tensor(M, K)\nB = Tensor(K, N)\nY = matmul(A, B)`);
-    expect(planAxisNames(S().resolved!.tensors.Y)).toEqual(["M", "N"]);
+    expect(distinctAxisNames(S().resolved!.tensors.Y)).toEqual(["M", "N"]);
     S().applyDSL(`N = 32\nA = Tensor(N, N)\nY = relu(A)`);
-    expect(planAxisNames(S().resolved!.tensors.Y)).toEqual(["ax0", "ax1"]);
+    expect(distinctAxisNames(S().resolved!.tensors.Y)).toEqual(["ax0", "ax1"]);
     S().applyDSL(`A = Tensor(batch=8, seq=12)\nY = relu(A)`);
-    expect(planAxisNames(S().resolved!.tensors.Y)).toEqual(["batch", "seq"]);
+    expect(distinctAxisNames(S().resolved!.tensors.Y)).toEqual(["batch", "seq"]);
     const ambiguous = { ...S().resolved!.tensors.Y, resolved: [2, 3, 4],
       axisNames: ["ax1", "foo", "foo"], symShape: [2, 3, 4], symProven: [true, true, true] };
-    expect(planAxisNames(ambiguous)).toEqual(["ax0", "ax1", "ax2"]);
+    expect(distinctAxisNames(ambiguous)).toEqual(["ax0", "ax1", "ax2"]);
   });
 
   it("defaults a tile to the displayed size on the visible axes and one elsewhere", () => {
     S().applyDSL(CHAIN);
     const resolved = S().resolved!;
-    const tile = defaultPlanTile(resolved, "Y", S().gridTile);
+    const tile = defaultPlanTile(resolved, "Y", S());
     // Y is 16x8, so the displayed tile clips to the axis rather than exceeding it.
     expect(tile).toEqual([Math.min(16, tile[0]), Math.min(8, tile[1])]);
     expect(tileFamily("Y", resolved.tensors.Y.resolved!, tile).count).toBeGreaterThan(0);
@@ -554,7 +578,7 @@ describe("per-axis plan tile controls", () => {
 R = relu(Q)
 `);
     // Hidden axes get one element each: one task per batch and head index.
-    expect(defaultPlanTile(S().resolved!, "R", S().gridTile).slice(0, 2)).toEqual([1, 1]);
+    expect(defaultPlanTile(S().resolved!, "R", S()).slice(0, 2)).toEqual([1, 1]);
   });
 });
 

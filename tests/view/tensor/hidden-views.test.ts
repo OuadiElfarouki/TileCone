@@ -1,9 +1,10 @@
+import { displayTile } from "../../../src/view/tensor/tiling";
 import { beforeEach, describe, expect, it } from "vitest";
 import { box } from "../../../src/core/region";
 import { canvasSize, cardShapeView, cardSize, viewTags } from "../../../src/view/tensor/card-size";
 import { DECK_ROOM_PX, DECK_SHEETS, deckSheets } from "../../../src/view/tensor/deck";
 import { foldAxes, foldGeometry, MAX_UNFOLD_H, MAX_UNFOLD_W, runLocate, runSpans, UNFOLD_GAP_PX } from "../../../src/view/tensor/fold";
-import { dragAt, dragMoved, planGesture, selectionBoxFromDrag } from "../../../src/view/tensor/gesture";
+import { dragAt, dragSpansTiles, planGesture, selectionBoxFromDrag } from "../../../src/view/tensor/gesture";
 import { cellAt, gridGeometry, panelOrigins, regionRects } from "../../../src/view/tensor/grid";
 import { cardViewMenu, HIDDEN_VIEWS, hiddenViewCfg } from "../../../src/view/tensor/menus";
 import {
@@ -100,7 +101,7 @@ describe("unfolding", () => {
 
   it("draws a box once in every panel its hidden intervals reach", () => {
     const cfg = unfolded("grid");
-    const geom = gridGeometry(SHAPE, cfg, null, 10);
+    const geom = gridGeometry(SHAPE, cfg, displayTile(SHAPE, null), 10);
     expect(panelOrigins(geom)).toHaveLength(8);
     const rects = regionRects({ boxes: [box([1, 2], [1, 3], [0, 4], [0, 6])], exact: true, reasons: [] }, SHAPE, cfg, geom);
     expect(rects).toHaveLength(2);
@@ -112,7 +113,7 @@ describe("unfolding", () => {
 
   it("names the element and its panel under a point, and selects across panels by corners", () => {
     const cfg = unfolded("grid");
-    const geom = gridGeometry(SHAPE, cfg, null, 10);
+    const geom = gridGeometry(SHAPE, cfg, displayTile(SHAPE, null), 10);
     const pitchX = geom.panelW + UNFOLD_GAP_PX;
     const pitchY = geom.panelH + UNFOLD_GAP_PX;
     const start = cellAt(geom, pitchX + 1, 1)!; // batch 0, head 1, top-left element
@@ -120,8 +121,8 @@ describe("unfolding", () => {
     expect(start).toEqual({ row: 0, col: 0, panel: [0, 1, 0, 0] });
     expect(end).toEqual({ row: 7, col: 5, panel: [1, 2, 0, 0] });
     const drag = { ...dragAt(start), r1: end.row, c1: end.col, p1: end.panel };
-    expect(dragMoved(drag)).toBe(true);
-    expect(dragMoved({ ...dragAt(start), p1: [1, 1, 0, 0] })).toBe(true);
+    expect(dragSpansTiles(cfg, geom, drag)).toBe(true);
+    expect(dragSpansTiles(cfg, geom, { ...dragAt(start), p1: [1, 1, 0, 0] })).toBe(true);
     expect(selectionBoxFromDrag(SHAPE, cfg, geom, drag, false)).toEqual(box([0, 2], [1, 3], [0, 8], [0, 6]));
     // A press selects the one element in its own panel.
     expect(selectionBoxFromDrag(SHAPE, cfg, geom, dragAt(end), false)).toEqual(box([1, 2], [2, 3], [7, 8], [5, 6]));
@@ -136,9 +137,24 @@ describe("unfolding", () => {
     expect(viewTags(wide, { projection: false, unfold: "down" }, (a) => `ax${a}`).hidden).toBe("unfold ax0·ax1 ↓");
   });
 
+  it("keeps one proposed tile across unfolded panels sharing a hidden-axis tile", () => {
+    const cfg = { ...unfolded("grid"), tile: [1, 2, 2, 3] };
+    const geom = gridGeometry(SHAPE, cfg, displayTile(SHAPE, null), 10);
+    const drag = { ...dragAt({ row: 0, col: 0, panel: [0, 0, 0, 0] }), p1: [0, 1, 0, 0] };
+    expect(planGesture(SHAPE, cfg, geom, drag, false).kind).toBe("inspect");
+    expect(planGesture(SHAPE, cfg, geom, { ...drag, p1: [0, 2, 0, 0] }, false).kind).toBe("divide");
+  });
+
+  it("keeps the full hidden-axis tile when a drag stays in its short last tile", () => {
+    const cfg = { ...unfolded("grid"), tile: [1, 3, 2, 3] };
+    const geom = gridGeometry(SHAPE, cfg, displayTile(SHAPE, null), 10);
+    const drag = { ...dragAt({ row: 0, col: 0, panel: [0, 3, 0, 0] }), p1: [1, 3, 0, 0] };
+    expect(planGesture(SHAPE, cfg, geom, drag, false)).toEqual({ kind: "divide", tile: [2, 3, 2, 3], element: [0, 3, 0, 0] });
+  });
+
   it.each(["across", "down", "grid"] as const)("commits the full previewed Plan span when unfolded %s", (dir) => {
     const cfg = { ...unfolded(dir), tile: [1, 2, 2, 3] };
-    const geom = gridGeometry(SHAPE, cfg, null, 10);
+    const geom = gridGeometry(SHAPE, cfg, displayTile(SHAPE, null), 10);
     const drag = { r0: 1, c0: 1, r1: 5, c1: 4, p0: [0, 1, 0, 0], p1: [1, 3, 0, 0] };
     const preview = selectionBoxFromDrag(SHAPE, cfg, geom, drag, true);
     expect(preview).toEqual(box([0, 2], [0, 4], [0, 6], [0, 6]));
@@ -153,7 +169,7 @@ describe("unfolding", () => {
     const size = canvasSize(shape, cfg, 100);
     expect(size.w).toBeLessThanOrEqual(MAX_UNFOLD_W);
     expect(size.h).toBeLessThanOrEqual(MAX_UNFOLD_H);
-    const geom = gridGeometry(shape, cfg, null, 100);
+    const geom = gridGeometry(shape, cfg, displayTile(shape, null), 100);
     expect([geom.canvasW, geom.canvasH]).toEqual([size.w, size.h]);
   });
 

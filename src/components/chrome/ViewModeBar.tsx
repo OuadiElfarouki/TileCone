@@ -2,6 +2,7 @@ import React from "react";
 import { useStore } from "../../state/store";
 import { canvasHint, InspectorTab } from "../../view/workspace";
 import { CANVAS_SLOT_ID } from "./OnCanvas";
+import { ShapeReading } from "./ShapeReading";
 
 export const VIEWS = [
   {
@@ -46,23 +47,26 @@ export function ViewModeBar(): React.ReactElement {
   );
   return (
     <div className="view-mode-bar">
-      <div className="view-mode-switch" role="group" aria-label="view (P)">
-        {VIEWS.map(({ id, label, hint: title }) => (
-          <button
-            key={id}
-            id={`view-${id}`}
-            aria-pressed={view === id}
-            aria-controls={`ins-panel-${id}`}
-            title={`${title} (P switches)`}
-            onClick={() => setView(id)}
-          >
-            {label}
-          </button>
-        ))}
+      <div className="view-mode-main">
+        <div className="view-mode-switch" role="group" aria-label="view (P)">
+          {VIEWS.map(({ id, label, hint: title }) => (
+            <button
+              key={id}
+              id={`view-${id}`}
+              aria-pressed={view === id}
+              aria-controls={`ins-panel-${id}`}
+              title={`${title} (P switches)`}
+              onClick={() => setView(id)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <span className="view-mode-hint" role="status">
+          {hint}
+        </span>
       </div>
-      <span className="view-mode-hint" role="status">
-        {hint}
-      </span>
+      <ShapeReading />
       {/* Controls for what plays on the cards, placed here by their owner. */}
       <div id={CANVAS_SLOT_ID} className="canvas-controls-slot" />
     </div>

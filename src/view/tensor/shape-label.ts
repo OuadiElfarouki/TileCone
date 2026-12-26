@@ -83,9 +83,9 @@ export function hasSymbolicShape(tensor: ResolvedTensor): boolean {
   return shapeLabel(tensor, "symbolic") !== shapeLabel(tensor, "numeric");
 }
 
-/** What the Plan view calls each axis of a tiled tensor, in its tile fields and
- * in sentences about them: distinct, preferring what the author wrote. */
-export function planAxisNames(tensor: ResolvedTensor): string[] {
+/** What controls and sentences call each axis of one tensor: distinct,
+ * preferring what the author wrote, then the symbol the card's shape shows. */
+export function distinctAxisNames(tensor: ResolvedTensor): string[] {
   const preferred = tensor.resolved.map((_, axis) => {
     const named = tensor.axisNames?.[axis];
     if (named) return named;

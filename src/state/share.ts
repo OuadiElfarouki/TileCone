@@ -27,6 +27,8 @@ export type WorkspaceLink = {
   ent?: boolean;
   /** Optional: the canvas grid's tile in elements; absent is auto. */
   grid?: number;
+  /** Optional: grid tiles per named size, in elements. */
+  gridAxes?: Record<string, number>;
   /** Read only, never written: links made before `grid` carry a power-of-two
    * shift of the auto tile here, which `parseWorkspaceLink` turns into `grid`. */
   tile?: number;
@@ -112,6 +114,11 @@ const isTiling = (value: unknown): value is Record<string, number[]> =>
   Object.keys(value).length > 0 &&
   Object.entries(value).every(([id, extents]) => !!id && isExtents(extents));
 
+/** Grid tiles by size name. Whether the graph has the size is answered on restore. */
+const isAxisTiles = (value: unknown): value is Record<string, number> =>
+  !!value && typeof value === "object" && !Array.isArray(value) && isExtents(Object.values(value)) &&
+  Object.keys(value).every(Boolean);
+
 /** The short keys a link writes for the fields of a budget and of the rates. */
 const BUDGET_KEYS: Record<string, keyof Budget> = { s: "stepBytes", a: "accumulatorBytes" };
 const RATE_KEYS: Record<string, keyof StatedRates> = { f: "flopsPerSecond", b: "bytesPerSecond", n: "sms" };
@@ -170,6 +177,7 @@ export function parseWorkspaceLink(value: unknown): WorkspaceLink | null {
       : DIRECTIONS.includes(raw.dir as Direction) ? (raw.dir as Direction) : null;
     if (raw.tile !== undefined && !Number.isFinite(raw.tile)) return null;
     if (raw.grid !== undefined && (raw.grid === null || !isGridTile(raw.grid))) return null;
+    if (raw.gridAxes !== undefined && !isAxisTiles(raw.gridAxes)) return null;
     // The old shift's lowest stop meant one element per tile. The others sized
     // each axis by its length, which no one extent restates, so they open on
     // auto. Stored selections and plans are element ranges and do not move.
@@ -269,6 +277,7 @@ export function parseWorkspaceLink(value: unknown): WorkspaceLink | null {
       dir,
       ...(ent === undefined ? {} : { ent }),
       ...(grid === undefined ? {} : { grid }),
+      ...(raw.gridAxes ? { gridAxes: raw.gridAxes } : {}),
       snap,
       axes,
       ...(pos ? { pos } : {}),
@@ -387,7 +396,9 @@ export function planToLink(state: {
 export function workspaceToLink(state: State): WorkspaceLink {
   return {
     dsl: state.dslText, dir: state.direction, ent: state.showEntangled,
-    ...(state.gridTile === null ? {} : { grid: state.gridTile }), snap: state.snapToGrid, axes: state.axisMode,
+    ...(state.gridTile === null ? {} : { grid: state.gridTile }),
+    ...(Object.keys(state.axisTiles).length ? { gridAxes: { ...state.axisTiles } } : {}),
+    snap: state.snapToGrid, axes: state.axisMode,
     views: Object.fromEntries(Object.entries(state.viewCfgs).filter(([, cfg]) =>
       !cfg.projection || !!cfg.tile || !!cfg.axes || cfg.scale !== undefined || cfg.sliders.some((v) => v !== 0))),
     pos: Object.fromEntries(Object.entries(state.nodeOffsets).map(([id, { dx, dy }]) => [id, [dx, dy]])),
@@ -399,7 +410,7 @@ export function workspaceToLink(state: State): WorkspaceLink {
 export function linkToRestore(link: WorkspaceLink): WorkspaceRestore {
   return {
     dsl: link.dsl, direction: link.dir, showEntangled: link.ent === true,
-    gridTile: link.grid ?? null, snapToGrid: link.snap !== false, axisMode: link.axes ?? "numeric",
+    gridTile: link.grid ?? null, ...(link.gridAxes ? { axisTiles: link.gridAxes } : {}), snapToGrid: link.snap !== false, axisMode: link.axes ?? "numeric",
     viewCfgs: link.views,
     nodeOffsets: Object.fromEntries(Object.entries(link.pos ?? {}).map(([id, [dx, dy]]) => [id, { dx, dy }])),
     parts: link.sel?.map((p) => ({

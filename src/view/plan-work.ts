@@ -14,7 +14,7 @@ import { DTYPE_TO_DSL } from "../parse/bind";
 import { tileOrdinal } from "../core/plan/tile-family";
 import { FIGURE_MARK, fmt, formatBytes, formatFigure } from "./format";
 import { type PlanPayload, reducedAxisNames } from "./plan-steps";
-import { planAxisNames } from "./tensor/shape-label";
+import { distinctAxisNames } from "./tensor/shape-label";
 
 export type WorkRow = {
   label: string;
@@ -223,7 +223,7 @@ export function describePlanChange(
       if (delta > 0) {
         const { tile, shape } = current.families.get(first.tensorId)!;
         const wide = Math.min(2 * tile[axis], shape[axis]);
-        parts.push(`Widening ${name} on ${planAxisNames(current.graph.tensors[first.tensorId])[axis]} from ${tile[axis]} to ${wide} puts both in one task.`);
+        parts.push(`Widening ${name} on ${distinctAxisNames(current.graph.tensors[first.tensorId])[axis]} from ${tile[axis]} to ${wide} puts both in one task.`);
       }
     }
   }

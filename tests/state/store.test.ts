@@ -1529,10 +1529,10 @@ describe("offered starting tiles", () => {
   });
 
   it("offers the graph's result and the step before it", () => {
-    const starts = startingTiles(S().resolved!, S().gridTile);
+    const starts = startingTiles(S().resolved!, S());
     expect(starts.map((s) => s.tensorId)).toEqual(["C"]); // GEMM has no intermediate
     loadExampleNamed("Multi-head attention");
-    const attention = startingTiles(S().resolved!, S().gridTile);
+    const attention = startingTiles(S().resolved!, S());
     expect(attention).toHaveLength(2);
     const [output, previous] = attention;
     expect(S().resolved!.consumers[output.tensorId]).toHaveLength(0);
@@ -1540,7 +1540,7 @@ describe("offered starting tiles", () => {
   });
 
   it("offers a tile the canvas would have snapped to, in bounds", () => {
-    const [start] = startingTiles(S().resolved!, S().gridTile);
+    const [start] = startingTiles(S().resolved!, S());
     const shape = S().resolved!.tensors[start.tensorId].resolved!;
     const { rowAxis, colAxis } = viewAxes(shape);
     const tile = displayTile(shape, S().gridTile);
@@ -1555,7 +1555,7 @@ describe("offered starting tiles", () => {
 
   it("offers a single element on a grid of one", () => {
     S().setGridTile(1);
-    const [start] = startingTiles(S().resolved!, S().gridTile);
+    const [start] = startingTiles(S().resolved!, S());
     start.box.forEach((interval) => {
       expect(interval.lo).toBe(0);
       expect(interval.hi).toBe(1);
@@ -1563,7 +1563,7 @@ describe("offered starting tiles", () => {
   });
 
   it("produces a selection the executor accepts", () => {
-    const [start] = startingTiles(S().resolved!, S().gridTile);
+    const [start] = startingTiles(S().resolved!, S());
     S().setSelection(start.tensorId, fromBox(start.box), "replace");
     expect(selTensors()).toEqual([start.tensorId]);
     expect(S().backwardRes).not.toBeNull();

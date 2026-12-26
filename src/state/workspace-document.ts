@@ -63,7 +63,7 @@ export function parseWorkspaceDocument(text: string): WorkspaceRestore {
 export function sameSavedWorkspace(a: State, b: State): boolean {
   return a.dslText === b.dslText && a.draftText === b.draftText &&
     a.selection === b.selection && a.direction === b.direction &&
-    a.showEntangled === b.showEntangled && a.gridTile === b.gridTile &&
+    a.showEntangled === b.showEntangled && a.gridTile === b.gridTile && a.axisTiles === b.axisTiles &&
     a.snapToGrid === b.snapToGrid && a.axisMode === b.axisMode &&
     a.viewCfgs === b.viewCfgs && a.nodeOffsets === b.nodeOffsets &&
     a.planTiles === b.planTiles && a.planSteps === b.planSteps && a.planBudget === b.planBudget && a.planRates === b.planRates && a.planTask === b.planTask &&

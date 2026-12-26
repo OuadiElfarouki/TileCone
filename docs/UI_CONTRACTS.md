@@ -232,6 +232,38 @@ states the tile as `16×16` because that is how a tiling is chosen, and because 
 elements reads as the tile's total; it used to state tiles per axis, which hid
 the size and read `≈20` where every power-of-two axis had 16.
 
+### C5a · A tile chosen for an axis holds on every card that draws it
+**Do.** Load **Plain GEMM**, open **axes** beside the grid slider and type 24 for `M`. Click A and C.
+Move the slider. Right-click C, choose **set this card's grid…** and enter 32 for `M`; then reset it.
+Load **Multi-head attention** and open **axes**.
+**Expect.** A and C are both cut every 24 rows, with a last tile of 16 and every line where a tile
+ends; `N`, also 256 long, keeps the slider's tile. The button reads `axes · 1` and the slider moves
+`K` and `N` alone. C's own grid changes C and nothing else, and resetting it returns C to 24. Each
+row says `slider` until an extent is typed, and × returns it. In the attention graph `H*D` is one
+row whatever an axis is called. Changing `M`'s size keeps its tile; loading another graph drops it.
+**Why.** Tiling a dimension cuts it in the same places wherever it appears, and seeing that carry
+through the graph is what the grid is for. The list belongs to the canvas: a field shown for one
+tensor that changed the others would hide its reach, so the axis table and the card menu stay local.
+
+### C5b · Shapes are read as names or sizes from the canvas bar
+**Do.** Press **sizes**, then **names**, at the end of the bar holding Dependencies and Plan. Repeat at
+1280 and 760 wide, and during a replay.
+**Expect.** Every card's shape changes, `[M × K]` to `[256 × 512]`, and nothing else does. Both options
+are visible and the one in force is marked. The control keeps the top right corner; on a narrow
+canvas the hint drops below. It is absent where the two readings are the same.
+**Why.** The reading is about shapes, not the grid it used to sit beside, and a single button that
+named the current state did not say what pressing it would do.
+
+### C5c · Grid controls stay usable on narrow canvases and empty axes
+**Do.** At 760×800 open **New tile grid** in Plan. In a graph with sixteen named sizes,
+scroll the axes list to each end. In Dependencies open the card grid of a slice `E = X[0:0, :]`.
+**Expect.** The panel fits inside the canvas. The wheel scrolls the list and leaves graph zoom
+alone even at the ends, and Ctrl+wheel or a pinch over the panel does not zoom the page (E6).
+Once every produced tensor is tiled, Plan has no grid control to show and draws no box for it. The empty axis is disabled at one and marked empty. Focus starts on
+the first editable field and applying a change preserves the empty axis.
+**Why.** A clipped label or a wheel event taken by the canvas makes the grid hard to edit.
+An empty axis has no cells and must not block valid edits on the other axes.
+
 ---
 
 ## D. Selection, ranges and the keyboard
@@ -1170,7 +1202,9 @@ same tensor, now that it is tiled. Then clear its tiling under **Tiled tensors**
 **Expect.** The first drag divides the tensor at the extents drawn and inspects the task it began
 in. The second changes nothing about the tiling and only inspects the task under the press. After
 clearing, a drag divides it again, at whatever extents that drag draws. Hovering outlines the tile
-a press would take. Hidden axes get one element each.
+a press would take. With M=256 and a grid extent of 24, a short drag inside rows 240–255
+keeps a plan extent of 24, and so does a drag along those rows over several columns: each axis
+takes a new extent only where the drag leaves its first tile. The last task covers 16 rows because the tensor ends there. Hidden axes get one element each.
 **Why.** A tiling is the subject of the whole view, and every figure beside it is about that
 tiling. Redrawing in place would move the lattice under a reader mid-study and silently change what
 the numbers mean, so a different tiling is a deliberate act: clear this one, or type the extents.
@@ -1459,7 +1493,9 @@ replaying a whole family: each level is the whole tiles the previous level's pro
 **Do.** Open Plan without touching the canvas. Open **tile tensor**, select a produced tensor and
 enter different non-power-of-two extents on its named axes. Apply, edit one axis, abandon another
 with Escape, and try zero. Start replay and edit the tile again.
-**Expect.** Creation applies all axes in one edit. Existing axis fields apply on Enter or blur,
+**Expect.** Before creation, change **New tile grid**. Untouched axes follow the proposal,
+typed axes keep their drafts and Escape returns each to the grid. This keeps a fresh form
+consistent with a canvas click without losing edits. Creation applies all axes in one edit. Existing axis fields apply on Enter or blur,
 invalid values stay marked, Escape restores the value, and other axes keep their extents. Edge
 tasks shorten to the remaining elements. Retiling ends the old replay. Scalars need no axis fields.
 **Why.** A planning quantity must be directly editable; a global density slider cannot express

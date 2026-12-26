@@ -36,6 +36,13 @@ export function planWithTile(input: boolean): { disabled: boolean; title: string
   };
 }
 
+const RESET_GRID = {
+  label: "reset card grid",
+  title: (own: boolean) => own
+    ? "return this tensor to the canvas grid: the grid setting on the visible axes and the view mode on the others"
+    : "the tensor already follows the canvas grid",
+};
+
 /**
  * The card grid actions. Worded as the grid, not the tile: the inspected tile
  * is the selection, the plan's tile is a task, and this is neither - it is the
@@ -68,16 +75,26 @@ export function axisTableMenu({
     {
       kind: "action",
       id: "reset",
-      label: "reset card grid",
+      label: RESET_GRID.label,
       disabled: !own,
-      title: own
-        ? "return this tensor to the canvas grid: the grid setting on the visible axes and the view mode on the others"
-        : "the tensor already follows the canvas grid",
+      title: RESET_GRID.title(own),
     },
   ];
 }
 
-export type CardViewAction = "swap" | "default" | "resize" | "resetSize" | "setSize" | "makeRoom";
+export type CardViewAction = "swap" | "default" | "resize" | "resetSize" | "setSize" | "makeRoom" | "setGrid" | "resetGrid";
+/** The card's own grid, under the line that states it. `RESET_GRID` words the
+ * reset as the axis table does, since it is the same action. */
+export function cardGridMenu(hasAxes: boolean, own: boolean, planView: boolean): MenuSpec<CardViewAction, CardViewChoice> {
+  const refusal = planView ? "the Plan view draws the plan's tiles" : !hasAxes ? "a scalar has no axis to grid" : null;
+  return [
+    { kind: "action", id: "setGrid", label: "set this card's grid…", disabled: refusal !== null,
+      title: refusal ?? "enter this tensor's tile on each axis; other cards keep the canvas grid" },
+    { kind: "action", id: "resetGrid", label: RESET_GRID.label, disabled: refusal !== null || !own,
+      title: refusal ?? RESET_GRID.title(own) },
+  ];
+}
+
 export type CardViewChoice = "rows" | "cols" | "hidden";
 
 /** `crowded` is whether the card overlaps another node, which a layout run

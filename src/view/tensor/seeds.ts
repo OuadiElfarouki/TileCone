@@ -2,7 +2,8 @@
 
 import { graphOutputs, producerNode, ResolvedGraph } from "../../core/graph";
 import { Box } from "../../core/region";
-import { displayTile, type GridTile, planeExtents } from "./tiling";
+import { type CanvasGrid, canvasTile } from "./axis-grid";
+import { planeExtents } from "./tiling";
 import { viewAxes, ViewCfg } from "./tensor-view";
 import { seedTile } from "./tile-spec";
 
@@ -25,7 +26,7 @@ export function planesOf(resolved: ResolvedGraph): { rows: number; cols: number 
  */
 export function startingTiles(
   resolved: ResolvedGraph,
-  gridTile: GridTile,
+  grid: CanvasGrid,
   viewCfgs: Record<string, ViewCfg> = {}
 ): { label: string; tensorId: string; box: Box }[] {
   const output = graphOutputs(resolved)[0];
@@ -39,7 +40,7 @@ export function startingTiles(
     ...(previous ? [{ tensor: previous, label: "one step back" }] : []),
   ].map(({ tensor, label }) => {
     const shape = tensor.resolved;
-    const tile = seedTile(shape, viewCfgs[tensor.id], displayTile(shape, gridTile));
+    const tile = seedTile(shape, viewCfgs[tensor.id], canvasTile(resolved, tensor.id, grid));
     return {
       label,
       tensorId: tensor.id,
@@ -60,9 +61,9 @@ export function startingTiles(
 export function defaultPlanTile(
   resolved: ResolvedGraph,
   tensorId: string,
-  gridTile: GridTile,
+  grid: CanvasGrid,
   viewCfgs: Record<string, ViewCfg> = {}
 ): number[] {
   const shape = resolved.tensors[tensorId].resolved;
-  return seedTile(shape, viewCfgs[tensorId], displayTile(shape, gridTile));
+  return seedTile(shape, viewCfgs[tensorId], canvasTile(resolved, tensorId, grid));
 }

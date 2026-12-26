@@ -4,6 +4,7 @@ import { planRestoreArtifact } from "../../worker/analysis-jobs";
 import { CompilationError, compileDSL, tryCompileDSL, type CompilerDiagnostic } from "../../parse/compiler";
 import { toDSL } from "../../parse/dsl";
 import { EXAMPLES } from "../../examples/index";
+import { carriedAxisTiles } from "../../view/tensor/axis-grid";
 import { BaseGraphLayout } from "../../view/graph/graph-scene";
 import { InspectorTab } from "../../view/workspace";
 import { recompute } from "../analysis";
@@ -236,6 +237,7 @@ export const workspaceActions = (set: SetState, get: GetState): Pick<
       set({
         ...loaded,
         viewCfgs: withCardScales(loaded.viewCfgs, prev.cardScales),
+        axisTiles: carriedAxisTiles(source.resolved, get().axisTiles),
         dslText: source.dslText,
         draftText: source.draftText,
         diagnostics: source.diagnostics,
@@ -319,6 +321,8 @@ export const workspaceActions = (set: SetState, get: GetState): Pick<
       ) => {
         const next = {
           ...loadResolvedGraph(nextGraph, nextResolved, worker),
+          // Expanding an operation leaves the sizes as they were.
+          axisTiles: carriedAxisTiles(nextResolved, get().axisTiles),
           diagnostics: warnings,
           diagnosticsSource: source,
           dslText: source,

@@ -2,7 +2,7 @@ import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "re
 import { useDismiss } from "../hooks/useDismiss";
 import { fromBox } from "../../core/region";
 import { EXAMPLES, exampleGroups, listedName } from "../../examples";
-import { displayTile } from "../../view/tensor/tiling";
+import { canvasTile } from "../../view/tensor/axis-grid";
 import { workspaceToLink, shareTarget, type ShareTarget } from "../../state/share";
 import { serializeWorkspace } from "../../state/workspace-document";
 import { copyText } from "./clipboard";
@@ -295,7 +295,6 @@ function Operations(): React.ReactElement {
   const perBox = useStore((s) => s.perBox);
   const hiddenBoxes = useStore((s) => s.hiddenBoxes);
   const setSelection = useStore((s) => s.setSelection);
-  const gridTile = useStore((s) => s.gridTile);
 
   if (!resolved) return <p className="hint">no graph</p>;
   if (!interactive) return <p className="hint">Run the source to load operations.</p>;
@@ -319,8 +318,8 @@ function Operations(): React.ReactElement {
     // and the click should still show which row was pressed.
     setSelectedOp(nodeId);
     if (shape.some((extent) => extent <= 0)) return;
-    const cfg = useStore.getState().viewCfgs[tensorId];
-    const tile = seedTile(shape, cfg, displayTile(shape, gridTile));
+    const state = useStore.getState();
+    const tile = seedTile(shape, state.viewCfgs[tensorId], canvasTile(resolved, tensorId, state));
     setSelection(
       tensorId,
       fromBox(shape.map((extent, axis) => ({ lo: 0, hi: Math.min(tile[axis], extent) }))),

@@ -499,6 +499,7 @@ textarea.source.error-state { border-color: var(--err); }
      lattice, so a second grid behind them is noise competing with the data. */
   background: color-mix(in srgb, var(--bg) 92%, #000);
   background-image: none;
+  container: canvas / inline-size;
   touch-action: none; cursor: grab;
 }
 .graph-canvas.panning { cursor: grabbing; }
@@ -568,7 +569,7 @@ textarea.source.error-state { border-color: var(--err); }
    slider is pointed at, focused or dragged. */
 .grid-controls input[type="range"] {
   --ring: var(--panel);
-  appearance: none; -webkit-appearance: none; width: 104px; height: 16px; margin: 0; padding: 0;
+  appearance: none; -webkit-appearance: none; width: 92px; height: 16px; margin: 0; padding: 0;
   border: 0; background: transparent; accent-color: var(--accent); cursor: ew-resize;
 }
 /* Room for `auto · 16–128`, so the slider stays under the pointer as the label
@@ -593,9 +594,12 @@ textarea.source.error-state { border-color: var(--err); }
    the pointer; the hint is text over the graph and never blocks a drag. */
 .view-mode-bar {
   position: absolute; top: 10px; left: 10px; right: 10px; z-index: 20;
-  display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; min-width: 0;
+  display: flex; align-items: flex-start; flex-wrap: wrap; gap: 6px 10px; min-width: 0;
   pointer-events: none;
 }
+/* The hint wraps under the switch it explains; the shapes control keeps the
+   corner at every width. */
+.view-mode-main { flex: 1 1 0; display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; min-width: 0; }
 .view-mode-switch {
   display: inline-flex; flex: none; padding: 2px; gap: 2px; pointer-events: auto;
   border: 1px solid var(--line); border-radius: var(--r); background: var(--panel);
@@ -616,9 +620,26 @@ textarea.source.error-state { border-color: var(--err); }
   background: color-mix(in srgb, var(--bg) 82%, transparent);
   color: var(--muted); font-size: var(--t-small);
 }
-/* What plays on the cards, controlled beside them: a replay's transport. It
-   takes its own line when the canvas is too narrow to share one. */
-.canvas-controls-slot { display: flex; min-width: 0; pointer-events: auto; }
+/* A narrow canvas has no room for the hint beside the corner, so it takes the
+   whole line under both controls. */
+@container canvas (max-width: 520px) {
+  .view-mode-main { display: contents; }
+  .view-mode-hint { order: 1; }
+  .canvas-controls-slot { order: 2; }
+  .shape-reading { margin-left: auto; }
+}
+/* How every card writes its shape, at the end of the bar and clear of the view
+   switch: it changes what is written, not what a press does. */
+.shape-reading {
+  display: inline-flex; align-items: center; gap: 4px; flex: none; padding: 3px 6px;
+  pointer-events: auto; border: 1px solid var(--line); border-radius: var(--r); background: var(--panel);
+}
+.shape-reading button { border-color: transparent; color: var(--muted); }
+.shape-reading button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+/* What plays on the cards, controlled beside them: a replay's transport,
+   on a line of its own. */
+.canvas-controls-slot { flex: 1 0 100%; display: flex; min-width: 0; pointer-events: none; }
+.canvas-controls-slot > * { pointer-events: auto; }
 .canvas-controls-slot:empty { display: none; }
 .canvas-controls-slot .plan-replay-controls {
   flex-wrap: wrap; margin: 0; padding: 3px 9px;
@@ -827,13 +848,17 @@ textarea.source.error-state { border-color: var(--err); }
 .card-slot.blocked .tc-canvas-wrap canvas { outline: calc(2px / var(--view-scale, 1)) solid var(--warn-ink); }
 /* The padding is the form's, so every press inside the box lands on the form
    and only the backdrop is the dialog element itself. */
-.card-scale-dialog { width: 300px; max-width: calc(100vw - 40px); padding: 0; color: var(--ink); background: var(--card-surface); border: 1px solid var(--line); border-radius: 6px; }
-.card-scale-dialog::backdrop { background: rgb(0 0 0 / 25%); }
-.card-scale-dialog form { display: grid; gap: 12px; padding: 18px; }
-.card-scale-dialog label { font-size: var(--t-small); }
-.card-scale-field { display: flex; align-items: center; gap: 6px; margin-top: 8px; }
-.card-scale-field input { width: 100px; }
-.card-scale-actions { display: flex; justify-content: end; gap: 8px; }
+.card-dialog { width: 300px; max-width: calc(100vw - 40px); padding: 0; color: var(--ink); background: var(--card-surface); border: 1px solid var(--line); border-radius: 6px; }
+.card-dialog::backdrop { background: rgb(0 0 0 / 25%); }
+.card-dialog form { display: grid; gap: 12px; padding: 18px; }
+.card-dialog label { font-size: var(--t-small); }
+.card-dialog-field { display: flex; align-items: center; gap: 6px; margin-top: 8px; }
+.card-dialog-field input { width: 100px; }
+.card-grid-title { font-size: var(--t-small); }
+.card-grid-fields { display: grid; gap: 6px; }
+.card-grid-fields label { display: grid; grid-template-columns: 1fr 90px 7ch; align-items: center; gap: 8px; }
+.card-grid-fields input { min-width: 0; }
+.card-dialog-actions { display: flex; justify-content: end; gap: 8px; }
 .tc-resize-handle {
   position: absolute; z-index: 4; width: 12px; height: 12px; padding: 0;
   border: 1px solid var(--muted); border-radius: 2px; background: var(--card-surface);

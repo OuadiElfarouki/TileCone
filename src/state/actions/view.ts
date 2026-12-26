@@ -30,6 +30,8 @@ export const viewActions = (set: SetState, get: GetState): Pick<
   | "setReplaySliceOnly"
   | "updateReplayPlayback"
   | "setGridTile"
+  | "setAxisTile"
+  | "clearAxisTiles"
   | "setFocusNode"
   | "setSelectedOp"
 > => ({
@@ -172,6 +174,16 @@ export const viewActions = (set: SetState, get: GetState): Pick<
   })),
 
   setGridTile: (v) => set({ gridTile: v }),
+
+  setAxisTile: (size, tile) => set((state) => {
+    if (tile !== null && (!Number.isSafeInteger(tile) || tile < 1)) return state;
+    const axisTiles = idRecord(state.axisTiles);
+    if (tile === null) delete axisTiles[size];
+    else axisTiles[size] = tile;
+    return { axisTiles };
+  }),
+
+  clearAxisTiles: () => set({ axisTiles: idRecord<number>() }),
 
   setFocusNode: (node) => set({ focusNode: node }),
 

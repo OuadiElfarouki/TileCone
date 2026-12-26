@@ -1,11 +1,12 @@
 import React from "react";
-import { axisName } from "../../view/tensor/shape-label";
-import { displayTile } from "../../view/tensor/tiling";
+import { distinctAxisNames } from "../../view/tensor/shape-label";
+import { canvasTile } from "../../view/tensor/axis-grid";
 import { useStore } from "../../state/store";
 import { axisTableMenu, planWithTile, type AxisTableAction } from "../../view/tensor/menus";
 import { viewAxes } from "../../view/tensor/tensor-view";
 import { gestureTile, isLatticeTile, lastTileExtent, tilePosition } from "../../view/tensor/tile-spec";
-import { DraftField } from "../chrome/DraftField";
+import { ExtentInput } from "../chrome/ExtentInput";
+import { useCanvasGrid } from "../hooks/useCanvasGrid";
 import { OptionsMenu, OptionsMenuButton, useOptionsMenu } from "../chrome/OptionsMenu";
 
 /**
@@ -27,7 +28,7 @@ export function AxisEditor({ index }: { index: number }): React.ReactElement | n
   const resolved = useStore((s) => s.resolved);
   const part = useStore((s) => s.selection?.parts[index]);
   const cfg = useStore((s) => (part ? s.viewCfgs[part.tensorId] : undefined));
-  const gridTile = useStore((s) => s.gridTile);
+  const grid = useCanvasGrid();
   const setTensorTile = useStore((s) => s.setTensorTile);
   const setPlanTileAt = useStore((s) => s.setPlanTileAt);
   const setInspectorTab = useStore((s) => s.setInspectorTab);
@@ -40,10 +41,11 @@ export function AxisEditor({ index }: { index: number }): React.ReactElement | n
   const shape = tensor.resolved;
   if (!shape.length) return null;
   const box = part.box;
-  const tile = gestureTile(shape, cfg, displayTile(shape, gridTile));
+  const tile = gestureTile(shape, cfg, canvasTile(resolved, tensor.id, grid));
   const own = !!cfg?.tile;
   const { rowAxis, colAxis } = viewAxes(shape, cfg);
-  const name = (axis: number) => axisName(tensor, axis);
+  const names = distinctAxisNames(tensor);
+  const name = (axis: number) => names[axis];
   const extents = box.map((interval) => interval.hi - interval.lo);
   const matchesTile = isLatticeTile(box, tile, shape);
   // What "use as card grid" and "plan with this tile" take: the tile itself when
@@ -121,6 +123,7 @@ export function AxisEditor({ index }: { index: number }): React.ReactElement | n
                     max={extent}
                     own={own}
                     label={`${name(axis)} grid extent on ${tensor.name}`}
+                    keeps="keeps the canvas grid as this tensor's own"
                     onCommit={(value) => setAxis(axis, value)}
                   />
                 </td>
@@ -141,45 +144,5 @@ export function AxisEditor({ index }: { index: number }): React.ReactElement | n
         </tbody>
       </table>
     </div>
-  );
-}
-
-/**
- * One axis of the tensor's tile. On a tensor without a tile of its own, Enter
- * is a deliberate act and keeps the canvas grid as the tensor's own even when
- * the value is unchanged; leaving the field is not, so tabbing through the
- * fields changes nothing.
- */
-function ExtentInput({
-  value,
-  max,
-  own,
-  label,
-  onCommit,
-}: {
-  value: number;
-  max: number;
-  own: boolean;
-  label: string;
-  onCommit: (value: number) => void;
-}): React.ReactElement {
-  return (
-    <DraftField
-      value={String(value)}
-      parse={(text) => {
-        const parsed = Number(text.trim());
-        return Number.isSafeInteger(parsed) && parsed >= 1 && parsed <= max ? parsed : null;
-      }}
-      apply={(parsed, explicit) => {
-        if (parsed !== value || (explicit && !own)) onCommit(parsed);
-      }}
-      label={label}
-      title={own
-        ? "Enter or leaving the field applies, Escape abandons"
-        : "Enter or leaving the field applies, Escape abandons; Enter keeps the canvas grid as this tensor's own"}
-      invalidTitle={`a whole number from 1 to ${max}`}
-      className={`axis-extent${own ? " own" : ""}`}
-      inputMode="numeric"
-    />
   );
 }

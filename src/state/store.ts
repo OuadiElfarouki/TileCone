@@ -87,6 +87,7 @@ export const useStore = create<State>((set, get) => {
   viewCfgs: idRecord<ViewCfg>(),
   graphPx: MAX_ELEM_PX,
   gridTile: null,
+  axisTiles: idRecord<number>(),
   snapToGrid: true,
   // A new workspace opens on labels, because that is what the graph gained.
   // A shared link deliberately defaults the other way: see `share.ts`, where an

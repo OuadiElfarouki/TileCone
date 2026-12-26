@@ -8,11 +8,15 @@ import { OVERVIEW_SCALE, overviewTextScale } from "../../view/graph/overview-lab
 import type { MenuHandlers } from "../../view/menu";
 import { viewTags } from "../../view/tensor/card-size";
 import { DECK_ROOM_PX, DECK_STEP_PX, deckSheets } from "../../view/tensor/deck";
+import { canvasTile } from "../../view/tensor/axis-grid";
 import { gridGeometry } from "../../view/tensor/grid";
-import { cardDisplayMenu, cardViewMenu, hiddenViewCfg, type CardViewAction, type CardViewChoice } from "../../view/tensor/menus";
+import { gestureTile } from "../../view/tensor/tile-spec";
+import { displayTile } from "../../view/tensor/tiling";
+import { useCanvasGrid } from "../hooks/useCanvasGrid";
+import { cardDisplayMenu, cardGridMenu, cardViewMenu, hiddenViewCfg, type CardViewAction, type CardViewChoice } from "../../view/tensor/menus";
 import type { ResizeCorner } from "../../view/tensor/resize";
 import { followedSliders } from "../../view/tensor/replay-slice";
-import { axisName, shapeLabel, shapeReadings } from "../../view/tensor/shape-label";
+import { distinctAxisNames, shapeLabel, shapeReadings } from "../../view/tensor/shape-label";
 import {
   axesWith,
   hiddenAxes,
@@ -23,7 +27,7 @@ import {
 } from "../../view/tensor/tensor-view";
 import { graphIsInteractive, layoutMovable } from "../../view/workspace";
 import { OptionsMenu, useOptionsMenu } from "../chrome/OptionsMenu";
-import { CardScaleDialog } from "./CardScaleDialog";
+import { CardGridDialog, CardScaleDialog } from "./CardDialogs";
 import { useCardGesture } from "./useCardGesture";
 import { useCardPaint } from "./useCardPaint";
 import { useLensPaint } from "./useLensPaint";
@@ -59,7 +63,8 @@ function TensorCardView({
   const interactive = useStore(graphIsInteractive);
   const graph = useStore((s) => s.resolved);
   const [scaleEditor, setScaleEditor] = useState<number | null>(null);
-  useEffect(() => { setScaleEditor(null); }, [graph, interactive]);
+  const [gridEditor, setGridEditor] = useState(false);
+  useEffect(() => { setScaleEditor(null); setGridEditor(false); }, [graph, interactive]);
   const storedCfg = useStore((s) => s.viewCfgs[tensor.id]);
   /** The slice a replay holds this card at, as text so that only a change of
    *  slice renders the card; null while the card shows the reader's own. */
@@ -81,7 +86,7 @@ function TensorCardView({
    *  card, from a right-click rather than from the inspected tile's table. */
   const viewMenu = useOptionsMenu(interactive);
   const axisMode = useStore((s) => s.axisMode);
-  const gridTile = useStore((s) => s.gridTile);
+  const grid = useCanvasGrid();
   const graphPx = useStore((s) => s.graphPx);
   const planView = useStore((s) => s.inspectorTab === "plan");
   const plan = useStore((s) => s.plan);
@@ -91,10 +96,13 @@ function TensorCardView({
   const canvasRef = useRef<HTMLCanvasElement>(null);
   /** The picture from before a slice change, which the deal carries away. */
   const outRef = useRef<HTMLCanvasElement>(null);
-  const geom = useMemo(
-    () => gridGeometry(shape, cfg, gridTile, graphPx),
-    [shape, cfg, gridTile, graphPx]
+  /* A new graph reaches this selector a render before it unmounts the card of
+     a tensor it dropped, which then has only the slider's tile to draw. */
+  const display = useMemo(
+    () => graph?.tensors[tensor.id] ? canvasTile(graph, tensor.id, grid) : displayTile(shape, grid.gridTile),
+    [graph, tensor.id, shape, grid]
   );
+  const geom = useMemo(() => gridGeometry(shape, cfg, display, graphPx), [shape, cfg, display, graphPx]);
   const { rowAxis, colAxis } = viewAxes(shape, cfg);
   const mode = rank > 2 ? hiddenMode(cfg) : "project";
   /** A slice card is a deck: the slices still to come lie behind the one shown. */
@@ -102,14 +110,15 @@ function TensorCardView({
   const ordinal = sliceOrdinal(shape, cfg);
   const sheets = slicing ? deckSheets(ordinal.index, ordinal.count) : 0;
 
-  const gesture = useCardGesture({ tensor, cfg, geom, canvasRef, interactive, planView, plan, lens, following });
+  const gesture = useCardGesture({ tensor, cfg, geom, canvasRef, interactive, planView, plan, lens, following, display });
   const { isSelected, approximation } = useCardPaint({
     tensor, cfg, geom, canvasRef, outRef, interactive, planView, plan, lens, gesture,
     slice: slicing ? ordinal.index : null, viewScale, renderScale, rasterize, rasterPixels,
   });
 
   const totalBytes = elementCount(shape) * DTYPE_BYTES[tensor.dtype];
-  const nameOf = (ax: number) => axisName(tensor, ax);
+  const axisNames = useMemo(() => distinctAxisNames(tensor), [tensor]);
+  const nameOf = (ax: number) => axisNames[ax];
   const planeSpec = cardViewMenu(shape, cfg, nameOf);
   const viewHandlers: MenuHandlers<CardViewAction, CardViewChoice> = {
     action: {
@@ -122,6 +131,8 @@ function TensorCardView({
         setScaleEditor(cfg.scale ?? 1);
       },
       makeRoom: () => onMakeRoom?.(tensor.id),
+      setGrid: () => setGridEditor(true),
+      resetGrid: () => useStore.getState().setTensorTile(tensor.id, null),
     },
     choice: {
       hidden: (value) => setViewCfg(tensor.id, hiddenViewCfg(value)),
@@ -158,9 +169,9 @@ function TensorCardView({
   const ownTile = cfg.tile;
   const roleTag = tensor.producer ? null : tensor.role === "weight" ? "weight" : "input";
   const planFamily = planView ? plan?.families.get(tensor.id) : undefined;
-  // While its menu or size dialog is open, the card shows it is the one being
+  // While its menu or a dialog of it is open, the card shows it is the one being
   // set up, in the grey a card takes while pointed at to move.
-  const settingUp = (!!viewMenu.anchor || scaleEditor !== null) && interactive;
+  const settingUp = (!!viewMenu.anchor || scaleEditor !== null || gridEditor) && interactive;
 
   /* The grid the card draws, kept out of the header, which names the tensor
      and its shape only. In the Plan view it is the plan's tile. */
@@ -181,6 +192,8 @@ function TensorCardView({
       };
   const viewSpec = [...planeSpec, ...(planeSpec.length ? [{ kind: "separator" as const }] : []),
     ...(gridInfo ? [gridInfo] : []),
+    ...cardGridMenu(rank > 0, !!ownTile, planView),
+    { kind: "separator" as const },
     ...cardDisplayMenu(shape, cfg, graphPx, movable, resizing, crowded, !!onMakeRoom)];
   return (
     <div
@@ -196,6 +209,9 @@ function TensorCardView({
       {scaleEditor !== null && interactive && <CardScaleDialog name={tensor.name} scale={scaleEditor}
         onClose={() => setScaleEditor(null)}
         onApply={(scale) => { useStore.getState().setCardScale(tensor.id, scale); setScaleEditor(null); }} />}
+      {gridEditor && interactive && <CardGridDialog name={tensor.name} axes={axisNames} shape={shape}
+        tile={gestureTile(shape, cfg, display)} onClose={() => setGridEditor(false)}
+        onApply={(tile) => { useStore.getState().setTensorTile(tensor.id, tile); setGridEditor(false); }} />}
       {/* The tensor plate is deliberately frameless. Its persistent label is the
           name, the resolved numeric shape, and the two facts that change how the
           grid below should be read: where the tensor comes from, and whether its

@@ -1,3 +1,4 @@
+import { displayTile } from "../../src/view/tensor/tiling";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -116,7 +117,7 @@ describe("the heat pass", () => {
     vi.stubGlobal("window", { devicePixelRatio: 1 });
     const shape = [4, 4];
     const cfg = { sliders: [], projection: true };
-    const geom = gridGeometry(shape, cfg, null, 4);
+    const geom = gridGeometry(shape, cfg, displayTile(shape, null), 4);
     const { canvas, fills } = heatCanvas();
     drawGrid(canvas, shape, cfg, geom, [], false, 1, 1, undefined, undefined, {
       pieces: [

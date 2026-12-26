@@ -36,7 +36,7 @@ const GLIDE_MS = 320;
 
 /** Elements that own their pointer gesture instead of panning the viewport. */
 const GRAPH_PAN_BLOCKERS =
-  ".card-slot, .op-node, .zoom-controls, .layout-controls, .grid-controls, .view-mode-switch, .canvas-controls-slot";
+  ".card-slot, .op-node, .zoom-controls, .layout-controls, .grid-controls, .view-mode-switch, .shape-reading, .canvas-controls-slot";
 
 /** @internal DOM-light hit-test seam for the graph interaction tests. */
 export function canStartGraphPan(target: unknown): boolean {
@@ -275,6 +275,13 @@ export function useGraphViewport({ resolved, baseLayout, layoutPending, scene, s
   }, [focusNode, setFocusNode, glideTo, nodeById, zoomBounds, movedRef, sceneRef, tfRef]);
 
   const onWheel = (e: WheelEvent) => {
+    // Popover fields and their scrollable lists own the wheel, including at
+    // the end of a list. Reaching its edge must not suddenly zoom the graph.
+    // Ctrl+wheel and a pinch scroll nothing, and left alone would zoom the page.
+    if (e.target instanceof Element && e.target.closest(".grid-popover-panel")) {
+      if (e.ctrlKey) e.preventDefault();
+      return;
+    }
     e.preventDefault();
     if (isResizing()) return;
     cancelGlide();

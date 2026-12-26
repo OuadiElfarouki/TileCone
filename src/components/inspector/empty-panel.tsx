@@ -4,16 +4,17 @@ import React, { useMemo } from "react";
 import { fromBox } from "../../core/region";
 import { startingTiles } from "../../view/tensor/seeds";
 import { useStore } from "../../state/store";
+import { useCanvasGrid } from "../hooks/useCanvasGrid";
 
 /** Nothing drawn yet: teach the three relations instead of rendering empty tables. */
 export function EmptyPanel(): React.ReactElement {
   const resolved = useStore((s) => s.resolved)!;
-  const gridTile = useStore((s) => s.gridTile);
+  const grid = useCanvasGrid();
   const viewCfgs = useStore((s) => s.viewCfgs);
   const setSelection = useStore((s) => s.setSelection);
   const starts = useMemo(
-    () => startingTiles(resolved, gridTile, viewCfgs),
-    [resolved, gridTile, viewCfgs]
+    () => startingTiles(resolved, grid, viewCfgs),
+    [resolved, grid, viewCfgs]
   );
 
   return (

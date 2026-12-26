@@ -1,3 +1,4 @@
+import { displayTile } from "../../../src/view/tensor/tiling";
 import { describe, expect, it } from "vitest";
 import { canvasSize, cardCanResize, cardScaleFor, cardShapeView, cardSize, scaleRatioLabel } from "../../../src/view/tensor/card-size";
 import { gridGeometry } from "../../../src/view/tensor/grid";
@@ -46,8 +47,8 @@ describe("manual card sizing", () => {
   });
   it("leaves gesture units unchanged while enlarging their drawn cells", () => {
     const shape = [128, 128], cfg = defaultViewCfg(shape);
-    const normal = gridGeometry(shape, cfg, null, 2);
-    const bigger = gridGeometry(shape, { ...cfg, scale: 2 }, null, 2);
+    const normal = gridGeometry(shape, cfg, displayTile(shape, null), 2);
+    const bigger = gridGeometry(shape, { ...cfg, scale: 2 }, displayTile(shape, null), 2);
     expect([bigger.rowTile, bigger.colTile]).toEqual([normal.rowTile, normal.colTile]);
     expect(bigger.cellW).toBe(normal.cellW * 2);
   });

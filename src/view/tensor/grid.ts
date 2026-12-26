@@ -11,7 +11,7 @@
  */
 
 import { Box, Interval, Region, disjointify } from "../../core/region";
-import { cardPx, displayTile, type GridTile, planeExtents } from "./tiling";
+import { cardPx, planeExtents } from "./tiling";
 import { viewAxes, type ViewCfg } from "./tensor-view";
 import { gestureTile } from "./tile-spec";
 import { cardScaleFor } from "./card-size";
@@ -43,10 +43,11 @@ export type GridGeom = {
  *  the panel's hidden coordinates (full rank, zero on the drawn axes). */
 export type CardCell = { row: number; col: number; panel?: number[] };
 
+/** `display` is the tile the canvas grid gives each axis (`axis-grid.canvasTile`). */
 export function gridGeometry(
   shape: number[],
   cfg: ViewCfg | undefined,
-  gridTile: GridTile,
+  display: readonly number[],
   px: number
 ): GridGeom {
   const { rowAxis, colAxis } = viewAxes(shape, cfg);
@@ -60,7 +61,7 @@ export function gridGeometry(
   const canvasH = fold ? fold.down.total : panelH;
   // The tile is a quantity, display or the tensor's own, and is drawn as given
   // however dense; `latticeStride` keeps the drawn boundaries apart on screen.
-  const tile = gestureTile(shape, cfg, displayTile(shape, gridTile));
+  const tile = gestureTile(shape, cfg, display);
   const rowTile = rowAxis >= 0 ? tile[rowAxis] : 1;
   const colTile = colAxis >= 0 ? tile[colAxis] : 1;
   const tileRows = Math.ceil(rows / rowTile);
@@ -72,8 +73,10 @@ export function gridGeometry(
     colTile,
     tileRows,
     tileCols,
-    cellW: panelW / tileCols,
-    cellH: panelH / tileRows,
+    // A whole tile's length, so boundaries fall where tiles end. Sharing the
+    // panel out over the tile count would move every line when the last is short.
+    cellW: cols > 0 ? (panelW * colTile) / cols : panelW,
+    cellH: rows > 0 ? (panelH * rowTile) / rows : panelH,
     canvasW,
     canvasH,
     panelW,

@@ -6,7 +6,7 @@
 
 import { Box, iv, mergeReasons, Region } from "../../core/region";
 import { CardCell, GridGeom, snapSpan } from "./grid";
-import { viewAxes, ViewCfg } from "./tensor-view";
+import { ViewCfg } from "./tensor-view";
 import { gestureTile, seedTile, tileSpanAt } from "./tile-spec";
 
 /**
@@ -20,9 +20,21 @@ export type CellDrag = { r0: number; c0: number; r1: number; c1: number; p0?: nu
 export const dragAt = (cell: CardCell): CellDrag =>
   ({ r0: cell.row, c0: cell.col, r1: cell.row, c1: cell.col, p0: cell.panel, p1: cell.panel });
 
-/** Whether a drag has left the element it started on. */
-export const dragMoved = (d: CellDrag): boolean =>
-  d.r0 !== d.r1 || d.c0 !== d.c1 || !samePanel(d.p0, d.p1);
+/** Whether a drag ends in another tile than it began in, along one axis. */
+function spansTilesOn(cfg: ViewCfg, geom: GridGeom, drag: CellDrag, axis: number): boolean {
+  const crosses = (a: number, b: number, step: number) => Math.floor(a / step) !== Math.floor(b / step);
+  const { r0, r1, c0, c1, p0, p1 } = drag;
+  if (axis === geom.rowAxis) return crosses(r0, r1, geom.rowTile);
+  if (axis === geom.colAxis) return crosses(c0, c1, geom.colTile);
+  return !!geom.fold && !!p0 && !!p1 && crosses(p0[axis], p1[axis], cfg.tile?.[axis] ?? 1);
+}
+
+/** A press anywhere inside one snapped cell keeps the proposed tile, even
+ * when the cell is clipped at the edge. Unfolded panels can share a tile. */
+export function dragSpansTiles(cfg: ViewCfg, geom: GridGeom, drag: CellDrag): boolean {
+  const on = (axis: number) => spansTilesOn(cfg, geom, drag, axis);
+  return on(geom.rowAxis) || on(geom.colAxis) || (drag.p0 ?? []).some((_, axis) => on(axis));
+}
 
 /** Whether two cells name the same panel; cards that are not unfolded have one. */
 export const samePanel = (a?: readonly number[], b?: readonly number[]): boolean =>
@@ -108,7 +120,7 @@ export function visibleApproximation(...regions: (Region | undefined)[]): {
  * What a gesture in the Plan view does.
  *
  * A tensor is divided once. While it has no tiling, a drag draws the tile the
- * whole tensor is covered by and a press without movement takes the proposed
+ * whole tensor is covered by and a press within one cell takes the proposed
  * one. Once it has a tiling, every gesture inspects the task under the press:
  * redrawing would move the lattice under the reader mid-study and change what
  * the figures beside it are about. Dividing it differently is a deliberate act,
@@ -126,21 +138,20 @@ export function planGesture(
   drag: CellDrag,
   tiled: boolean
 ): { kind: "inspect"; element: number[] } | { kind: "divide"; tile: number[]; element: number[] } {
-  if (tiled || !dragMoved(drag))
+  if (tiled || !dragSpansTiles(cfg, geom, drag))
     return {
       kind: "inspect",
       element: planElementFromCell(shape, cfg, geom, { row: drag.r0, col: drag.c0, panel: drag.p0 }),
     };
-  const { rowAxis, colAxis } = viewAxes(shape, cfg);
   const box = selectionBoxFromDrag(shape, cfg, geom, drag, true);
-  // An unfolded gesture names every axis, including the panels it spans.
-  if (geom.fold)
-    return { kind: "divide", tile: box.map((interval) => interval.hi - interval.lo), element: box.map((interval) => interval.lo) };
-  const extentOn = (axis: number) => (axis >= 0 ? box[axis].hi - box[axis].lo : 1);
-  // The drawn extents on the visible axes; the tensor's own tile, else one
-  // element, on the others.
-  const tile = seedTile(shape, cfg, shape.map(() => 1));
-  if (rowAxis >= 0) tile[rowAxis] = extentOn(rowAxis);
-  if (colAxis >= 0) tile[colAxis] = extentOn(colAxis);
+  // The proposed tile: the drawn lattice on the visible axes, and the tensor's
+  // own tile, else one element, on the others.
+  const proposed = seedTile(shape, cfg, shape.map(() => 1));
+  if (geom.rowAxis >= 0) proposed[geom.rowAxis] = geom.rowTile;
+  if (geom.colAxis >= 0) proposed[geom.colAxis] = geom.colTile;
+  // Each axis is decided alone. Where the drag stays in one tile it keeps that
+  // tile's extent, since the box is cut short in the last tile of an axis.
+  const tile = proposed.map((extent, axis) =>
+    spansTilesOn(cfg, geom, drag, axis) ? box[axis].hi - box[axis].lo : extent);
   return { kind: "divide", tile, element: box.map((interval) => interval.lo) };
 }

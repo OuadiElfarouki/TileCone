@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { cardSize } from "../../../src/components/card/TensorCard";
 import { box, count, fromBox, intersect, unionOf, type Box } from "../../../src/core/region";
 import { gridGeometry } from "../../../src/view/tensor/grid";
-import { graphScale } from "../../../src/view/tensor/tiling";
+import { displayTile, graphScale } from "../../../src/view/tensor/tiling";
 
 describe("plan replay paint", () => {
   /* Three runs of Y. Each reads a band of X wider than the part the inspected
@@ -196,7 +196,7 @@ describe("drawing through higher-rank tensor views", () => {
 
   it("selects the full hidden-axis union in projection mode", () => {
     const cfg = { sliders: [1, 2, 0, 0], projection: true };
-    const geom = gridGeometry(shape, cfg, null, 8);
+    const geom = gridGeometry(shape, cfg, displayTile(shape, null), 8);
 
     expect(selectionBoxFromDrag(shape, cfg, geom, drag, false)).toEqual(
       box([0, 3], [0, 5], [2, 7], [3, 10])
@@ -205,7 +205,7 @@ describe("drawing through higher-rank tensor views", () => {
 
   it("selects only the displayed hidden-axis slice in slice mode", () => {
     const cfg = { sliders: [1, 2, 0, 0], projection: false };
-    const geom = gridGeometry(shape, cfg, null, 8);
+    const geom = gridGeometry(shape, cfg, displayTile(shape, null), 8);
 
     expect(selectionBoxFromDrag(shape, cfg, geom, drag, false)).toEqual(
       box([1, 2], [2, 3], [2, 7], [3, 10])
@@ -222,7 +222,7 @@ describe("the box a single-cell gesture commits", () => {
 
   it("covers whole hidden axes in projection mode, not the slider slice", () => {
     const cfg = { sliders: [1, 2, 0, 0], projection: true };
-    const geom = gridGeometry(shape, cfg, null, 8);
+    const geom = gridGeometry(shape, cfg, displayTile(shape, null), 8);
 
     expect(selectionBoxFromDrag(shape, cfg, geom, hover(6, 9), false)).toEqual(
       box([0, 3], [0, 5], [6, 7], [9, 10])
@@ -231,7 +231,7 @@ describe("the box a single-cell gesture commits", () => {
 
   it("covers the whole tile under the pointer while snapping", () => {
     const cfg = { sliders: [1, 2, 0, 0], projection: false };
-    const geom = gridGeometry(shape, cfg, null, 8);
+    const geom = gridGeometry(shape, cfg, displayTile(shape, null), 8);
     const selected = selectionBoxFromDrag(shape, cfg, geom, hover(6, 9), true);
 
     expect(selected[2].hi - selected[2].lo).toBe(geom.rowTile);

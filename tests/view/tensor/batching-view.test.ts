@@ -1,3 +1,4 @@
+import { displayTile } from "../../../src/view/tensor/tiling";
 import { describe, expect, it } from "vitest";
 import { box, type Region } from "../../../src/core/region";
 import { gridGeometry, regionFillRects } from "../../../src/view/tensor/grid";
@@ -17,7 +18,7 @@ describe("hidden-axis coverage", () => {
     };
     for (const projection of [true, false]) {
       const cfg = { sliders: [1, 1, 0, 0], projection };
-      const geom = gridGeometry(shape, cfg, null, 20);
+      const geom = gridGeometry(shape, cfg, displayTile(shape, null), 20);
       const rects = regionFillRects(region, shape, cfg, geom);
       for (let row = 0; row < 4; row++) for (let col = 0; col < 4; col++) {
         let hits = 0;

@@ -5,7 +5,7 @@ import { gridGeometry } from "../../../src/view/tensor/grid";
 import { decodeWorkspace, encodeWorkspace } from "../../../src/state/share";
 import { useStore } from "../../../src/state/store";
 import { axesWith, hiddenAxisPositioned, remapped, viewAxes, viewCfgFits } from "../../../src/view/tensor/tensor-view";
-import { MAX_GRAPH_H, MAX_GRAPH_W } from "../../../src/view/tensor/tiling";
+import { displayTile, MAX_GRAPH_H, MAX_GRAPH_W } from "../../../src/view/tensor/tiling";
 import { selectionBoxFromDrag } from "../../../src/view/tensor/gesture";
 
 const S = () => useStore.getState();
@@ -44,7 +44,7 @@ describe("choosing the axes a card draws", () => {
 
   it("selects on the chosen axes and takes the hidden positions on the others", () => {
     const cfg = { projection: false, sliders: [0, 0, 3, 0], axes: [1, 3] as [number, number] };
-    const geom = gridGeometry(SHAPE, cfg, null, 2);
+    const geom = gridGeometry(SHAPE, cfg, displayTile(SHAPE, null), 2);
     expect([geom.rows, geom.cols]).toEqual([128, 32]);
     const picked = selectionBoxFromDrag(SHAPE, cfg, geom, { r0: 64, c0: 0, r1: 127, c1: 31 }, false);
     expect(picked).toEqual(box([0, 1], [64, 128], [3, 4], [0, 32]));

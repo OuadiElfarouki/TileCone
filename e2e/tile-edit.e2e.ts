@@ -79,3 +79,60 @@ test("a drag on a tensor that has a tile adds one, as the canvas says", async ({
   await drag(true);
   expect(await tiles()).toBe(1);
 });
+
+test("a tile set for one axis grids every card that draws it", async ({ page }) => {
+  const canvas = (id: string) => page.locator(`[data-tensor="${id}"] canvas`).first();
+  const axes = page.locator(".grid-popover > summary");
+  const last = async () => (await snapshot(page)).parts.slice(-1)[0];
+  await act(page, "clearSelection");
+  await axes.click();
+  const m = page.getByLabel("grid tile for M", { exact: true });
+  await m.fill("64");
+  await m.press("Enter");
+  await expect(axes).toHaveText("axes · 1");
+  await axes.click();
+  for (const id of ["A", "C"]) {
+    const at = (await canvas(id).boundingBox())!;
+    await page.mouse.click(at.x + at.width * 0.6, at.y + at.height * 0.4);
+    await expect.poll(async () => (await last())?.tensorId).toBe(id);
+    expect((await last()).box[0]).toEqual({ lo: 64, hi: 128 });
+  }
+
+  // A card's own grid is set from its menu, and leaves the other cards alone.
+  await canvas("C").click({ button: "right" });
+  await page.getByText("set this card's grid…", { exact: true }).click();
+  await page.getByLabel("grid extent on M", { exact: true }).fill("32");
+  await page.getByRole("button", { name: "apply", exact: true }).click();
+  expect((await snapshot(page)).viewCfgs.C.tile).toEqual([32, 16]);
+  expect((await snapshot(page)).viewCfgs.A.tile).toBeUndefined();
+});
+
+test("shapes read as names or sizes from the canvas bar", async ({ page }) => {
+  const shape = page.locator('[data-tensor="A"] .tc-shape');
+  await expect(shape).toHaveText("[M × K]");
+  await page.getByRole("button", { name: "sizes", exact: true }).click();
+  await expect(shape).toHaveText("[256 × 512]");
+  await page.getByRole("button", { name: "names", exact: true }).click();
+  await expect(shape).toHaveText("[M × K]");
+});
+
+test("new plan fields follow grid changes until edited", async ({ page }) => {
+  await page.getByRole("button", { name: "Plan", exact: true }).click();
+  await page.locator(".plan-add-tensor summary").click();
+  const m = page.getByLabel("new C tile M", { exact: true });
+  const n = page.getByLabel("new C tile N", { exact: true });
+  await expect(m).toHaveValue("16");
+  await act(page, "setAxisTile", "M", 24);
+  await expect(m).toHaveValue("24");
+  await m.fill("37");
+  await act(page, "setAxisTile", "M", 48);
+  await act(page, "setAxisTile", "N", 64);
+  await expect(m).toHaveValue("37");
+  await expect(n).toHaveValue("64");
+  await m.press("Escape");
+  await expect(m).toHaveValue("48");
+  await act(page, "setAxisTile", "M", 32);
+  await expect(m).toHaveValue("32");
+  await page.locator(".plan-new-tile-form button[type=submit]").click();
+  expect((await snapshot(page)).planTiles.C).toEqual([32, 64]);
+});

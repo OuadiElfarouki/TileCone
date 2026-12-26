@@ -94,7 +94,7 @@ describe("the display tile on an axis", () => {
 
   it("does not depend on the graph's scale, so an edit elsewhere never re-grids a tensor", () => {
     // W [256, 64] drawn at the scale of a graph whose largest tensor grows.
-    const at = (px: number) => gridGeometry([256, 64], cfg, null, px);
+    const at = (px: number) => gridGeometry([256, 64], cfg, displayTile([256, 64], null), px);
     expect([at(1.172).rowTile, at(1.172).colTile]).toEqual([at(0.219).rowTile, at(0.219).colTile]);
   });
 });
@@ -108,7 +108,7 @@ describe("the grid setting", () => {
   });
 
   it("a grid of one is one element per tile even when boundaries are sub-pixel", () => {
-    const geom = gridGeometry([256, 256], cfg, 1, pxFor(256, 256));
+    const geom = gridGeometry([256, 256], cfg, displayTile([256, 256], 1), pxFor(256, 256));
     expect([geom.rowTile, geom.colTile]).toEqual([1, 1]);
     expect(geom.tileRows).toBe(256);
     expect(geom.tileCols).toBe(256);
@@ -116,7 +116,7 @@ describe("the grid setting", () => {
   });
 
   it("is rectangular where the drawn axes differ in length", () => {
-    const geom = gridGeometry([128, 704], cfg, null, pxFor(128, 704));
+    const geom = gridGeometry([128, 704], cfg, displayTile([128, 704], null), pxFor(128, 704));
     expect([geom.rowTile, geom.colTile]).toEqual([8, 32]);
   });
 
@@ -161,9 +161,9 @@ describe("card sizing is independent of the detail setting", () => {
 
   it("the on-screen grid never changes size when detail changes", () => {
     for (const [r, c] of SHAPES) {
-      const base = gridGeometry([r, c], cfg, null, pxFor(r, c));
+      const base = gridGeometry([r, c], cfg, displayTile([r, c], null), pxFor(r, c));
       for (const k of SETTINGS) {
-        const g = gridGeometry([r, c], cfg, k, pxFor(r, c));
+        const g = gridGeometry([r, c], cfg, displayTile([r, c], k), pxFor(r, c));
         expect(g.canvasW, `${r}x${c} @${k} width`).toBe(base.canvasW);
         expect(g.canvasH, `${r}x${c} @${k} height`).toBe(base.canvasH);
       }
@@ -171,8 +171,8 @@ describe("card sizing is independent of the detail setting", () => {
   });
 
   it("only the lattice density changes", () => {
-    const fine = gridGeometry([256, 256], cfg, 4, pxFor(256, 256));
-    const coarse = gridGeometry([256, 256], cfg, 64, pxFor(256, 256));
+    const fine = gridGeometry([256, 256], cfg, displayTile([256, 256], 4), pxFor(256, 256));
+    const coarse = gridGeometry([256, 256], cfg, displayTile([256, 256], 64), pxFor(256, 256));
     expect(fine.canvasW).toBe(coarse.canvasW);
     expect(fine.tileCols).toBeGreaterThan(coarse.tileCols);
     expect(fine.cellW).toBeLessThan(coarse.cellW);
@@ -234,8 +234,8 @@ describe("one scale for the whole graph", () => {
     // as A's rows and as B's columns: the cells line up across cards.
     const planes = [{ rows: 256, cols: 512 }, { rows: 512, cols: 256 }];
     const px = graphScale(planes);
-    const a = gridGeometry([256, 512], cfg, null, px);
-    const b = gridGeometry([512, 256], cfg, null, px);
+    const a = gridGeometry([256, 512], cfg, displayTile([256, 512], null), px);
+    const b = gridGeometry([512, 256], cfg, displayTile([512, 256], null), px);
     expect(a.cellH).toBeCloseTo(b.cellW, 6);
     expect(a.cellW).toBeCloseTo(b.cellH, 6);
   });
@@ -259,11 +259,11 @@ describe("one scale for the whole graph", () => {
 
 describe("regions are drawn at element precision, not tile precision", () => {
   const rectsOf = (region: Parameters<typeof regionRects>[0], shape: number[], c = cfg) =>
-    regionRects(region, shape, c, gridGeometry(shape, c, null, pxOf(shape)));
+    regionRects(region, shape, c, gridGeometry(shape, c, displayTile(shape, null), pxOf(shape)));
 
   it("a box maps to its exact fraction of the canvas", () => {
     const shape = [16, 16];
-    const geom = gridGeometry(shape, cfg, null, pxOf(shape));
+    const geom = gridGeometry(shape, cfg, displayTile(shape, null), pxOf(shape));
     const [rect] = regionRects(fromBox(box([4, 8], [0, 16])), shape, cfg, geom);
     expect(rect.x).toBeCloseTo(0, 5);
     expect(rect.w).toBeCloseTo(geom.canvasW, 5);
@@ -275,7 +275,7 @@ describe("regions are drawn at element precision, not tile precision", () => {
     // The whole point: an unsnapped 3-element range must not paint a whole
     // 8-element cell, nor half-light one.
     const shape = [64, 64];
-    const geom = gridGeometry(shape, cfg, 8, pxOf(shape));
+    const geom = gridGeometry(shape, cfg, displayTile(shape, 8), pxOf(shape));
     expect(geom.rowTile).toBeGreaterThan(1); // cells aggregate several elements
     const [rect] = regionRects(fromBox(box([3, 6], [0, 64])), shape, cfg, geom);
     expect(rect.y).toBeCloseTo(geom.canvasH * (3 / 64), 5);
@@ -299,7 +299,7 @@ describe("regions are drawn at element precision, not tile precision", () => {
 
   it("never paints outside the canvas", () => {
     const shape = [16, 16];
-    const geom = gridGeometry(shape, cfg, null, pxOf(shape));
+    const geom = gridGeometry(shape, cfg, displayTile(shape, null), pxOf(shape));
     for (const rect of regionRects(fromBox(box([15, 16], [15, 16])), shape, cfg, geom)) {
       expect(rect.x + rect.w).toBeLessThanOrEqual(geom.canvasW + 1e-6);
       expect(rect.y + rect.h).toBeLessThanOrEqual(geom.canvasH + 1e-6);
@@ -432,7 +432,7 @@ describe("screen-space minimum marks", () => {
   it("preserves a full pixel at fitted zoom, including the far corner", () => {
     const shape = [4096, 4096];
     const cfg = { sliders: [], projection: true };
-    const geom = gridGeometry(shape, cfg, null, 0.1);
+    const geom = gridGeometry(shape, cfg, displayTile(shape, null), 0.1);
     for (const index of [0, 4095]) {
       const [rect] = regionRects(fromBox(box([index, index + 1], [index, index + 1])), shape, cfg, geom, 0.3);
       expect(rect.w * 0.3).toBeGreaterThanOrEqual(1);
