@@ -53,6 +53,8 @@ Use **axes** beside the grid slider to set a tile extent for a shared dimension 
 In **Plan**, the fields at the bottom of the canvas set the tile of the tensor you are studying, at
 any size. The tensors it is computed from take the tiles its tasks read, unless you set their own.
 A click or drag inside a shortened edge cell keeps the full tile size for the plan.
+After a drag, the inspector shows the task where you pressed. The tooltip follows the
+outline under the pointer, which may end over a different task.
 
 **Plan** shows what a declared tiling does. Tiling a tensor writes it to memory. A tensor left
 untiled is computed inside each task that reads it, so fusion is simply the absence of a tiling,

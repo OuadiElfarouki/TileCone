@@ -182,6 +182,14 @@ export function useCardGesture({ tensor, cfg, geom, canvasRef, interactive, plan
     if (drag && cell && (cell.row !== drag.r1 || cell.col !== drag.c1 || !samePanel(cell.panel, drag.p1)))
       setDrag({ ...drag, r1: cell.row, c1: cell.col, p1: cell.panel });
     if (cell) {
+      setHoverCell((current) =>
+        current && current.row === cell.row && current.col === cell.col && samePanel(current.panel, cell.panel)
+          ? current
+          : cell
+      );
+      // The Plan tooltip is derived from the current outline below, so a
+      // release or a retile updates it even with the pointer stationary.
+      if (planView && tensor.producer && !lens) return;
       // A hover is the click that has not happened yet. Both the readout and the
       // preview cone are therefore built from the box that click would commit,
       // by the same function the commit uses, so neither can drift from it.
@@ -195,17 +203,13 @@ export function useCardGesture({ tensor, cfg, geom, canvasRef, interactive, plan
           lens.complete ? lensReadingText(lensReading(lens, element)) : "counts too fine to draw"
         }`);
       } else setHover(`(${key})`);
-      setHoverCell((current) =>
-        current && current.row === cell.row && current.col === cell.col && samePanel(current.panel, cell.panel)
-          ? current
-          : cell
-      );
       if (planView) return; // the Plan view has no cone preview
       if (!drag && previewKeyRef.current !== key) {
         previewKeyRef.current = key;
         requestPreview(tensor.id, box, cfg);
       }
     } else {
+      setHoverCell(null);
       setHover(null);
       if (previewKeyRef.current !== null) requestPreview(null);
       previewKeyRef.current = null;
@@ -233,8 +237,13 @@ export function useCardGesture({ tensor, cfg, geom, canvasRef, interactive, plan
     previewKeyRef.current = null;
   };
 
+  const planBox = planPointer?.boxes[0];
+  const tooltip = planView && tensor.producer && !lens
+    ? (planBox ? `(${formatBoxIndices(planBox)})` : null)
+    : hover;
+
   return {
-    drag, hover, hoverCell, dragToBox, planPointer, planProposal,
+    drag, hover: tooltip, hoverCell, dragToBox, planPointer, planProposal,
     handlers: {
       onPointerDown,
       onPointerMove,

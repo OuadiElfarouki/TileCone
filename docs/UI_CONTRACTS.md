@@ -1222,7 +1222,12 @@ clearing, a drag divides it again, at whatever extents that drag draws. Hovering
 a press would take. With M=256 and a grid extent of 24, a short drag inside rows 240–255
 keeps a plan extent of 24, and so does a drag along those rows over several columns: each axis
 takes a new extent only where the drag leaves its first tile. The last task covers 16 rows because the tensor ends there. Hidden axes get one element each.
-**Why.** A tiling is the subject of the whole view, and every figure beside it is about that
+**Do.** With M=256 and a grid extent of 24, clear the tiling and drag from row 247 up to row 233.
+**Expect.** The outline and tooltip cover rows `216:256` during the drag. On release the new
+tile height is 40. The inspector shows `240:256` at the press and the hover outline and
+tooltip show `200:240` at the release, even with Dependencies snap off.
+**Why.** The press chooses the task to study while the pointer previews the next click.
+A tiling is the subject of the whole view, and every figure beside it is about that
 tiling. Redrawing in place would move the lattice under a reader mid-study and silently change what
 the numbers mean, so a different tiling is a deliberate act: clear this one, or type the extents.
 

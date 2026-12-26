@@ -515,7 +515,7 @@ describe("what a gesture in the plan view does", () => {
     if (gesture.kind !== "divide") throw new Error(gesture.kind);
     // Whole cells of the drawn lattice, never the raw pointer extents.
     expect(gesture.tile.every((extent) => extent % geom.rowTile === 0)).toBe(true);
-    expect(gesture.element).toEqual([0, 0]);
+    expect(gesture.element).toEqual([1, 1]);
   });
 
   it("ignores the snap toggle: a tile is a quantity", () => {
@@ -546,7 +546,7 @@ describe("what a gesture in the plan view does", () => {
     const drag = { r0: 245, c0: 70, r1: 249, c1: 73 };
     expect(planGesture(shape, cfg, geom, drag, false)).toEqual({ kind: "inspect", element: [245, 70] });
     expect(planGesture(shape, cfg, geom, { ...drag, r1: 239 }, false)).toEqual({
-      kind: "divide", tile: [40, 16], element: [216, 64],
+      kind: "divide", tile: [40, 16], element: [245, 70],
     });
   });
 
@@ -555,10 +555,10 @@ describe("what a gesture in the plan view does", () => {
     const cfg = defaultViewCfg(shape);
     const geom = gridGeometry(shape, cfg, [24, 16], 1);
     expect(planGesture(shape, cfg, geom, { r0: 246, c0: 20, r1: 250, c1: 60 }, false)).toEqual({
-      kind: "divide", tile: [24, 48], element: [240, 16],
+      kind: "divide", tile: [24, 48], element: [246, 20],
     });
     expect(planGesture(shape, cfg, geom, { r0: 20, c0: 244, r1: 60, c1: 248 }, false)).toEqual({
-      kind: "divide", tile: [72, 16], element: [0, 240],
+      kind: "divide", tile: [72, 16], element: [20, 244],
     });
   });
 

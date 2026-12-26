@@ -138,11 +138,10 @@ export function planGesture(
   drag: CellDrag,
   tiled: boolean
 ): { kind: "inspect"; element: number[] } | { kind: "divide"; tile: number[]; element: number[] } {
-  if (tiled || !dragSpansTiles(cfg, geom, drag))
-    return {
-      kind: "inspect",
-      element: planElementFromCell(shape, cfg, geom, { row: drag.r0, col: drag.c0, panel: drag.p0 }),
-    };
+  // The snapped span determines the tiling. The press determines which task
+  // to inspect, even when the new lattice splits that span across tasks.
+  const element = planElementFromCell(shape, cfg, geom, { row: drag.r0, col: drag.c0, panel: drag.p0 });
+  if (tiled || !dragSpansTiles(cfg, geom, drag)) return { kind: "inspect", element };
   const box = selectionBoxFromDrag(shape, cfg, geom, drag, true);
   // The proposed tile: the drawn lattice on the visible axes, and the tensor's
   // own tile, else one element, on the others.
@@ -153,5 +152,5 @@ export function planGesture(
   // tile's extent, since the box is cut short in the last tile of an axis.
   const tile = proposed.map((extent, axis) =>
     spansTilesOn(cfg, geom, drag, axis) ? box[axis].hi - box[axis].lo : extent);
-  return { kind: "divide", tile, element: box.map((interval) => interval.lo) };
+  return { kind: "divide", tile, element };
 }

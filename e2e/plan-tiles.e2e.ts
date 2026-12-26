@@ -115,3 +115,27 @@ test("tile creation handles scalar and rank-four tensors and resets on graph rep
   await page.getByRole("button", { name: "tile", exact: true }).click();
   await expect.poll(async () => (await snapshot(page)).planTiles.Y).toEqual([1, 3, 11, 17]);
 });
+
+test("a reverse drag inspects the press while the tooltip follows the Plan outline", async ({ page }) => {
+  await act(page, "setAxisTile", "M", 24);
+  await act(page, "setSnapToGrid", false);
+  await act(page, "setInspectorTab", "plan");
+  const card = page.locator('[data-tensor="C"]');
+  const tooltip = card.locator(".tc-tooltip");
+  const canvas = card.locator("canvas").first();
+  await expect(canvas).toBeVisible();
+  const bounds = (await canvas.boundingBox())!;
+  const move = (row: number) => page.mouse.move(bounds.x + bounds.width * 0.275, bounds.y + bounds.height * row / 256);
+  await move(247);
+  await expect(tooltip).toHaveText("(240:256, 64:80)");
+  await page.mouse.down();
+  await move(233);
+  await expect(tooltip).toHaveText("(216:256, 64:80)");
+  await page.mouse.up();
+  await expect.poll(async () => (await snapshot(page)).planTiles.C).toEqual([40, 16]);
+  expect((await snapshot(page)).planTask?.coord).toEqual([6, 4]);
+  // The cursor now rests over task 5, while the inspector stays on task 6.
+  await expect(tooltip).toHaveText("(200:240, 64:80)");
+  await move(247);
+  await expect(tooltip).toHaveText("(240:256, 64:80)");
+});

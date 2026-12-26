@@ -158,7 +158,7 @@ describe("unfolding", () => {
     const drag = { r0: 1, c0: 1, r1: 5, c1: 4, p0: [0, 1, 0, 0], p1: [1, 3, 0, 0] };
     const preview = selectionBoxFromDrag(SHAPE, cfg, geom, drag, true);
     expect(preview).toEqual(box([0, 2], [0, 4], [0, 6], [0, 6]));
-    expect(planGesture(SHAPE, cfg, geom, drag, false)).toEqual({ kind: "divide", tile: [2, 4, 6, 6], element: [0, 0, 0, 0] });
+    expect(planGesture(SHAPE, cfg, geom, drag, false)).toEqual({ kind: "divide", tile: [2, 4, 6, 6], element: [0, 1, 1, 1] });
     // An existing plan continues inspecting the pressed task, without retiling.
     expect(planGesture(SHAPE, cfg, geom, drag, true)).toEqual({ kind: "inspect", element: [0, 1, 1, 1] });
   });
