@@ -202,3 +202,23 @@ test("plan tiles step through stops that keep a valid plan, in the panel and the
   await expect.poll(async () => (await snapshot(page)).planTiles.Y?.[0]).toBe(96);
   await expect(page.getByRole("button", { name: "increase Y tile M", exact: true })).toBeDisabled();
 });
+
+test("a kept plan can restore just the tile ownership", async ({ page }) => {
+  await runSource(page, "X = Tensor(32, 32)\nH = relu(X)\nY = relu(H)");
+  await act(page, "setInspectorTab", "plan");
+  await act(page, "setPlanTileAt", "Y", [16, 16], [20, 20]);
+  const keep = page.getByRole("button", { name: "keep", exact: true });
+  const restore = page.getByRole("button", { name: "restore", exact: true });
+  await keep.click();
+  await expect(restore).toBeDisabled();
+  await page.getByRole("button", { name: "fix H tile" }).click();
+  await expect(keep).toBeDisabled();
+  await expect(page.locator(".plan-change")).toContainText("different tile ownership");
+  await restore.click();
+  await expect(restore).toBeDisabled();
+  await expect(page.getByRole("button", { name: "fix H tile" })).toBeVisible();
+  expect((await snapshot(page)).planTask).toEqual({ tensorId: "Y", coord: [1, 1] });
+  await act(page, "undoWorkspace");
+  await expect(restore).toBeEnabled();
+  await expect(page.getByRole("button", { name: "make H follow Y" })).toBeVisible();
+});

@@ -1368,7 +1368,10 @@ change an extent. Hover a kept figure, then press **restore** on the first kept 
 and the rows keep their order. A kept figure's tooltip states it against the current plan as a
 percentage, marked `~` when either figure is a bound, followed by the figure's reasons. Keeping a
 plan that tiles only an intermediate adds a "not written" row naming the output it skips. **keep** is disabled for a configuration already kept and once two are kept.
-Restore changes the tiling and its step declarations together. Undo returns both to their previous values.
+Restore changes the tiling, step declarations and ownership together. Undo returns all three to their previous values.
+Keep a plan where H follows Y and press **fix** on H without changing its tile. **Keep** stays
+disabled because the figures are identical. **Restore** is enabled and returns H to following Y
+without moving the inspected task. Undo fixes H again.
 Keep Plain GEMM at 64×64, change K from all to 256 and keep again. With a 99 KB budget,
 the largest step row reads 128 KB over against 64 KB within, and the line under P1 says the chunk
 that changed and that the step is now within the budget. Share, reopen and restore each.

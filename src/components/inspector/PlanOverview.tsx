@@ -10,7 +10,8 @@ import { budgetVerdict, stagingOf } from "../../core/plan/steps";
 import { fmt, formatBytes, formatFigure, formatIntensity } from "../../view/format";
 import { describePayloadChange, describePlanChange, describeTiling, sameOutputs, WORK_ROWS, workCell, workCellTitle } from "../../view/plan-work";
 import { type PlanPayload, planPayload } from "../../view/plan-steps";
-import { samePlanConfiguration, followOptions, AUTO_PLAN_TASKS, MAX_KEPT_PLANS } from "../../state/plan";
+import { sameLinks } from "../../state/history";
+import { NO_PLAN_LINKS, samePlanConfiguration, followOptions, AUTO_PLAN_TASKS, MAX_KEPT_PLANS } from "../../state/plan";
 import { useStore } from "../../state/store";
 import { useExplanation } from "../chrome/Explain";
 import { TensorLaws } from "./PlanLaws";
@@ -83,6 +84,7 @@ function PlanTotals({ report }: { report: PlanReport | null }): React.ReactEleme
   const resolved = useStore((s) => s.resolved)!;
   const planTiles = useStore((s) => s.planTiles);
   const kept = useStore((s) => s.keptPlans);
+  const links = useStore((s) => s.planLinks);
   const keepPlan = useStore((s) => s.keepPlan);
   const dropKeptPlan = useStore((s) => s.dropKeptPlan);
   const restoreKeptPlan = useStore((s) => s.restoreKeptPlan);
@@ -98,14 +100,19 @@ function PlanTotals({ report }: { report: PlanReport | null }): React.ReactEleme
   const total = report?.total ?? null;
 
   const same = kept.find(k => samePlanConfiguration(k.tiles, k.steps, planTiles, steps));
-  const changes = useMemo(() => kept.map((k, i) => k === same ? `P${k.id} is the current plan.` :
-    describePlanChange(
+  const sameOwnership = same && sameLinks(same.links ?? NO_PLAN_LINKS, links);
+  const changes = useMemo(() => kept.map((k, i) => {
+    if (k === same) return sameOwnership
+      ? `P${k.id} is the current plan.`
+      : `P${k.id} has the same tiles and steps but different tile ownership.`;
+    return describePlanChange(
       `P${k.id}`,
       { tiles: k.tiles, work: k.total, plan: saved[i] },
       { tiles: planTiles, work: total, plan: current },
       id => !resolved.consumers[id]?.length,
       id => resolved.tensors[id].name
-    )), [kept, saved, current, planTiles, total, resolved, same]);
+    );
+  }), [kept, saved, current, planTiles, total, resolved, same, sameOwnership]);
   const full = kept.length >= MAX_KEPT_PLANS;
   const keepTitle = !total
     ? "evaluate the plan to keep its figures"
@@ -219,8 +226,8 @@ function PlanTotals({ report }: { report: PlanReport | null }): React.ReactEleme
               <button
                 className="mini"
                 onClick={() => restoreKeptPlan(k.id)}
-                disabled={k === same}
-                title="restore this tiling and its step settings"
+                disabled={k === same && sameOwnership}
+                title="restore this tiling, step settings and tile ownership"
               >
                 restore
               </button>

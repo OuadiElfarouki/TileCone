@@ -3,7 +3,7 @@ import { tileBox } from "../../core/plan/tile-family";
 import { hasUnitStride, stepCoordinate } from "../../core/coordinates";
 import { proposedPlanTile } from "../../view/tensor/seeds";
 import { idRecord, operationForTensor } from "../../view/workspace";
-import { recordWorkspace, sameNumbers, sameTask, sameTiles } from "../history";
+import { recordWorkspace, sameLinks, sameNumbers, sameTask, sameTiles } from "../history";
 import {
   activePlanTrail,
   AUTO_PLAN_TASKS,
@@ -444,7 +444,14 @@ export const planActions = (set: SetState, get: GetState): Pick<
     const state = get();
     const { resolved, planTask, planTiles } = state;
     const kept = state.keptPlans.find((k) => k.id === id);
-    if (!resolved || !kept || samePlanConfiguration(kept.tiles, kept.steps, planTiles, state.planSteps)) return;
+    if (!resolved || !kept) return;
+    const links = kept.links ?? NO_PLAN_LINKS;
+    if (samePlanConfiguration(kept.tiles, kept.steps, planTiles, state.planSteps)) {
+      // Ownership affects future edits only. Preserve the task, trail and analysis.
+      if (!sameLinks(links, state.planLinks))
+        set({ workspaceHistory: recordWorkspace(state), planLinks: links });
+      return;
+    }
     // The inspected task moves to the kept tiling's tile holding its first
     // element, and is dropped when the kept plan does not tile its tensor.
     const tile = planTask ? kept.tiles[planTask.tensorId] : undefined;
@@ -462,7 +469,7 @@ export const planActions = (set: SetState, get: GetState): Pick<
     set({
       workspaceHistory: recordWorkspace(state),
       ...next,
-      planLinks: checkedPlanLinks(resolved, next.planTiles, kept.links ?? NO_PLAN_LINKS),
+      planLinks: checkedPlanLinks(resolved, next.planTiles, links),
     });
   },
 });

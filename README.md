@@ -79,7 +79,8 @@ From there the Plan view can:
   builds, and check the largest step against a byte budget you state. The laws behind those
   figures are shown as expressions, such as `2 · tile[M] · chunk[K] · tile[N]` FLOPs per step;
 - keep two plans beside the current one, including chunks, loop order and accumulator dtype.
-  **Restore** brings back all those choices. Compare largest steps under the same budget, see
+  **Restore** also brings back which tiles follow a consumer, even when only ownership
+  changed. Compare largest steps under the same budget, see
   exact changes in logical reads, writes and recomputation, and, where available, see a pair
   of tasks computing a shared slice of an intermediate whose recomputation changed. If an
   intermediate’s contribution is uncertain, the comparison can show the total change alone.

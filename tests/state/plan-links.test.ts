@@ -117,6 +117,29 @@ describe("links saved and restored", () => {
     }
   });
 
+  it.each([true, false])("restores ownership alone, including a kept follower = %s", (follows) => {
+    S().setPlanTileAt("Y", [16, 16], [33, 18]);
+    if (!follows) S().setPlanFollow("G", null);
+    const saved = S().planLinks;
+    S().keepPlan(planReport(S().plan!));
+    S().setPlanFollow("G", follows ? null : "Y");
+    const before = S();
+    S().keepPlan(planReport(S().plan!));
+    expect(S().keptPlans).toHaveLength(1);
+    S().restoreKeptPlan(1);
+    expect(S().planLinks).toEqual(saved);
+    expect(S().plan).toBe(before.plan);
+    expect(S().planTask).toBe(before.planTask);
+    expect(S().planSupply).toBe(before.planSupply);
+    S().restoreKeptPlan(1);
+    expect(S().workspaceHistory).toHaveLength(before.workspaceHistory.length + 1);
+    S().undoWorkspace();
+    expect(S().planLinks).toEqual(before.planLinks);
+    S().restoreKeptPlan(1);
+    S().setPlanTile("Y", [32, 16]);
+    expect(S().planTiles.G).toEqual([follows ? 32 : 16, 16]);
+  });
+
   it("drops a link the restored tiles do not support", () => {
     S().setPlanTileAt("Y", [64, 32], [0, 0]);
     const restore = linkToRestore(workspaceToLink(S()));
