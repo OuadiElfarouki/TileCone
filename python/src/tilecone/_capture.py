@@ -13,7 +13,7 @@ import torch
 from torch.export.graph_signature import InputKind, OutputKind, TensorArgument
 
 from ._diagnostics import ExportError, Rejection, error, notice
-from ._mappings import Call, Scalar, returns_its_input, shape_of, translate
+from ._mappings import Call, Scalar, bind, is_dropout, returns_its_input, shape_of, translate
 from ._program import Input, Names, Operation, Program, Source
 
 #: PyTorch releases the exporter has been tested with.
@@ -206,11 +206,18 @@ def _hazard(node) -> Rejection | None:
         return None
     if node.target._schema.is_mutable:
         return Rejection("MUTATION", "writes to a tensor in place", "Use the operation that returns a new tensor.")
-    if torch.Tag.nondeterministic_seeded in node.target.tags:
-        return Rejection("RANDOM", "an operation that can draw random numbers")
+    if torch.Tag.nondeterministic_seeded in node.target.tags and not (_is_attention(node) and bind(node)["dropout_p"] == 0):
+        return Rejection("RANDOM", "an operation that can draw random numbers",
+                         "Turn dropout off with eval() on the module or training=False, and p from 0 to 1." if is_dropout(node)
+                         else "Pass dropout_p=0." if _is_attention(node) else None)
     if not isinstance(node.meta.get("val"), torch.Tensor):
         return Rejection("OPERATION_UNSUPPORTED", "does not return one tensor")
     return None
+
+
+def _is_attention(node) -> bool:
+    """PyTorch marks attention as random for the dropout it can apply."""
+    return str(node.target) == "aten.scaled_dot_product_attention.default"
 
 
 def _tensor_problem(node) -> Rejection | None:
@@ -372,14 +379,8 @@ def _emit(declared, calls, output, notices, mode) -> Program:
                                   "so TileCone counts its 4 bytes", **_where(node)))
 
     def write(node, call) -> str:
-        operands = []
-        for operand in call.operands:
-            if isinstance(operand, Call):
-                operands.append(write(node, operand))
-                notices.append(notice("OPERATION_SPLIT", f"written as {operand.function} and {call.function}, so "
-                                      f"{operands[-1]} is an intermediate that TileCone counts", **_where(node)))
-            else:
-                operands.append(scalars[id(operand)] if isinstance(operand, Scalar) else of[operand])
+        operands = [write(node, o) if isinstance(o, Call) else scalars[id(o)] if isinstance(o, Scalar) else of[o]
+                    for o in call.operands]
         name = names.number(call.function)
         line = source.assign(name, call.written(operands), f"without {call.omitted}" if call.omitted else None)
         if call.omitted:
@@ -389,7 +390,13 @@ def _emit(declared, calls, output, notices, mode) -> Program:
         return name
 
     for node, call in calls:
+        first = len(operations)
         of[node] = write(node, call)
+        *extra, last = operations[first:]
+        if extra:
+            notices.append(notice("OPERATION_SPLIT", f"written as {', '.join(o.function for o in extra)} and {last.function}, so "
+                                  f"{', '.join(o.name for o in extra)} {'is an intermediate' if len(extra) == 1 else 'are intermediates'} "
+                                  f"that TileCone counts{'. ' + call.split_note if call.split_note else ''}", **_where(node)))
     if len(operations) > MAX_OPERATIONS:
         raise ExportError([error("LIMIT_OPERATIONS", f"{len(operations)} DSL operations; the limit is {MAX_OPERATIONS}", _ONE_LAYER)])
     text = source.text()

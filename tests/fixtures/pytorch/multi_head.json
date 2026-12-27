@@ -1,0 +1,442 @@
+{
+  "inputs": [
+    {
+      "name": "x",
+      "role": "input",
+      "shape": [
+        2,
+        3,
+        4
+      ],
+      "dtype": "float32"
+    },
+    {
+      "name": "q_weight",
+      "role": "parameter",
+      "shape": [
+        4,
+        4
+      ],
+      "dtype": "float32"
+    },
+    {
+      "name": "q_bias",
+      "role": "parameter",
+      "shape": [
+        4
+      ],
+      "dtype": "float32"
+    },
+    {
+      "name": "k_weight",
+      "role": "parameter",
+      "shape": [
+        4,
+        4
+      ],
+      "dtype": "float32"
+    },
+    {
+      "name": "k_bias",
+      "role": "parameter",
+      "shape": [
+        4
+      ],
+      "dtype": "float32"
+    },
+    {
+      "name": "v_weight",
+      "role": "parameter",
+      "shape": [
+        4,
+        4
+      ],
+      "dtype": "float32"
+    },
+    {
+      "name": "v_bias",
+      "role": "parameter",
+      "shape": [
+        4
+      ],
+      "dtype": "float32"
+    },
+    {
+      "name": "out_weight",
+      "role": "parameter",
+      "shape": [
+        4,
+        4
+      ],
+      "dtype": "float32"
+    },
+    {
+      "name": "out_bias",
+      "role": "parameter",
+      "shape": [
+        4
+      ],
+      "dtype": "float32"
+    },
+    {
+      "name": "scalar_1",
+      "role": "scalar",
+      "shape": [],
+      "dtype": "float32"
+    }
+  ],
+  "operations": [
+    {
+      "name": "linear_1",
+      "function": "linear",
+      "operands": [
+        "x",
+        "q_weight"
+      ],
+      "shape": [
+        2,
+        3,
+        4
+      ],
+      "dtype": "float32",
+      "line": 13
+    },
+    {
+      "name": "add_1",
+      "function": "add",
+      "operands": [
+        "linear_1",
+        "q_bias"
+      ],
+      "shape": [
+        2,
+        3,
+        4
+      ],
+      "dtype": "float32",
+      "line": 14
+    },
+    {
+      "name": "reshape_1",
+      "function": "reshape",
+      "operands": [
+        "add_1"
+      ],
+      "shape": [
+        2,
+        3,
+        2,
+        2
+      ],
+      "dtype": "float32",
+      "line": 15
+    },
+    {
+      "name": "permute_dims_1",
+      "function": "permute_dims",
+      "operands": [
+        "reshape_1"
+      ],
+      "shape": [
+        2,
+        2,
+        3,
+        2
+      ],
+      "dtype": "float32",
+      "line": 16
+    },
+    {
+      "name": "linear_2",
+      "function": "linear",
+      "operands": [
+        "x",
+        "k_weight"
+      ],
+      "shape": [
+        2,
+        3,
+        4
+      ],
+      "dtype": "float32",
+      "line": 17
+    },
+    {
+      "name": "add_2",
+      "function": "add",
+      "operands": [
+        "linear_2",
+        "k_bias"
+      ],
+      "shape": [
+        2,
+        3,
+        4
+      ],
+      "dtype": "float32",
+      "line": 18
+    },
+    {
+      "name": "reshape_2",
+      "function": "reshape",
+      "operands": [
+        "add_2"
+      ],
+      "shape": [
+        2,
+        3,
+        2,
+        2
+      ],
+      "dtype": "float32",
+      "line": 19
+    },
+    {
+      "name": "permute_dims_2",
+      "function": "permute_dims",
+      "operands": [
+        "reshape_2"
+      ],
+      "shape": [
+        2,
+        2,
+        3,
+        2
+      ],
+      "dtype": "float32",
+      "line": 20
+    },
+    {
+      "name": "linear_3",
+      "function": "linear",
+      "operands": [
+        "x",
+        "v_weight"
+      ],
+      "shape": [
+        2,
+        3,
+        4
+      ],
+      "dtype": "float32",
+      "line": 21
+    },
+    {
+      "name": "add_3",
+      "function": "add",
+      "operands": [
+        "linear_3",
+        "v_bias"
+      ],
+      "shape": [
+        2,
+        3,
+        4
+      ],
+      "dtype": "float32",
+      "line": 22
+    },
+    {
+      "name": "reshape_3",
+      "function": "reshape",
+      "operands": [
+        "add_3"
+      ],
+      "shape": [
+        2,
+        3,
+        2,
+        2
+      ],
+      "dtype": "float32",
+      "line": 23
+    },
+    {
+      "name": "permute_dims_3",
+      "function": "permute_dims",
+      "operands": [
+        "reshape_3"
+      ],
+      "shape": [
+        2,
+        2,
+        3,
+        2
+      ],
+      "dtype": "float32",
+      "line": 24
+    },
+    {
+      "name": "permute_dims_4",
+      "function": "permute_dims",
+      "operands": [
+        "permute_dims_2"
+      ],
+      "shape": [
+        2,
+        2,
+        2,
+        3
+      ],
+      "dtype": "float32",
+      "line": 25
+    },
+    {
+      "name": "matmul_1",
+      "function": "matmul",
+      "operands": [
+        "permute_dims_1",
+        "permute_dims_4"
+      ],
+      "shape": [
+        2,
+        2,
+        3,
+        3
+      ],
+      "dtype": "float32",
+      "line": 26
+    },
+    {
+      "name": "divide_1",
+      "function": "divide",
+      "operands": [
+        "matmul_1",
+        "scalar_1"
+      ],
+      "shape": [
+        2,
+        2,
+        3,
+        3
+      ],
+      "dtype": "float32",
+      "line": 27
+    },
+    {
+      "name": "softmax_1",
+      "function": "softmax",
+      "operands": [
+        "divide_1"
+      ],
+      "shape": [
+        2,
+        2,
+        3,
+        3
+      ],
+      "dtype": "float32",
+      "line": 28
+    },
+    {
+      "name": "matmul_2",
+      "function": "matmul",
+      "operands": [
+        "softmax_1",
+        "permute_dims_3"
+      ],
+      "shape": [
+        2,
+        2,
+        3,
+        2
+      ],
+      "dtype": "float32",
+      "line": 29
+    },
+    {
+      "name": "permute_dims_5",
+      "function": "permute_dims",
+      "operands": [
+        "matmul_2"
+      ],
+      "shape": [
+        2,
+        3,
+        2,
+        2
+      ],
+      "dtype": "float32",
+      "line": 30
+    },
+    {
+      "name": "reshape_4",
+      "function": "reshape",
+      "operands": [
+        "permute_dims_5"
+      ],
+      "shape": [
+        2,
+        3,
+        4
+      ],
+      "dtype": "float32",
+      "line": 31
+    },
+    {
+      "name": "linear_4",
+      "function": "linear",
+      "operands": [
+        "reshape_4",
+        "out_weight"
+      ],
+      "shape": [
+        2,
+        3,
+        4
+      ],
+      "dtype": "float32",
+      "line": 32
+    },
+    {
+      "name": "add_4",
+      "function": "add",
+      "operands": [
+        "linear_4",
+        "out_bias"
+      ],
+      "shape": [
+        2,
+        3,
+        4
+      ],
+      "dtype": "float32",
+      "line": 33
+    }
+  ],
+  "output": "add_4",
+  "tiles": {
+    "1:2,0:1,1:3": {
+      "x": [
+        "1:2,0:3,0:4"
+      ],
+      "scalar_1": [
+        ""
+      ],
+      "out_weight": [
+        "1:3,0:4"
+      ],
+      "out_bias": [
+        "1:3"
+      ],
+      "q_weight": [
+        "0:4,0:4"
+      ],
+      "k_weight": [
+        "0:4,0:4"
+      ],
+      "v_weight": [
+        "0:4,0:4"
+      ],
+      "q_bias": [
+        "0:4"
+      ],
+      "k_bias": [
+        "0:4"
+      ],
+      "v_bias": [
+        "0:4"
+      ]
+    }
+  }
+}

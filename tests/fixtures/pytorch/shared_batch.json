@@ -1,0 +1,54 @@
+{
+  "inputs": [
+    {
+      "name": "x",
+      "role": "input",
+      "shape": [
+        2,
+        2,
+        3,
+        4
+      ],
+      "dtype": "float32"
+    },
+    {
+      "name": "w",
+      "role": "input",
+      "shape": [
+        2,
+        4,
+        5
+      ],
+      "dtype": "float32"
+    }
+  ],
+  "operations": [
+    {
+      "name": "einsum_1",
+      "function": "einsum",
+      "operands": [
+        "x",
+        "w"
+      ],
+      "shape": [
+        2,
+        2,
+        3,
+        5
+      ],
+      "dtype": "float32",
+      "line": 4
+    }
+  ],
+  "output": "einsum_1",
+  "tiles": {
+    "0:2,1:2,2:3,0:2": {
+      "x": [
+        "0:2,1:2,2:3,0:4"
+      ],
+      "w": [
+        "1:2,0:4,0:2"
+      ]
+    }
+  }
+}

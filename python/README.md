@@ -38,7 +38,9 @@ Python 3.12 and PyTorch 2.16, on CPU, with float32 tensors and one returned tens
 
 | PyTorch | DSL | Condition |
 | --- | --- | --- |
-| `@`, `matmul`, `mm` | `matmul` | Both operands of rank 2 |
+| `@`, `matmul`, `mm`, `bmm` | `matmul`, or `einsum` above rank 4 or when one operand has fewer batch axes | Ranks of at least 2. A batch axis of extent 1 is not repeated: expand it first |
+| `scaled_dot_product_attention` | `permute_dims`, `matmul`, `multiply`, `softmax`, `matmul` | As many values as keys. No mask, `is_causal`, dropout or `enable_gqa` |
+| `nn.Dropout` and its variants, in eval mode or with `p=0` | nothing | Dropout that is on is random and is rejected |
 | `relu`, `gelu`, `silu`, `sigmoid`, `tanh`, `exp`, `log`, `sqrt`, `rsqrt`, `abs`, `-x` | the same names, `negative` | |
 | `**`, `pow` | `pow` | |
 | `softmax` | `softmax` | No `dtype` other than float32 |
@@ -50,7 +52,7 @@ Python 3.12 and PyTorch 2.16, on CPU, with float32 tensors and one returned tens
 | `sum`, `mean`, `prod`, `logsumexp` | the same names | No `dtype` other than float32 |
 | `amax`, `amin`, `max()`, `min()` | `max`, `min` | `max(dim)` also returns indices and is rejected |
 | `permute`, `transpose` | `permute_dims` | |
-| `t`, `.T`, `.mT` | `permute_dims` | Rank 2 |
+| `t`, `.T`, `.mT` | `permute_dims` | Rank 2 for `t` and `.T` |
 | `reshape`, `view`, `flatten`, `unflatten`, `squeeze`, `unsqueeze`, `x[:, None]` | `reshape` | The resulting shape is written, not -1 |
 | `x[1:3]`, `x[:, ::2]` | a subscript, one per sliced axis | An integer index drops its axis and is rejected |
 | `x.float()`, `x.to(torch.float32)` | nothing, or `identity` with `copy=True` | On float32 PyTorch returns the same tensor |
@@ -70,10 +72,14 @@ A bias makes `nn.Linear` two operations. The result before the bias is then an i
 TileCone shows and counts, and an `OPERATION_SPLIT` notice names it. The DSL's `linear` takes an input of
 rank 2 or 3, so for other ranks the product is written as an `einsum`.
 
+`scaled_dot_product_attention` is written as its documented definition. PyTorch may run it as one kernel that
+never writes those intermediates, which the `OPERATION_SPLIT` notice says. A mask is rejected, because it
+removes dependencies: TileCone's `softmax` would report whole rows, and mark them exact.
+
 Limits: 64 operations, 128 operands, rank 8 and 4,096 bytes of DSL.
 
 Anything else raises `ExportError`, whose `diagnostics` list each problem with a stable `code`. There is
-no partial program. `split`, `cat` and batched `matmul` are not supported yet.
+no partial program. `split`, `chunk`, `cat` and `nn.MultiheadAttention` are not supported.
 
 A function that writes Python state outliving the call, such as a counter, is rejected. One that only
 reads such state, for example a flag, is captured along the branch it took.

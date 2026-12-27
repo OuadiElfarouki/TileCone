@@ -161,6 +161,49 @@ def test_linear(shape, line):
     assert [d.code for d in biased.diagnostics] == ["OPERATION_SPLIT"]
 
 
+@pytest.mark.parametrize("left, right, line", [
+    ((2, 3, 5), (2, 5, 7), "matmul_1 = matmul(x, y)"),
+    ((2, 4, 3, 5), (2, 4, 5, 7), "matmul_1 = matmul(x, y)"),
+    # Batch axes that one operand lacks, and more than the DSL's matmul takes.
+    ((2, 3, 5), (5, 7), 'einsum_1 = einsum("amk,kn->amn", x, y)'),
+    ((3, 5), (2, 5, 7), 'einsum_1 = einsum("mk,akn->amn", x, y)'),
+    ((2, 4, 3, 5), (4, 5, 7), 'einsum_1 = einsum("abmk,bkn->abmn", x, y)'),
+    ((2, 1, 4, 3, 5), (2, 1, 4, 5, 7), 'einsum_1 = einsum("abcmk,abckn->abcmn", x, y)'),
+])
+def test_batched_matmul(left, right, line):
+    assert body(tilecone.capture(lambda x, y: x @ y, (t(*left), t(*right))))[-1] == line
+
+
+def test_attention_is_written_out():
+    args = (t(2, 3, 4), t(2, 5, 4), t(2, 5, 6))
+    program = tilecone.capture(lambda q, k, v: nn.functional.scaled_dot_product_attention(q, k, v), args)
+    assert body(program)[3:] == [
+        "scalar_1 = Tensor(dtype=float32)  # 0.5",
+        "permute_dims_1 = permute_dims(k, [0, 2, 1])",
+        "matmul_1 = matmul(q, permute_dims_1)",
+        "multiply_1 = multiply(matmul_1, scalar_1)",
+        "softmax_1 = softmax(multiply_1, axis=2)",
+        "matmul_2 = matmul(softmax_1, v)",
+    ]
+    assert body(program) == body(tilecone.capture(lambda q, k, v: (q @ k.mT * 0.5).softmax(-1) @ v, args))
+    [split] = [d for d in program.diagnostics if d.code == "OPERATION_SPLIT"]
+    assert "permute_dims_1, matmul_1, multiply_1, softmax_1 are intermediates" in split.message
+    assert "one kernel" in split.message
+
+
+def test_attention_as_one_call_has_the_tensors_of_the_written_one():
+    x = (t(2, 16, 64),)
+    programs = [tilecone.capture(m(64, 4).eval(), x) for m in (fixtures.MultiHead, fixtures.FusedMultiHead)]
+    assert [len(p.inputs) + len(p.operations) for p in programs] == [31, 31]
+
+
+def test_dropout_that_is_off_is_left_out():
+    off = [nn.Dropout(0.1), nn.Dropout(0.1, inplace=True), nn.Dropout1d(0.1), nn.AlphaDropout(0.1), nn.FeatureAlphaDropout(0.1)]
+    for module in [*(nn.Sequential(nn.ReLU(), d).eval() for d in off), nn.Sequential(nn.ReLU(), nn.Dropout(0.0))]:
+        program = tilecone.capture(module, (t(2, 3, 5),))
+        assert body(program)[1:] == ["relu_1 = relu(input)"] and program.diagnostics == ()
+
+
 def test_a_bias_must_fit_the_result():
     linear = lambda x, w, b: nn.functional.linear(x, w, b)
     assert tilecone.capture(linear, (t(3, 5), t(7, 5), t(3, 7))).operations[-1].shape == (3, 7)
@@ -285,6 +328,9 @@ def test_star_arguments_and_mode():
 # ------------------------------------------------------------------ rejection
 
 
+attend = nn.functional.scaled_dot_product_attention
+
+
 def write_intermediate(x):
     y = x + x
     y.mul_(x)
@@ -322,9 +368,18 @@ def write_unused(x):
     (lambda x: torch.max(x, x), (t(3),), "OPERATION_UNSUPPORTED"),
     (lambda x: x.logsumexp([]), (t(3, 5),), "ARGUMENT_UNSUPPORTED"),
     (lambda x: x * torch.tensor(2.0), (t(3),), "CONSTANT_UNSUPPORTED"),
-    (lambda x, y: x @ y, (t(2, 3, 5), t(5, 7)), "RANK_UNSUPPORTED"),
+    (lambda x, y: x @ y, (t(1, 3, 5), t(2, 5, 7)), "ARGUMENT_UNSUPPORTED"),
     (lambda x, y: x @ y, (t(3, 5), t(5)), "RANK_UNSUPPORTED"),
-    (lambda x: x.mT, (t(2, 3, 5),), "RANK_UNSUPPORTED"),
+    (lambda x: x.T, (t(2, 3, 5),), "RANK_UNSUPPORTED"),
+    (lambda q: attend(q, q, q, is_causal=True), (t(3, 4),), "ARGUMENT_UNSUPPORTED"),
+    (lambda q, mask: attend(q, q, q, mask), (t(3, 4), t(3, 3)), "ARGUMENT_UNSUPPORTED"),
+    (lambda q: attend(q, q, q, dropout_p=0.1), (t(3, 4),), "RANDOM"),
+    # PyTorch runs the next one and returns something else than attention.
+    (lambda q, k, v: attend(q, k, v), (t(2, 3, 4), t(2, 5, 4), t(2, 7, 4)), "ARGUMENT_UNSUPPORTED"),
+    (lambda q, k: attend(q, k, k), (t(2, 3, 4), t(1, 5, 4)), "ARGUMENT_UNSUPPORTED"),
+    (lambda x: torch.dropout(x * x, 2.0, False), (t(3),), "RANDOM"),
+    (lambda q: attend(q, q, q, enable_gqa=True), (t(1, 2, 3, 4),), "ARGUMENT_UNSUPPORTED"),
+    (nn.Sequential(nn.ReLU(), nn.Dropout(0.1)), (t(3),), "RANDOM"),
     (lambda x: torch.sin(x), (t(3),), "OPERATION_UNSUPPORTED"),
     (lambda x: x.softmax(3), (t(3, 5),), "ARGUMENT_UNSUPPORTED"),
     (lambda x: x.softmax(0), (t(),), "RANK_UNSUPPORTED"),

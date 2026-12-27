@@ -1,0 +1,4 @@
+# Captured from one PyTorch call. Shapes and Python branches are those of that call.
+x = Tensor(2, 2, 3, 4, dtype=float32)
+w = Tensor(2, 4, 5, dtype=float32)
+einsum_1 = einsum("abmk,bkn->abmn", x, w)

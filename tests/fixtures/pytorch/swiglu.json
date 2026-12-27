@@ -1,0 +1,128 @@
+{
+  "inputs": [
+    {
+      "name": "x",
+      "role": "input",
+      "shape": [
+        3,
+        4
+      ],
+      "dtype": "float32"
+    },
+    {
+      "name": "gate_weight",
+      "role": "parameter",
+      "shape": [
+        6,
+        4
+      ],
+      "dtype": "float32"
+    },
+    {
+      "name": "up_weight",
+      "role": "parameter",
+      "shape": [
+        6,
+        4
+      ],
+      "dtype": "float32"
+    },
+    {
+      "name": "down_weight",
+      "role": "parameter",
+      "shape": [
+        4,
+        6
+      ],
+      "dtype": "float32"
+    }
+  ],
+  "operations": [
+    {
+      "name": "linear_1",
+      "function": "linear",
+      "operands": [
+        "x",
+        "gate_weight"
+      ],
+      "shape": [
+        3,
+        6
+      ],
+      "dtype": "float32",
+      "line": 7
+    },
+    {
+      "name": "silu_1",
+      "function": "silu",
+      "operands": [
+        "linear_1"
+      ],
+      "shape": [
+        3,
+        6
+      ],
+      "dtype": "float32",
+      "line": 8
+    },
+    {
+      "name": "linear_2",
+      "function": "linear",
+      "operands": [
+        "x",
+        "up_weight"
+      ],
+      "shape": [
+        3,
+        6
+      ],
+      "dtype": "float32",
+      "line": 9
+    },
+    {
+      "name": "multiply_1",
+      "function": "multiply",
+      "operands": [
+        "silu_1",
+        "linear_2"
+      ],
+      "shape": [
+        3,
+        6
+      ],
+      "dtype": "float32",
+      "line": 10
+    },
+    {
+      "name": "linear_3",
+      "function": "linear",
+      "operands": [
+        "multiply_1",
+        "down_weight"
+      ],
+      "shape": [
+        3,
+        4
+      ],
+      "dtype": "float32",
+      "line": 11
+    }
+  ],
+  "output": "linear_3",
+  "tiles": {
+    "1:2,0:1": {
+      "x": [
+        "1:2,0:4"
+      ],
+      "gate_weight": [
+        "0:6,0:4"
+      ],
+      "up_weight": [
+        "0:6,0:4"
+      ],
+      "down_weight": [
+        "0:1,0:6"
+      ]
+    }
+  }
+}

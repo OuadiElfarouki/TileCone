@@ -46,16 +46,15 @@ explanations, then retest affected journeys after any changes.
 Selected on 2026-12-26, ahead of the first-use findings. An optional Python package translates a small
 PyTorch computation into TileCone DSL and rejects what it cannot represent.
 
-The first module to serve is attention: which part of Q, K and V one output tile needs. It does not
-export yet. A trial export has 31 tensors, too small to read when fitted to the window, so the viewer
-is part of this work.
+The first module to serve is attention: which part of Q, K and V one output tile needs. Its export
+has 31 tensors, too small to read when fitted to the window, so the viewer is part of this work.
 
 | Step | State |
 | --- | --- |
-| Capture study and [exporter](../python/README.md) | Implemented: arithmetic, reductions, linear layers, views, softmax and normalization |
+| Capture study and [exporter](../python/README.md) | Implemented: arithmetic, reductions, linear layers, views, softmax, normalization and attention |
 | 1. Random comparison with PyTorch as a maintained test | Implemented |
-| 2. Attention, including `scaled_dot_product_attention` without a mask | Next |
-| 3. Number operands and a `linear` bias in the DSL | Planned |
+| 2. Attention, including `scaled_dot_product_attention` without a mask | Implemented |
+| 3. Number operands and a `linear` bias in the DSL | Next |
 | 4. Fold views and biases until attention is readable at 1440x900 | Planned |
 | 5. Open an export in the browser | Planned |
 
