@@ -1,0 +1,7 @@
+# Captured from one PyTorch call. Shapes and Python branches are those of that call.
+x = Tensor(2, 3, 5, dtype=float32)
+scalar_1 = Tensor(dtype=float32)  # 0.5
+mean_1 = mean(x, axis=2, keepdims=true)
+subtract_1 = subtract(x, mean_1)
+multiply_1 = multiply(subtract_1, scalar_1)
+max_1 = max(multiply_1, axis=0)

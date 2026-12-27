@@ -14,9 +14,17 @@ from ._diagnostics import Rejection
 
 
 @dataclass(frozen=True)
+class Scalar:
+    """A Python number in an operand slot. The DSL has no literal operand, so it is
+    declared as a rank 0 tensor."""
+
+    value: bool | int | float
+
+
+@dataclass(frozen=True)
 class Call:
     function: str
-    operands: tuple[torch.fx.Node, ...]
+    operands: tuple[torch.fx.Node | Scalar, ...]
     attribute: str | None  # written after the operands
     shape: tuple[int, ...]
 
@@ -49,25 +57,46 @@ def relu(self) -> Call:
     return Call("relu", (self,), None, shape_of(self))
 
 
-def _same_shape(function: str, self, other) -> Call:
-    # Capture keeps the tensor overload for `x * 0.5`, with a number as its operand.
-    if not isinstance(other, torch.fx.Node):
-        raise Rejection("SCALAR_OPERAND", f"{function} with a Python number, which the DSL cannot write",
-                        "Pass the value as a tensor of the other operand's shape.")
-    a, b = shape_of(self), shape_of(other)
-    if a != b:
-        raise Rejection("BROADCAST_UNSUPPORTED", f"{function} of shapes {list(a)} and {list(b)}; they must be equal")
-    return Call(function, (self, other), None, a)
-
-
-def add(self, other, alpha) -> Call:
+def binary(function: str, x1, x2, alpha=1) -> Call:
+    """PyTorch and the DSL broadcast alike: axes align from the last, and an extent of 1
+    or a missing axis repeats."""
     if alpha != 1:
-        raise Rejection("ARGUMENT_UNSUPPORTED", "add with alpha other than 1")
-    return _same_shape("add", self, other)
+        raise Rejection("ARGUMENT_UNSUPPORTED", f"{function} with alpha other than 1",
+                        "Write the multiplication as an operation of its own.")
+    # Capture keeps the tensor overload for `x * 0.5`, with the number as its operand.
+    operands = tuple(x if isinstance(x, torch.fx.Node) else Scalar(x) for x in (x1, x2))
+    shapes = [() if isinstance(x, Scalar) else shape_of(x) for x in operands]
+    return Call(function, operands, None, tuple(torch.broadcast_shapes(*shapes)))
 
 
-def multiply(self, other) -> Call:
-    return _same_shape("multiply", self, other)
+def reduction(function: str, self, dim=None, keepdim=False, dtype=None) -> Call:
+    """`dim` None or empty reduces every axis in PyTorch. The DSL refuses an empty list and
+    reduces every axis when none is given."""
+    if dtype not in (None, torch.float32):
+        raise Rejection("ARGUMENT_UNSUPPORTED", f"{function} with another dtype than its input")
+    shape = shape_of(self)
+    dims = [dim] if isinstance(dim, int) else dim or range(len(shape))
+    axes = sorted({d % len(shape) for d in dims}) if shape else []
+    attributes = []
+    if len(axes) < len(shape):
+        attributes.append(f"axis={axes[0] if len(axes) == 1 else axes}")
+    if keepdim and shape:
+        attributes.append("keepdims=true")
+    kept = [1 if a in axes else d for a, d in enumerate(shape) if keepdim or a not in axes]
+    return Call(function, (self,), ", ".join(attributes) or None, tuple(kept))
+
+
+def logsumexp(self, dim, keepdim) -> Call:
+    # PyTorch fails on this call when it runs, but capture gives it a shape.
+    if not dim and not keepdim and shape_of(self):
+        raise Rejection("ARGUMENT_UNSUPPORTED", "logsumexp with an empty list of axes", "Name the axes.")
+    return reduction("logsumexp", self, dim, keepdim)
+
+
+def broadcast_to(node, self, **_) -> Call:
+    """The captured shape is written, so a -1 is already resolved."""
+    shape = shape_of(node)
+    return Call("broadcast_to", (self,), str(list(shape)), shape)
 
 
 def _permute(self, axes) -> Call:
@@ -102,12 +131,34 @@ def reshape(node, self, **_) -> Call:
     return Call("reshape", (self,), str(list(shape)), shape)
 
 
+# expand_as is absent on purpose. It reads only the shape of its second operand, so that
+# operand's producer would be left without a consumer, which the DSL takes for a result.
 MAPPINGS: dict[str, Callable[..., Call]] = {
     "aten.matmul.default": lambda node, **a: matmul(**a),
     "aten.mm.default": lambda node, self, mat2: matmul(self, mat2),
     "aten.relu.default": lambda node, **a: relu(**a),
-    "aten.add.Tensor": lambda node, **a: add(**a),
-    "aten.mul.Tensor": lambda node, **a: multiply(**a),
+    "aten.add.Tensor": lambda node, self, other, alpha: binary("add", self, other, alpha),
+    "aten.sub.Tensor": lambda node, self, other, alpha: binary("subtract", self, other, alpha),
+    # `1 - x` is captured as rsub(x, 1).
+    "aten.rsub.Scalar": lambda node, self, other, alpha: binary("subtract", other, self, alpha),
+    "aten.mul.Tensor": lambda node, self, other: binary("multiply", self, other),
+    # Division with a rounding mode is another overload.
+    "aten.div.Tensor": lambda node, self, other: binary("divide", self, other),
+    "aten.maximum.default": lambda node, self, other: binary("maximum", self, other),
+    "aten.minimum.default": lambda node, self, other: binary("minimum", self, other),
+    "aten.sum.default": lambda node, **a: reduction("sum", **a),
+    "aten.sum.dim_IntList": lambda node, **a: reduction("sum", **a),
+    "aten.mean.default": lambda node, **a: reduction("mean", **a),
+    "aten.mean.dim": lambda node, **a: reduction("mean", **a),
+    "aten.prod.default": lambda node, **a: reduction("prod", **a),
+    "aten.prod.dim_int": lambda node, **a: reduction("prod", **a),
+    "aten.amax.default": lambda node, **a: reduction("max", **a),
+    "aten.amin.default": lambda node, **a: reduction("min", **a),
+    "aten.max.default": lambda node, **a: reduction("max", **a),
+    "aten.min.default": lambda node, **a: reduction("min", **a),
+    "aten.logsumexp.default": lambda node, **a: logsumexp(**a),
+    "aten.expand.default": broadcast_to,
+    "aten.broadcast_to.default": broadcast_to,
     "aten.permute.default": lambda node, **a: permute(**a),
     "aten.transpose.int": lambda node, **a: transpose(**a),
     "aten.t.default": lambda node, **a: matrix_transpose(**a),
@@ -118,10 +169,18 @@ MAPPINGS: dict[str, Callable[..., Call]] = {
 }
 
 
+HINTS = {
+    "aten.expand_as.default": "Use x.expand(y.shape).",
+    "aten.max.other": "Use torch.maximum.",
+    "aten.min.other": "Use torch.minimum.",
+    "aten.reciprocal.default": "PyTorch captures 1 / x and 2 / x this way. Pass the numerator as a tensor argument.",
+}
+
+
 def translate(node: torch.fx.Node) -> Call:
     mapping = MAPPINGS.get(str(node.target))
     if mapping is None:
-        raise Rejection("OPERATION_UNSUPPORTED", "no translation for this operation")
+        raise Rejection("OPERATION_UNSUPPORTED", "no translation for this operation", HINTS.get(str(node.target)))
     call = mapping(node, **bind(node))
     if call.shape != shape_of(node):
         raise Rejection("RESULT_MISMATCH", f"PyTorch gives shape {list(shape_of(node))} and the translation "

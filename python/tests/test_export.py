@@ -55,11 +55,69 @@ def test_mlp_source():
     (lambda x: x.reshape(-1, 3), (2, 3, 5), "reshape_1 = reshape(x, [10, 3])"),
     (lambda x: x.view(30), (2, 3, 5), "reshape_1 = reshape(x, [30])"),
     (lambda x: x.reshape(()), (1,), "reshape_1 = reshape(x, [])"),
+    (lambda x: x.expand(2, -1, 5), (3, 1), "broadcast_to_1 = broadcast_to(x, [2, 3, 5])"),
+    (lambda x: torch.broadcast_to(x, (2, 3)), (), "broadcast_to_1 = broadcast_to(x, [2, 3])"),
+    (lambda x: x.sum(), (3, 5), "sum_1 = sum(x)"),
+    (lambda x: x.sum(dim=[]), (3, 5), "sum_1 = sum(x)"),
+    (lambda x: x.sum(), (), "sum_1 = sum(x)"),
+    (lambda x: x.sum(0, keepdim=True), (), "sum_1 = sum(x)"),
+    (lambda x: x.sum(None, keepdim=True), (3, 5), "sum_1 = sum(x, keepdims=true)"),
+    (lambda x: x.sum((-1, 0)), (2, 3, 5), "sum_1 = sum(x, axis=[0, 2])"),
+    (lambda x: x.sum(0, dtype=torch.float32), (3, 5), "sum_1 = sum(x, axis=0)"),
+    (lambda x: x.mean(), (3, 5), "mean_1 = mean(x)"),
+    (lambda x: x.mean(-1, keepdim=True), (3, 5), "mean_1 = mean(x, axis=1, keepdims=true)"),
+    (lambda x: x.prod(), (3, 5), "prod_1 = prod(x)"),
+    (lambda x: x.prod(-2), (3, 5), "prod_1 = prod(x, axis=0)"),
+    (lambda x: x.amax(1), (3, 5), "max_1 = max(x, axis=1)"),
+    (lambda x: x.amax(), (3, 5), "max_1 = max(x)"),
+    (lambda x: x.max(), (3, 5), "max_1 = max(x)"),
+    (lambda x: x.amin(0), (3, 5), "min_1 = min(x, axis=0)"),
+    (lambda x: x.min(), (3, 5), "min_1 = min(x)"),
+    (lambda x: x.logsumexp(1, keepdim=True), (3, 5), "logsumexp_1 = logsumexp(x, axis=1, keepdims=true)"),
 ])
 def test_each_mapping(function, shape, line):
     program = tilecone.capture(function, (t(*shape),))
     assert body(program)[1:] == [line]
     assert program.output == line.split(" ")[0]
+
+
+@pytest.mark.parametrize("function, line", [
+    (lambda x, y: x + y, "add_1 = add(x, y)"),
+    (lambda x, y: y - x, "subtract_1 = subtract(y, x)"),
+    (lambda x, y: x * y, "multiply_1 = multiply(x, y)"),
+    (lambda x, y: x / y, "divide_1 = divide(x, y)"),
+    (lambda x, y: torch.maximum(x, y), "maximum_1 = maximum(x, y)"),
+    (lambda x, y: torch.minimum(y, x), "minimum_1 = minimum(y, x)"),
+])
+@pytest.mark.parametrize("a, b, shape", [
+    ((3, 5), (3, 5), (3, 5)), ((3, 5), (5,), (3, 5)), ((3, 1), (2, 1, 5), (2, 3, 5)), ((3, 5), (), (3, 5)),
+])
+def test_broadcasting(function, line, a, b, shape):
+    program = tilecone.capture(function, (t(*a), t(*b)))
+    assert body(program)[2:] == [line]
+    assert program.operations[0].shape == shape
+
+
+@pytest.mark.parametrize("function, value, line", [
+    (lambda x: x * 0.5, "0.5", "multiply_1 = multiply(x, scalar_1)"),
+    (lambda x: 2 + x, "2", "add_1 = add(x, scalar_1)"),
+    (lambda x: x - 1, "1", "subtract_1 = subtract(x, scalar_1)"),
+    (lambda x: 1 - x, "1", "subtract_1 = subtract(scalar_1, x)"),
+    (lambda x: x / x.shape[0], "3", "divide_1 = divide(x, scalar_1)"),
+])
+def test_a_number_is_a_reported_input(function, value, line):
+    program = tilecone.capture(function, (t(3, 5),))
+    assert body(program)[1:] == [f"scalar_1 = Tensor(dtype=float32)  # {value}", line]
+    scalar = program.inputs[1]
+    assert (scalar.role, scalar.source, scalar.shape) == ("scalar", value, ())
+    assert program.dsl.splitlines()[scalar.line - 1].startswith("scalar_1 = ")
+    assert [d.code for d in program.diagnostics] == ["SCALAR_AS_INPUT"]
+
+
+def test_numbers_are_declared_once_per_use():
+    program = tilecone.capture(lambda x, scalar_1: (x * 0.5 + scalar_1) * 0.5, (t(3), t(3)))
+    assert [i.name for i in program.inputs] == ["x", "scalar_1", "scalar_2", "scalar_3"]
+    assert [o.operands for o in program.operations] == [("x", "scalar_2"), ("multiply_1", "scalar_1"), ("add_1", "scalar_3")]
 
 
 def test_operand_order():
@@ -107,6 +165,19 @@ def test_unused_values_are_reported():
     assert sorted(d.code for d in program.diagnostics) == ["ARGUMENT_DEFAULTED", "INPUT_UNUSED", "OPERATION_DROPPED"]
 
 
+def test_a_parameter_the_call_does_not_read_is_reported():
+    class Spare(fixtures.Inner):
+        def __init__(self):
+            super().__init__()
+            self.spare = nn.Parameter(t(2))
+            self.tied = self.weight
+
+    program = tilecone.capture(Spare(), (t(3, 4),))
+    assert [i.name for i in program.inputs] == ["x", "weight"]
+    assert [d.code for d in program.diagnostics] == ["PARAMETER_HAS_TWO_NAMES", "PARAMETER_NOT_READ"]
+    assert "spare" in program.diagnostics[1].message and "tied" not in program.diagnostics[1].message
+
+
 def test_a_dropped_consumer_does_not_hide_the_output():
     def f(x):
         y = x + x
@@ -150,10 +221,18 @@ def write_unused(x):
     (lambda x: x.add_(x), (t(3),), "MUTATION"),
     (lambda x: x + torch.rand_like(x), (t(3),), "RANDOM"),
     (lambda x: torch.add(x, x, alpha=2), (t(3),), "ARGUMENT_UNSUPPORTED"),
-    (lambda x: x * 0.5, (t(3),), "SCALAR_OPERAND"),
-    (lambda x: 2 + x, (t(3),), "SCALAR_OPERAND"),
-    (lambda x, y: x + y, (t(3, 5), t(5)), "BROADCAST_UNSUPPORTED"),
-    (lambda x, y: x * y, (t(3, 5), t(3, 1)), "BROADCAST_UNSUPPORTED"),
+    (lambda x: torch.sub(x, x, alpha=2), (t(3),), "ARGUMENT_UNSUPPORTED"),
+    (lambda x: torch.add(x, 1, alpha=2), (t(3),), "ARGUMENT_UNSUPPORTED"),
+    (lambda x: x * 1j, (t(3),), "DTYPE_UNSUPPORTED"),
+    (lambda x: torch.div(x, 2, rounding_mode="floor"), (t(3),), "OPERATION_UNSUPPORTED"),
+    (lambda x, y: x.expand_as(y), (t(5), t(3, 5)), "OPERATION_UNSUPPORTED"),
+    (lambda x: x.sum(0, dtype=torch.float64), (t(3),), "DTYPE_UNSUPPORTED"),
+    (lambda x: x.sum(0), (t(3, dtype=torch.int64),), "DTYPE_UNSUPPORTED"),
+    (lambda x: x.sum(0), (t(0, 3),), "SHAPE_EMPTY"),
+    (lambda x: x.var(1), (t(3, 5),), "OPERATION_UNSUPPORTED"),
+    (lambda x: torch.max(x, x), (t(3),), "OPERATION_UNSUPPORTED"),
+    (lambda x: x.logsumexp([]), (t(3, 5),), "ARGUMENT_UNSUPPORTED"),
+    (lambda x: x * torch.tensor(2.0), (t(3),), "CONSTANT_UNSUPPORTED"),
     (lambda x, y: x @ y, (t(2, 3, 5), t(5, 7)), "RANK_UNSUPPORTED"),
     (lambda x, y: x @ y, (t(3, 5), t(5)), "RANK_UNSUPPORTED"),
     (lambda x: x.mT, (t(2, 3, 5),), "RANK_UNSUPPORTED"),
@@ -181,6 +260,37 @@ def write_unused(x):
 ])
 def test_rejections(function, args, code):
     assert codes(function, *args) == [code]
+
+
+def test_a_number_divided_by_a_tensor_is_rejected_with_a_hint():
+    with pytest.raises(ExportError) as failure:
+        tilecone.capture(lambda x: 2 / x, (t(3),))
+    [problem] = failure.value.diagnostics
+    assert problem.code == "OPERATION_UNSUPPORTED" and "numerator" in problem.hint
+
+
+def test_a_module_that_cannot_be_inspected_raises_an_export_error():
+    module = nn.ReLU()
+    module.forward = torch.relu
+    assert codes(module, t(3)) == ["CALLABLE_UNSUPPORTED"]
+
+
+def test_a_module_torch_export_cannot_read_raises_an_export_error():
+    class Old(fixtures.Inner):
+        def named_parameters(self, prefix="", recurse=True):
+            return super().named_parameters(prefix, recurse)
+
+    assert codes(Old(), t(3, 4)) == ["CAPTURE_REFUSED"]
+
+
+def test_max_along_an_axis_also_returns_indices():
+    assert "OPERATION_UNSUPPORTED" in codes(lambda x: x.max(1).values, t(3, 5))
+
+
+def test_a_sparse_parameter_is_rejected():
+    module = fixtures.Inner()
+    module.weight = nn.Parameter(t(4, 4).to_sparse())
+    assert codes(module, t(3, 4)) == ["INPUT_UNSUPPORTED"]
 
 
 def test_view_with_another_dtype_of_the_same_size_is_not_a_reshape():
@@ -268,12 +378,12 @@ def test_compiled_module_is_rejected():
 def test_every_problem_is_reported_with_its_line():
     def f(x):
         y = torch.exp(x)
-        return y * 0.5
+        return y.clone()
 
     with pytest.raises(ExportError) as failure:
         tilecone.capture(f, (t(3),))
     first, second = failure.value.diagnostics
-    assert (first.code, second.code) == ("OPERATION_UNSUPPORTED", "SCALAR_OPERAND")
+    assert (first.code, second.code) == ("OPERATION_UNSUPPORTED", "OPERATION_UNSUPPORTED")
     start = f.__code__.co_firstlineno
     assert [first.location, second.location] == [f"test_export.py:{start + 1}", f"test_export.py:{start + 2}"]
 

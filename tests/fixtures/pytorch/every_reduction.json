@@ -1,0 +1,194 @@
+{
+  "inputs": [
+    {
+      "name": "a",
+      "role": "input",
+      "shape": [
+        2,
+        3,
+        5
+      ],
+      "dtype": "float32"
+    },
+    {
+      "name": "b",
+      "role": "input",
+      "shape": [
+        3,
+        4
+      ],
+      "dtype": "float32"
+    },
+    {
+      "name": "c",
+      "role": "input",
+      "shape": [
+        4,
+        3
+      ],
+      "dtype": "float32"
+    },
+    {
+      "name": "d",
+      "role": "input",
+      "shape": [
+        1,
+        6
+      ],
+      "dtype": "float32"
+    },
+    {
+      "name": "e",
+      "role": "input",
+      "shape": [
+        2
+      ],
+      "dtype": "float32"
+    }
+  ],
+  "operations": [
+    {
+      "name": "sum_1",
+      "function": "sum",
+      "operands": [
+        "a"
+      ],
+      "shape": [
+        3
+      ],
+      "dtype": "float32",
+      "line": 7
+    },
+    {
+      "name": "logsumexp_1",
+      "function": "logsumexp",
+      "operands": [
+        "b"
+      ],
+      "shape": [
+        3
+      ],
+      "dtype": "float32",
+      "line": 8
+    },
+    {
+      "name": "prod_1",
+      "function": "prod",
+      "operands": [
+        "c"
+      ],
+      "shape": [
+        3
+      ],
+      "dtype": "float32",
+      "line": 9
+    },
+    {
+      "name": "multiply_1",
+      "function": "multiply",
+      "operands": [
+        "logsumexp_1",
+        "prod_1"
+      ],
+      "shape": [
+        3
+      ],
+      "dtype": "float32",
+      "line": 10
+    },
+    {
+      "name": "add_1",
+      "function": "add",
+      "operands": [
+        "sum_1",
+        "multiply_1"
+      ],
+      "shape": [
+        3
+      ],
+      "dtype": "float32",
+      "line": 11
+    },
+    {
+      "name": "min_1",
+      "function": "min",
+      "operands": [
+        "d"
+      ],
+      "shape": [
+        1,
+        1
+      ],
+      "dtype": "float32",
+      "line": 12
+    },
+    {
+      "name": "add_2",
+      "function": "add",
+      "operands": [
+        "add_1",
+        "min_1"
+      ],
+      "shape": [
+        1,
+        3
+      ],
+      "dtype": "float32",
+      "line": 13
+    },
+    {
+      "name": "sum_2",
+      "function": "sum",
+      "operands": [
+        "e"
+      ],
+      "shape": [],
+      "dtype": "float32",
+      "line": 14
+    },
+    {
+      "name": "sum_3",
+      "function": "sum",
+      "operands": [
+        "sum_2"
+      ],
+      "shape": [],
+      "dtype": "float32",
+      "line": 15
+    },
+    {
+      "name": "add_3",
+      "function": "add",
+      "operands": [
+        "add_2",
+        "sum_3"
+      ],
+      "shape": [
+        1,
+        3
+      ],
+      "dtype": "float32",
+      "line": 16
+    }
+  ],
+  "output": "add_3",
+  "tiles": {
+    "0:1,1:2": {
+      "a": [
+        "0:2,1:2,0:5"
+      ],
+      "b": [
+        "1:2,0:4"
+      ],
+      "c": [
+        "0:4,1:2"
+      ],
+      "d": [
+        "0:1,0:6"
+      ],
+      "e": [
+        "0:2"
+      ]
+    }
+  }
+}

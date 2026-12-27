@@ -13,7 +13,7 @@ import torch
 from torch.export.graph_signature import InputKind, OutputKind, TensorArgument
 
 from ._diagnostics import ExportError, Rejection, error, notice
-from ._mappings import shape_of, translate
+from ._mappings import Scalar, shape_of, translate
 from ._program import Input, Names, Operation, Program, Source
 
 #: PyTorch releases the exporter has been tested with.
@@ -47,7 +47,7 @@ def capture(target, example_inputs) -> Program:
     branches are those of this call. Capture runs the Python code of `target`, so use it
     on code you trust. Raises `ExportError` when any part cannot be represented.
     """
-    names, notices = _check_call(target, example_inputs)
+    names, registered, notices = _check_call(target, example_inputs)
     module = target if isinstance(target, torch.nn.Module) else _Function(target)
     try:
         exported, writes_state = _export(module, tuple(example_inputs))
@@ -57,6 +57,7 @@ def capture(target, example_inputs) -> Program:
             "The original exception is this error's __cause__. Branches and shapes that depend on "
             "tensor values are a common reason.",
         )]) from cause
+    notices += _unread(exported, registered)
     return _build(exported, writes_state, names, notices, _mode(target))
 
 
@@ -83,7 +84,8 @@ def _export(module, args):
 
 
 def _check_call(target, args):
-    """Hazards that the captured graph does not show. Returns the argument names."""
+    """Hazards that the captured graph does not show. Returns the argument names, the
+    paths each parameter is registered under, and notices."""
     version = torch.__version__
     if not version.startswith(tuple(v + "." for v in TESTED_TORCH)):
         raise ExportError([error("TORCH_UNTESTED", f"PyTorch {version} has not been tested",
@@ -97,10 +99,14 @@ def _check_call(target, args):
     if not isinstance(args, (tuple, list)):
         raise ExportError([error("INPUT_UNSUPPORTED", "example_inputs must be a tuple of tensors")])
     for i, arg in enumerate(args):
-        if type(arg) not in (torch.Tensor, torch.nn.Parameter) or arg.layout != torch.strided or arg.device.type != "cpu":
+        if not _is_dense(arg):
             raise ExportError([error("INPUT_UNSUPPORTED", f"example input {i} is not a dense CPU tensor",
                                      "Fix other arguments inside a function.")])
-    signature = inspect.signature(target.forward if isinstance(target, torch.nn.Module) else target)
+    try:
+        signature = inspect.signature(target.forward if isinstance(target, torch.nn.Module) else target)
+    except (TypeError, ValueError) as cause:
+        raise ExportError([error("CALLABLE_UNSUPPORTED", "the arguments of forward cannot be read",
+                                 "Give the module a forward written in Python.")]) from cause
     try:
         bound = signature.bind(*args)
     except TypeError as cause:
@@ -113,11 +119,20 @@ def _check_call(target, args):
 
     module = target if isinstance(target, torch.nn.Module) else None
     registered: dict[int, list[str]] = {}
-    tensors = {}
+    tensors, parameters = {}, []
     if module:
-        for name, value in [*module.named_parameters(remove_duplicate=False), *module.named_buffers(remove_duplicate=False)]:
+        # From the base class, since a module may override these with fewer arguments.
+        owned = list(torch.nn.Module.named_parameters(module, remove_duplicate=False))
+        parameters = list(dict.fromkeys(id(value) for _, value in owned))
+        for name, value in [*owned, *torch.nn.Module.named_buffers(module, remove_duplicate=False)]:
             registered.setdefault(id(value), []).append(name)
             tensors[id(value)] = value
+    # The storage comparison below needs ordinary memory.
+    for key, value in tensors.items():
+        if not _is_dense(value):
+            problems.append(error("INPUT_UNSUPPORTED", f"{registered[key][0]} is not a dense CPU tensor"))
+    if problems:
+        raise ExportError(problems)
     storages = [v.untyped_storage()._cdata for v in [*args, *tensors.values()]]
     if len(set(storages)) != len(storages):
         problems.append(error("INPUTS_SHARE_STORAGE", "two inputs or parameters use the same memory",
@@ -137,7 +152,22 @@ def _check_call(target, args):
     for name, parameter in signature.parameters.items():
         if name not in bound.arguments and parameter.default is not inspect.Parameter.empty:
             notices.append(notice("ARGUMENT_DEFAULTED", f"argument {name} kept its default value"))
-    return names, notices
+    return names, [registered[p] for p in parameters], notices
+
+
+def _is_dense(value) -> bool:
+    return (type(value) in (torch.Tensor, torch.nn.Parameter)
+            and value.layout == torch.strided and value.device.type == "cpu")
+
+
+def _unread(exported, registered) -> list:
+    """Strict capture leaves out a parameter that no operation reads, so nothing declares it."""
+    read = {s.target for s in exported.graph_signature.input_specs if s.kind is InputKind.PARAMETER}
+    unread = [paths[0] for paths in registered if read.isdisjoint(paths)]
+    if not unread:
+        return []
+    return [notice("PARAMETER_NOT_READ", f"no operation reads the values of {', '.join(unread)}, so the program leaves "
+                   f"{'it' if len(unread) == 1 else 'them'} out")]
 
 
 def _mode(target) -> str | None:
@@ -161,10 +191,19 @@ def _where(node) -> dict:
     return {"target": str(node.target), "node": node.name, "location": _location(node)}
 
 
+def _constant(message, hint) -> Rejection:
+    return Rejection("CONSTANT_UNSUPPORTED", message, hint)
+
+
 def _hazard(node) -> Rejection | None:
     """An operation that is unsafe to reorder, drop or read as a function of its inputs."""
     if not isinstance(node.target, torch._ops.OpOverload):
         return Rejection("OPERATION_UNSUPPORTED", "not a tensor operator")
+    # `torch.tensor(2.)` in the code is captured as a copy of a constant, then `detach_` on it.
+    if str(node.target) == "aten.lift_fresh_copy.default":
+        return _constant("creates a tensor from values in the code", "Pass it as an argument, or use a Python number.")
+    if str(node.target) == "aten.detach_.default" and str(node.args[0].target) == "aten.lift_fresh_copy.default":
+        return None
     if node.target._schema.is_mutable:
         return Rejection("MUTATION", "writes to a tensor in place", "Use the operation that returns a new tensor.")
     if torch.Tag.nondeterministic_seeded in node.target.tags:
@@ -250,7 +289,7 @@ def _build(exported, writes_state, names, notices, mode) -> Program:
         elif spec.kind is InputKind.BUFFER:
             report(Rejection("BUFFER_UNSUPPORTED", f"reads the buffer {spec.target}", "Pass it as an argument."))
         else:
-            report(Rejection("CONSTANT_UNSUPPORTED", "reads a tensor that is neither an argument nor registered",
+            report(_constant("reads a tensor that is neither an argument nor registered",
                              "Pass it as an argument, or export the module that owns it."))
     if len(user) != len(names):
         raise ExportError([error("RESULT_MISMATCH", "the capture has other arguments than the call",
@@ -299,15 +338,25 @@ def _emit(declared, calls, output, notices, mode) -> Program:
     if mode:
         comments.append(f"Module mode: {mode}.")
     source, names = Source(comments), Names()
-    of, inputs, operations = {}, [], []
+    of, inputs, operations, notices = {}, [], [], list(notices)
     for node, role, path in declared:
         name = of[node] = names.take(path)
         shape = shape_of(node)
         line = source.assign(name, f"{'Tensor' if role == 'input' else 'Parameter'}"
                                    f"({', '.join([*map(str, shape), 'dtype=float32'])})")
         inputs.append(Input(name, role, path, shape, "float32", line))
+    # One declaration per use: two equal numbers in the code are two values.
     for node, call in calls:
-        operands = tuple(of[o] for o in call.operands)
+        for slot, operand in enumerate(call.operands):
+            if isinstance(operand, Scalar):
+                name = of[node, slot] = names.number("scalar")
+                value = repr(operand.value)
+                line = source.assign(name, "Tensor(dtype=float32)", value)
+                inputs.append(Input(name, "scalar", value, (), "float32", line))
+                notices.append(notice("SCALAR_AS_INPUT", f"the number {value} is declared as the input {name}, "
+                                      "so TileCone counts its 4 bytes", **_where(node)))
+    for node, call in calls:
+        operands = tuple(of[node, slot] if isinstance(o, Scalar) else of[o] for slot, o in enumerate(call.operands))
         name = of[node] = names.number(call.function)
         line = source.assign(name, f"{call.function}({', '.join([*operands, *([call.attribute] if call.attribute else [])])})")
         operations.append(Operation(name, call.function, operands, call.shape, "float32", line, **_where(node)))

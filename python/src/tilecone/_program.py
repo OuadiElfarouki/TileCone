@@ -16,8 +16,10 @@ RESERVED = frozenset({"Tensor", "Parameter", "true", "false"})
 @dataclass(frozen=True)
 class Input:
     name: str
-    role: str  # "input" or "parameter"
-    #: The argument's name, or the parameter's path in the module.
+    #: "input", "parameter", or "scalar" for a Python number in the code, which the DSL
+    #: can only declare as an input of rank 0.
+    role: str
+    #: The argument's name, the parameter's path in the module, or the number.
     source: str
     shape: tuple[int, ...]
     dtype: str
@@ -95,8 +97,8 @@ class Source:
     def __init__(self, comments: list[str]):
         self._lines = [f"# {c}" for c in comments]
 
-    def assign(self, name: str, expression: str) -> int:
-        self._lines.append(f"{name} = {expression}")
+    def assign(self, name: str, expression: str, comment: str | None = None) -> int:
+        self._lines.append(f"{name} = {expression}" + (f"  # {comment}" if comment else ""))
         return len(self._lines)
 
     def text(self) -> str:
