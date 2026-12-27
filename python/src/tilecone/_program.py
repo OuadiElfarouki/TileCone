@@ -91,14 +91,25 @@ class Names:
 
 
 class Source:
-    """DSL text under construction, one statement per line."""
+    """DSL text under construction, one statement per line.
+
+    A statement's comment is its clauses joined by "; ", which no clause contains, so that a
+    reader of the text can find the one that records an omitted argument.
+    """
 
     def __init__(self, comments: list[str]):
         self._lines = [f"# {c}" for c in comments]
+        self._clauses: dict[int, list[str]] = {}
 
-    def assign(self, name: str, expression: str, comment: str | None = None) -> int:
-        self._lines.append(f"{name} = {expression}" + (f"  # {comment}" if comment else ""))
+    def assign(self, name: str, expression: str) -> int:
+        self._lines.append(f"{name} = {expression}")
         return len(self._lines)
 
+    def comment(self, line: int, clause: str) -> None:
+        if "; " in clause or "\n" in clause:
+            raise ValueError(f"a comment clause cannot hold '; ' or a line break: {clause!r}")
+        self._clauses.setdefault(line, []).append(clause)
+
     def text(self) -> str:
-        return "\n".join(self._lines) + "\n"
+        return "".join(f"{text}  # {'; '.join(self._clauses[n])}\n" if n in self._clauses else f"{text}\n"
+                       for n, text in enumerate(self._lines, 1))

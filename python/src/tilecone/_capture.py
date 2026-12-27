@@ -397,10 +397,16 @@ def _emit(declared, calls, output, notices, mode) -> Program:
         operands = [write(node, o) if isinstance(o, Call) else str(o) if isinstance(o, Scalar) else of[o]
                     for o in call.operands]
         name = names.number(call.function)
-        line = source.assign(name, call.written(operands), f"without {call.omitted}" if call.omitted else None)
+        line = source.assign(name, call.written(operands))
         if call.omitted:
+            # The comment keeps what the notice says for a reader of the DSL alone. Tests read
+            # the "without" clause to evaluate the text.
+            source.comment(line, f"without {call.omitted}")
+            if call.omitted_cost:
+                source.comment(line, call.omitted_cost)
             notices.append(notice("ARGUMENT_OMITTED", f"{name} leaves out {call.omitted}. It changes values, but no "
-                                  f"shape or dependency. {call.omitted_cost}", **_where(node)))
+                                  f"shape or dependency. {call.omitted_cost or 'TileCone counts the same work with it'}",
+                                  **_where(node)))
         operations.append(Operation(name, call.function, tuple(operands), call.shape, "float32", line, **_where(node)))
         return name
 
@@ -409,9 +415,12 @@ def _emit(declared, calls, output, notices, mode) -> Program:
         of[node] = write(node, call)
         *extra, last = operations[first:]
         if extra:
-            notices.append(notice("OPERATION_SPLIT", f"written as {', '.join(o.function for o in extra)} and {last.function}, so "
-                                  f"{', '.join(o.name for o in extra)} {'is an intermediate' if len(extra) == 1 else 'are intermediates'} "
-                                  f"that TileCone counts{'. ' + call.split_note if call.split_note else ''}", **_where(node)))
+            message = (f"written as {', '.join(o.function for o in extra)} and {last.function}, so "
+                       f"{', '.join(o.name for o in extra)} {'is an intermediate' if len(extra) == 1 else 'are intermediates'} "
+                       f"that TileCone counts{'. ' + call.split_note if call.split_note else ''}")
+            # On the last line, the one PyTorch's result is bound to.
+            source.comment(last.line, message)
+            notices.append(notice("OPERATION_SPLIT", message, **_where(node)))
     if len(operations) > MAX_OPERATIONS:
         raise ExportError([error("LIMIT_OPERATIONS", f"{len(operations)} DSL operations; the limit is {MAX_OPERATIONS}", _ONE_LAYER)])
     text = source.text()

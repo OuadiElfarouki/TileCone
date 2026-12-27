@@ -3,4 +3,4 @@
 input = Tensor(2, 3, 5, dtype=float32)
 weight = Parameter(3, 5, dtype=float32)
 bias = Parameter(3, 5, dtype=float32)
-layer_norm_1 = layer_norm(input, weight, bias, axis=[1, 2])  # without eps=1e-05
+layer_norm_1 = layer_norm(input, weight, bias, axis=[1, 2])  # without eps=1e-05; TileCone does not count its addition, one FLOP per normalized group

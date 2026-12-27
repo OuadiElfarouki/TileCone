@@ -30,7 +30,8 @@ it on code you trust. It sends nothing anywhere and the result holds no tensor v
 
 `program.inputs` and `program.operations` say which argument, parameter or captured operation each DSL
 line came from, with a source line where PyTorch recorded one. `program.diagnostics` holds notices,
-such as an input the result does not use.
+such as an input the result does not use. The two kinds that change what TileCone's figures mean,
+`ARGUMENT_OMITTED` and `OPERATION_SPLIT`, are also comments on their DSL line, so a saved file keeps them.
 
 ## What it accepts
 
@@ -64,20 +65,22 @@ Arithmetic broadcasts as in PyTorch. A Python number, as in `x * 0.5`, is writte
 has no literal for them.
 
 The DSL has no place for a normalization's epsilon or for `gelu`'s approximation. They change values, but
-no shape or dependency, so the line carries a comment such as `# without eps=1e-05` and an
+no shape or dependency, so the line carries a comment such as `# without approximate=tanh` and an
 `ARGUMENT_OMITTED` notice says so. TileCone does not count the epsilon's addition, one FLOP per normalized
-group, so a norm written out with its epsilon totals slightly more.
+group, so a norm written out with its epsilon totals slightly more. The comment and the notice both say this:
+`# without eps=1e-05; TileCone does not count its addition, one FLOP per normalized group`.
 
 A bias makes `nn.Linear` two operations. The result before the bias is then an intermediate tensor that
-TileCone shows and counts, and an `OPERATION_SPLIT` notice names it. The DSL's `linear` takes an input of
-rank 2 or 3, so for other ranks the product is written as an `einsum`.
+TileCone shows and counts, and an `OPERATION_SPLIT` notice and a comment on the bias's line name it. The
+DSL's `linear` takes an input of rank 2 or 3, so for other ranks the product is written as an `einsum`.
 
 `scaled_dot_product_attention` is written as its documented definition. PyTorch may run it as one kernel that
-never writes those intermediates, which the `OPERATION_SPLIT` notice says. A mask is rejected, because it
-removes dependencies: TileCone's `softmax` would report whole rows, and mark them exact.
+never writes those intermediates, which the `OPERATION_SPLIT` notice and the comment on its last line say. A
+mask is rejected, because it removes dependencies: TileCone's `softmax` would report whole rows, and mark them
+exact.
 
-Limits: 64 operations, 128 operands, rank 8, 4,096 bytes of DSL, and 2^53 - 1 bytes in any one tensor, which is
-TileCone's own limit. Inputs and parameters must not share memory.
+Limits: 64 operations, 128 operands, rank 8, 4,096 bytes of DSL with its comments, and 2^53 - 1 bytes in any
+one tensor, which is TileCone's own limit. Inputs and parameters must not share memory.
 
 Anything else raises `ExportError`, whose `diagnostics` list each problem with a stable `code`. There is
 no partial program. `split`, `chunk`, `cat` and `nn.MultiheadAttention` are not supported.

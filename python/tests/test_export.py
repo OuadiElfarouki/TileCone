@@ -8,6 +8,7 @@ import torch.nn as nn
 
 import tilecone
 from tilecone import ExportError, _capture
+from tilecone._program import Source
 
 import fixtures
 
@@ -161,10 +162,12 @@ def test_linear(shape, line):
     assert program.operations[0].shape == (*shape[:-1], 7) and program.diagnostics == ()
 
     biased = tilecone.capture(nn.Linear(5, 7), (t(*shape),))
-    assert body(biased)[3:] == [line, f"add_1 = add({line.split(' ')[0]}, bias)"]
+    product = line.split(" ")[0]
+    split = f"written as {product.split('_')[0]} and add, so {product} is an intermediate that TileCone counts"
+    assert body(biased)[3:] == [line, f"add_1 = add({product}, bias)  # {split}"]
     assert biased.output == "add_1"
     assert {(o.target, o.node) for o in biased.operations} == {("aten.linear.default", "linear")}
-    assert [d.code for d in biased.diagnostics] == ["OPERATION_SPLIT"]
+    assert [(d.code, d.message) for d in biased.diagnostics] == [("OPERATION_SPLIT", split)]
 
 
 @pytest.mark.parametrize("left, right, line", [
@@ -188,12 +191,15 @@ def test_attention_is_written_out():
         "matmul_1 = matmul(q, permute_dims_1)",
         "multiply_1 = multiply(matmul_1, 0.5)",
         "softmax_1 = softmax(multiply_1, axis=2)",
-        "matmul_2 = matmul(softmax_1, v)",
+        "matmul_2 = matmul(softmax_1, v)  # written as permute_dims, matmul, multiply, softmax and matmul, so "
+        "permute_dims_1, matmul_1, multiply_1, softmax_1 are intermediates that TileCone counts. PyTorch may run "
+        "scaled_dot_product_attention as one kernel that never writes them",
     ]
-    assert body(program) == body(tilecone.capture(lambda q, k, v: (q @ k.mT * 0.5).softmax(-1) @ v, args))
     [split] = [d for d in program.diagnostics if d.code == "OPERATION_SPLIT"]
-    assert "permute_dims_1, matmul_1, multiply_1, softmax_1 are intermediates" in split.message
-    assert "one kernel" in split.message
+    assert body(program)[-1].endswith(f"  # {split.message}")
+    # Written by hand, the same operations are captured one by one, so nothing is split.
+    by_hand = tilecone.capture(lambda q, k, v: (q @ k.mT * 0.5).softmax(-1) @ v, args)
+    assert body(program)[:-1] + ["matmul_2 = matmul(softmax_1, v)"] == body(by_hand)
 
 
 def test_attention_as_one_call_has_the_tensors_of_the_written_one():
@@ -218,6 +224,9 @@ def test_a_bias_must_fit_the_result():
     assert codes(linear, t(5), t(7, 5), t(1, 7)) == ["ARGUMENT_UNSUPPORTED"]
 
 
+NOT_COUNTED = "TileCone does not count its addition, one FLOP per normalized group"
+
+
 @pytest.mark.parametrize("module, shape, line, omitted", [
     (nn.LayerNorm(5), (3, 5), "layer_norm_1 = layer_norm(input, weight, bias, axis=1)", "eps=1e-05"),
     (nn.LayerNorm(5, bias=False, eps=1e-6), (3, 5), "layer_norm_1 = layer_norm(input, weight, axis=1)", "eps=1e-06"),
@@ -228,11 +237,12 @@ def test_a_bias_must_fit_the_result():
 ])
 def test_an_argument_that_changes_only_values_is_reported(module, shape, line, omitted):
     program = tilecone.capture(module, (t(*shape),))
-    assert body(program)[-1] == f"{line}  # without {omitted}"
+    # TileCone charges either gelu alike, but would charge an epsilon's addition, and the file says so.
+    cost = [NOT_COUNTED] if omitted.startswith("eps") else []
+    assert body(program)[-1] == f"{line}  # {'; '.join([f'without {omitted}', *cost])}"
     [found] = program.diagnostics
     assert found.code == "ARGUMENT_OMITTED" and omitted in found.message
-    # TileCone charges either gelu alike, but would charge an epsilon's addition.
-    assert ("does not count its addition" in found.message) == omitted.startswith("eps")
+    assert (NOT_COUNTED in found.message) == bool(cost)
 
 
 def test_a_cast_to_the_same_dtype_is_the_same_tensor():
@@ -625,6 +635,23 @@ def test_limits_accept_the_limit_and_reject_one_more(monkeypatch):
     assert codes(chain(3), t(3)) == ["LIMIT_SOURCE"]
 
 
+def test_comments_count_toward_the_source_limit(monkeypatch):
+    commented = tilecone.capture(nn.Linear(2, 2), (t(3, 2),)).dsl
+    assert "  # written as linear and add" in commented
+    monkeypatch.setattr(_capture, "MAX_SOURCE_BYTES", len(commented.encode()))
+    assert tilecone.capture(nn.Linear(2, 2), (t(3, 2),))
+    monkeypatch.setattr(_capture, "MAX_SOURCE_BYTES", len(commented.encode()) - 1)
+    assert codes(nn.Linear(2, 2), t(3, 2)) == ["LIMIT_SOURCE"]
+
+
+@pytest.mark.parametrize("clause", ["a; b", "a\nb"])
+def test_a_comment_clause_keeps_to_one_line_and_one_clause(clause):
+    source = Source([])
+    line = source.assign("y", "relu(x)")
+    with pytest.raises(ValueError):
+        source.comment(line, clause)
+
+
 def test_an_intermediate_that_only_the_dsl_has_is_limited(monkeypatch):
     """The scores of attention are 8 by 8, between inputs and a result of 8 elements."""
     call = (lambda q, k, v: attend(q, k, v), (t(8, 1), t(8, 1), t(8, 1)))
@@ -666,6 +693,22 @@ def test_save_replaces_the_file_or_leaves_it(tmp_path, monkeypatch):
     program.save(path)
     assert path.read_bytes() == program.dsl.encode("utf-8")
     assert path.stat().st_mode & 0o777 == 0o640 and list(tmp_path.iterdir()) == [path]
+
+
+def test_a_saved_file_keeps_the_notices_that_change_figures(tmp_path):
+    """Someone given only the file still learns what TileCone counts that PyTorch may not."""
+    args = (t(2, 3, 4), t(2, 5, 4), t(2, 5, 6))
+    program = tilecone.capture(lambda q, k, v: nn.functional.layer_norm(
+        nn.functional.scaled_dot_product_attention(q, k, v), (6,)), args)
+    program.save(tmp_path / "attention.tc")
+    saved = (tmp_path / "attention.tc").read_text()
+    kept = [d for d in program.diagnostics if d.code in ("OPERATION_SPLIT", "ARGUMENT_OMITTED")]
+    assert [d.code for d in kept] == ["OPERATION_SPLIT", "ARGUMENT_OMITTED"]
+    assert "one kernel that never writes them" in saved and NOT_COUNTED in saved
+    # Only these two. Notices about the call, such as an unused input, change no figure of the text.
+    unused = tilecone.capture(lambda x, y: x + 1, (t(3), t(3)))
+    assert [d.code for d in unused.diagnostics] == ["INPUT_UNUSED"]
+    assert "  #" not in unused.dsl
 
 
 def test_fixtures_are_current_and_repeatable():

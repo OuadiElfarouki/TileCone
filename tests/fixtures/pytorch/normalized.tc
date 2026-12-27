@@ -4,7 +4,7 @@ x = Tensor(2, 3, 5, dtype=float32)
 ln_weight = Parameter(3, 5, dtype=float32)
 ln_bias = Parameter(3, 5, dtype=float32)
 rms_weight = Parameter(5, dtype=float32)
-layer_norm_1 = layer_norm(x, ln_weight, ln_bias, axis=[1, 2])  # without eps=1e-05
-rms_norm_1 = rms_norm(layer_norm_1, rms_weight, axis=2)  # without eps, at PyTorch's default for the dtype
+layer_norm_1 = layer_norm(x, ln_weight, ln_bias, axis=[1, 2])  # without eps=1e-05; TileCone does not count its addition, one FLOP per normalized group
+rms_norm_1 = rms_norm(layer_norm_1, rms_weight, axis=2)  # without eps, at PyTorch's default for the dtype; TileCone does not count its addition, one FLOP per normalized group
 permute_dims_1 = permute_dims(rms_norm_1, [0, 2, 1])
 softmax_1 = softmax(permute_dims_1, axis=2)
