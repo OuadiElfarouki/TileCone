@@ -220,7 +220,11 @@ computation with strict `torch.export`, rejects what it cannot represent, and wr
 operator names and shapes, and leaves dependencies, costs and plans to `core`. Its usage and
 supported operations are in `python/README.md`. The two sides meet in `tests/fixtures/pytorch/`,
 written by `python/tests/fixtures.py`: `tests/pytorch/exporter.test.ts` compiles each program and
-compares it with the captured graph and with regions derived by hand, without needing Python. The
+compares it with the captured graph and with regions derived by hand, without needing Python.
+`random.jsonl` there holds random programs from `python/tests/random_programs.py`, covering the
+forms of each supported operator, with the input elements PyTorch reads for every output element.
+`tests/pytorch/random.test.ts` compares those dependencies with TileCone's, so the unit suite also
+checks a change to the engine against PyTorch. The Python tests compare the values. The
 `exporter` CI job runs the Python tests and fails when the fixtures differ from a new export.
 
 ## 3. Core intermediate representation
