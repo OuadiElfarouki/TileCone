@@ -4,7 +4,7 @@ import type { StepSpec, TaskRef } from "../core/plan/plan";
 import type { FamilyReplay } from "../core/plan/replay";
 import type { Sweep, SweepOptions } from "../core/plan/sweep";
 import type { CompilerDiagnostic } from "../parse/compiler";
-import type { BaseGraphLayout, LayoutDirection } from "../view/graph/graph-scene";
+import type { BaseGraphLayout, Arrangement } from "../view/graph/graph-scene";
 import type { CardShapeView } from "../view/tensor/card-size";
 
 export type CompileArtifact = {
@@ -34,8 +34,8 @@ export type RestoreJobResult =
   | { ok: false; diagnostics: CompilerDiagnostic[] };
 
 export type AnalysisRequest =
-  | { id: number; kind: "compile"; source: string; direction?: LayoutDirection }
-  | { id: number; kind: "restore"; source: string; plan: PlanRestoreRequest; direction?: LayoutDirection }
+  | { id: number; kind: "compile"; source: string; arrangement?: Arrangement }
+  | { id: number; kind: "restore"; source: string; plan: PlanRestoreRequest; arrangement?: Arrangement }
   | { id: number; kind: "register"; graphId: number; graph: ResolvedGraph }
   | {
       id: number;
@@ -44,7 +44,7 @@ export type AnalysisRequest =
       graph?: ResolvedGraph;
       graphPx: number;
       views: Record<string, CardShapeView>;
-      direction?: LayoutDirection;
+      arrangement?: Arrangement;
     }
   | {
       id: number;

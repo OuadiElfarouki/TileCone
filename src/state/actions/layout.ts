@@ -1,4 +1,4 @@
-import { nodeKey, type BaseGraphLayout } from "../../view/graph/graph-scene";
+import { nodeKey, sameFolds, type BaseGraphLayout } from "../../view/graph/graph-scene";
 import { NodeOffset, NodeOffsets } from "../../view/graph/node-layout";
 import { graphIsInteractive, idRecord, layoutMovable, MAX_NODE_OFFSET, PANEL_COLLAPSE_AT, PANEL_MAX, PANEL_MIN } from "../../view/workspace";
 import { cardCanResize, tensorCardSize } from "../../view/tensor/card-size";
@@ -73,7 +73,8 @@ export const layoutActions = (set: SetState, get: GetState): Pick<
   | "commitNodeMove"
   | "resetNodeLayout"
   | "carryPlacement"
-  | "setLayoutDirection"
+  | "recordArrangement"
+  | "setFolded"
   | "setResizingTensor"
   | "setCardScale"
   | "commitCardResize"
@@ -178,10 +179,17 @@ export const layoutActions = (set: SetState, get: GetState): Pick<
     });
   },
 
-  carryPlacement: (offsets) => set({ nodeOffsets: idRecord(offsets), placementCarry: false }),
+  carryPlacement: (offsets) => set({ nodeOffsets: idRecord(offsets), offsetsCarried: true, placementCarry: false }),
 
-  setLayoutDirection: (direction) => {
-    if (get().layoutDirection !== direction) set({ layoutDirection: direction });
+  recordArrangement: ({ direction, folded }) => {
+    if (!get().arrangement) set({ arrangement: { direction, folded } });
+  },
+
+  setFolded: (folded) => {
+    const state = get(), { arrangement } = state;
+    if (!arrangement || !graphIsInteractive(state) || sameFolds(arrangement.folded, folded)) return;
+    set({ arrangement: { ...arrangement, folded }, workspaceHistory: recordWorkspace(state), preview: null,
+      ...(state.offsetsCarried ? { nodeOffsets: idRecord<NodeOffset>(), offsetsCarried: false } : {}) });
   },
 
   resetNodeLayout: () => {
@@ -189,6 +197,7 @@ export const layoutActions = (set: SetState, get: GetState): Pick<
     if (!Object.keys(nodeOffsets).length) return;
     set({
       nodeOffsets: idRecord<NodeOffset>(),
+      offsetsCarried: false,
       workspaceHistory: recordWorkspace(get()),
     });
   },

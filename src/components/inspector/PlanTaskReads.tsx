@@ -120,7 +120,7 @@ export function DemandGroup({
         )}
       </div>
       {demands.map((d) => (
-        <pre className="plan-slice" key={d.slot}>
+        <pre className="plan-slice" key={`${d.node}:${d.slot}`}>
           {regionSliceExprs(tensor.name, d.region).join("\n")}
         </pre>
       ))}

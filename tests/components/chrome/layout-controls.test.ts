@@ -17,7 +17,8 @@ vi.mock("../../../src/state/store", async (importOriginal) => {
 
 const S = () => useStore.getState();
 const onResetLayout = vi.fn();
-const render = () => renderToStaticMarkup(createElement(LayoutControls, { onResetLayout }));
+const render = (foldable = 0, folded: number | null = null) => renderToStaticMarkup(createElement(LayoutControls,
+  { onResetLayout, onToggleFolds: vi.fn(), foldable, folded }));
 
 beforeEach(() => {
   S().applyDSL("X = Tensor(8)\nY = relu(X)\n");
@@ -99,5 +100,13 @@ describe("the move modifier hint", () => {
     expect(moveModifierKey({ platform: "Linux x86_64" })).toBe("Ctrl");
     expect(moveModifierKey({ platform: "Win32" })).toBe("Ctrl");
     expect(moveModifierKey(undefined)).toBe("Ctrl");
+  });
+
+  it("offers folding only where something can fold, and says how much is hidden", () => {
+    expect(render()).not.toContain("fold");
+    expect(render(17)).toContain(">fold 17</button>");
+    expect(render(17, 13)).toMatch(/aria-pressed="true"[^>]*>13 folded<\/button>/);
+    // Every folded tensor has a tile: none is hidden, and the choice still stands.
+    expect(render(17, 0)).toMatch(/aria-pressed="true"[^>]*>0 folded<\/button>/);
   });
 });

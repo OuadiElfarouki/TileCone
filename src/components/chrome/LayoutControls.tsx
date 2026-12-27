@@ -26,9 +26,15 @@ import { moveModifierKey } from "../hooks/useMoveModifier";
  * the action arrives as a callback rather than being read from the store here.
  */
 export function LayoutControls({
-  onResetLayout,
+  onResetLayout, onToggleFolds, foldable, folded,
 }: {
   onResetLayout: () => void;
+  onToggleFolds: () => void;
+  /** How many tensors can be folded away. */
+  foldable: number;
+  /** How many are out of the picture, or null when the reader shows them all. None are
+   * while tiles or the plan are about every folded tensor. */
+  folded: number | null;
 }): React.ReactElement {
   const moveTool = useStore((s) => activeCanvasTool(s) === "move");
   const movable = useStore((s) => layoutMovable(s.inspectorTab));
@@ -54,7 +60,9 @@ export function LayoutControls({
       >
         move
       </button>
-      {movable && !moveTool && (
+      {/* The bar has room for the hint or for the fold button on one line; the
+          toggle's title says the same. */}
+      {movable && !moveTool && !foldable && (
         <span className="layout-hint" title={`hold ${key} and drag a card or operation to move it without switching tools`}>
           or {key}-drag
         </span>
@@ -67,6 +75,18 @@ export function LayoutControls({
       >
         reset
       </button>
+      {foldable > 0 && (
+        <button
+          className={`mini toggle${folded === null ? "" : " on"}`}
+          aria-pressed={folded !== null}
+          onClick={onToggleFolds}
+          title={folded !== null
+            ? "tensors left out of the picture: views, products before a bias, and biases. They still count in every figure. Press to show them all, or the +n on one operation. One with a tile, or that the inspected plan reaches, is drawn meanwhile"
+            : "leave views, products before a bias, and biases out of the picture. Figures stay the same"}
+        >
+          {folded === null ? `fold ${foldable}` : `${folded} folded`}
+        </button>
+      )}
     </div>
   );
 }

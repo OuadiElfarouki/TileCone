@@ -734,6 +734,17 @@ textarea.source.error-state { border-color: var(--err); outline-color: var(--err
 /* Quiet at rest: accent is reserved for *active*, and a
    resting accent mark on every softmax and normalize node reads as "this node
    is in the answer" on a graph that has dozens of them. */
+/* The count is the control: pressing it brings the folded cards back. */
+.fold-btn {
+  border: none; padding: 0 0 0 0.4em; background: none; font: inherit; color: var(--ink); cursor: pointer;
+  pointer-events: auto;
+}
+.fold-btn.alone { padding-left: 0; }
+.fold-btn:hover, .fold-btn:focus-visible { color: var(--accent); }
+.graph-canvas.move-tool .fold-btn { pointer-events: none; }
+/* Said by the border too, since a zoomed-out node may have no room for the mark. */
+.op-node.approximate { border: 1px dashed var(--warn-ink); }
+.op-approx { padding-left: 0.4em; color: var(--warn-ink); }
 .expand-btn {
   border: none; padding: 0 3px; background: none; font-size: var(--t-base);
   color: var(--ink); opacity: 0.24; cursor: pointer;

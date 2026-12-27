@@ -303,15 +303,22 @@ describe("a tile plan in a link", () => {
 });
 
 describe("the direction moved cards were placed in", () => {
+  it("travels with the tensors folded away, and links from before folding open whole", () => {
+    const link: WorkspaceLink = { ...LINK, flow: "TB", fold: ["H"] };
+    expect(decodeWorkspace(`#s=${encodeWorkspace(link)}`)).toEqual(link);
+    expect(linkToRestore(link).arrangement).toEqual({ direction: "TB", folded: ["H"] });
+    expect(decodeWorkspace(`#s=${btoa(JSON.stringify({ ...LINK, fold: [3] }))}`)).toBeNull();
+  });
+
   it("travels with them, and only a known one is read", () => {
     const link: WorkspaceLink = { ...LINK, flow: "TB" };
     expect(decodeWorkspace(`#s=${encodeWorkspace(link)}`)).toEqual(link);
-    expect(linkToRestore(link).layoutDirection).toBe("TB");
+    expect(linkToRestore(link).arrangement).toEqual({ direction: "TB", folded: [] });
     expect(decodeWorkspace(`#s=${btoa(JSON.stringify({ ...LINK, flow: "up" }))}`)).toBeNull();
   });
 
   it("is left to right for a link from before there was a choice, and open without moved cards", () => {
-    expect(linkToRestore(LINK).layoutDirection).toBe("LR");
-    expect(linkToRestore({ ...LINK, pos: {} }).layoutDirection).toBeUndefined();
+    expect(linkToRestore(LINK).arrangement).toEqual({ direction: "LR", folded: [] });
+    expect(linkToRestore({ ...LINK, pos: {} }).arrangement).toBeUndefined();
   });
 });

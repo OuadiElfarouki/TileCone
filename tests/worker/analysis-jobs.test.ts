@@ -20,11 +20,11 @@ it("chooses the direction from the default cards, whatever the views are", () =>
 });
 
 it("lays a changed card out in the direction the graph already has", () => {
-  const compiled = compileArtifact("X = Tensor(4, 32, 256)\nY = relu(X)\n", "TB");
+  const compiled = compileArtifact("X = Tensor(4, 32, 256)\nY = relu(X)\n", { direction: "TB", folded: [] });
   if (!compiled.ok) throw new Error(compiled.diagnostics[0].message);
   const { layout, graphPx } = compiled.artifact;
   expect(layout.direction).toBe("TB");
-  expect(layoutArtifact(compiled.resolved, graphPx, { X: { axes: [0, 1] } }, layout.direction).direction).toBe("TB");
+  expect(layoutArtifact(compiled.resolved, graphPx, { X: { axes: [0, 1] } }, layout).direction).toBe("TB");
 });
 
 describe("analysis worker jobs", () => {

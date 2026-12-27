@@ -65,7 +65,7 @@ describe("structural graph layout", () => {
 
 describe("live graph scene projection", () => {
   const base: BaseGraphLayout = {
-    direction: "LR",
+    direction: "LR", folded: [],
     nodes: [
       { id: "X", kind: "tensor", x: 20, y: 30, w: 100, h: 60 },
       { id: "op", kind: "op", x: 200, y: 45, w: 64, h: 30 },
@@ -204,14 +204,14 @@ describe("layout direction", () => {
     expect(buildBaseGraphLayout(chain(6), size(200, 200)).direction).toBe("LR"));
 
   it("keeps a direction it is given", () => {
-    expect(buildBaseGraphLayout(chain(6), size(200, 30), "LR").direction).toBe("LR");
-    expect(buildBaseGraphLayout(chain(2), measure, "TB").direction).toBe("TB");
+    expect(buildBaseGraphLayout(chain(6), size(200, 30), { direction: "LR", folded: [] }).direction).toBe("LR");
+    expect(buildBaseGraphLayout(chain(2), measure, { direction: "TB", folded: [] }).direction).toBe("TB");
   });
 
   it("enters every node from above when laid out downwards, however far to the side", () => {
     const resolved = resolveGraph(G({ A: [4, 4], B: [4, 4], C: [4, 4] },
       [["s", "elementwise", ["A", "B", "C"], ["Y"], { fn: "add" }]]));
-    const layout = buildBaseGraphLayout(resolved, size(400, 40), "TB");
+    const layout = buildBaseGraphLayout(resolved, size(400, 40), { direction: "TB", folded: [] });
     const { nodes, edges } = buildGraphScene(layout, {});
     const bottom = (id: string) => { const n = nodes.find((node) => node.id === id)!; return n.y + n.h; };
     const op = nodes.find((node) => node.id === "s")!;

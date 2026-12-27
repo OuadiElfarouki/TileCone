@@ -4,7 +4,8 @@ import { opCallLabel, opLabel } from "../../core/ops/index";
 import { compareText } from "../../core/order";
 import { useStore } from "../../state/store";
 import { rectsOverlap } from "../../view/graph/graph-geometry";
-import { buildGraphScene, nodeKey } from "../../view/graph/graph-scene";
+import { foldTargets, hiddenTensors, mainCall } from "../../view/graph/folds";
+import { buildGraphScene, nodeKey, sameFolds, type PlacedGraphNode } from "../../view/graph/graph-scene";
 import {
   OPERAND_FONT_PX,
   OVERVIEW_SCALE,
@@ -13,11 +14,12 @@ import {
   overviewTextScale,
 } from "../../view/graph/overview-labels";
 import { cardShapeView, type CardShapeView } from "../../view/tensor/card-size";
+import { visibleApproximation } from "../../view/tensor/gesture";
 import { paintScale } from "../../view/tensor/grid";
 import { graphRasterAllocation } from "../../view/tensor/raster";
 import { longestShapeLabel } from "../../view/tensor/shape-label";
 import { displayedCards } from "../../view/tensor/resize";
-import { activeCanvasTool, focusOperation, graphIsInteractive, involvedTensorIds, layoutMovable } from "../../view/workspace";
+import { activeCanvasTool, enabledPropResult, focusOperation, graphIsInteractive, involvedTensorIds, layoutMovable, selectedTensorIds } from "../../view/workspace";
 import { TensorCard } from "../card/TensorCard";
 import { GridControls } from "../chrome/GridControls";
 import { StudiedTile } from "../inspector/PlanTileControls";
@@ -44,9 +46,9 @@ export function edgePresentation(hasResult: boolean, hot: boolean): EdgePresenta
 }
 
 /** Under the select tool a press anywhere on an operation selects it, except on
- * the substitute button, which owns its click. Under the move tool the node's
+ * the substitute button and a folded chain's count, which own their clicks. Under the move tool the node's
  * contents stop taking the pointer, so the whole box moves it. */
-const OPERATION_SELECT_BLOCKERS = ".expand-btn";
+const OPERATION_SELECT_BLOCKERS = ".expand-btn, .fold-btn";
 
 /** @internal DOM-light hit-test seam for the node gesture tests. */
 export function canSelectOperation(target: unknown): boolean {
@@ -91,7 +93,8 @@ export function GraphView(): React.ReactElement {
   const selectedOp = useStore((s) => s.selectedOp);
   const focusOp = useStore(focusOperation);
   const setFocusNode = useStore((s) => s.setFocusNode);
-  const nodeOffsets = useStore((s) => s.nodeOffsets);
+  const storedOffsets = useStore((s) => s.nodeOffsets);
+  const offsetsCarried = useStore((s) => s.offsetsCarried);
   const moveTool = useStore((s) => activeCanvasTool(s) === "move");
   const movable = useStore((s) => layoutMovable(s.inspectorTab));
   // Holding Ctrl/Cmd shows the move cursor only where a drag could follow.
@@ -147,16 +150,27 @@ export function GraphView(): React.ReactElement {
     () => Object.fromEntries(JSON.parse(footprintKey) as [string, CardShapeView][]),
     [footprintKey]
   );
-  const layoutDirection = useStore((s) => s.layoutDirection);
-  const setLayoutDirection = useStore((s) => s.setLayoutDirection);
+  const arrangement = useStore((s) => s.arrangement);
+  const recordArrangement = useStore((s) => s.recordArrangement);
+  const setFolded = useStore((s) => s.setFolded);
+  const planTiles = useStore((s) => s.planTiles);
+  const drawnArrangement = useMemo(() => arrangement && resolved && {
+    ...arrangement,
+    folded: hiddenTensors(resolved, arrangement.folded, selectedTensorIds(selection), planTiles, planView ? contributing : new Set()),
+  }, [resolved, arrangement, selection, planTiles, planView, contributing]);
   const { layout: baseLayout, pending: layoutPending, error: layoutError } = useGraphLayout(
-    resolved, workerBaseLayout, workerGraphId, graphPx, layoutViews, layoutDirection,
+    resolved, workerBaseLayout, workerGraphId, graphPx, layoutViews, drawnArrangement,
   );
-  /* Without a Worker the direction is known only here, and a link that carries
-     moved cards has to name it. */
+  /* Without a Worker the arrangement is chosen here, and a link has to name it. */
   useEffect(() => {
-    if (baseLayout && !layoutPending) setLayoutDirection(baseLayout.direction);
-  }, [baseLayout, layoutPending, setLayoutDirection]);
+    if (baseLayout && !layoutPending) recordArrangement(baseLayout);
+  }, [baseLayout, layoutPending, recordArrangement]);
+
+  /* The Plan view may draw folded tensors, among which offsets carried from the folded
+     layout would scatter the cards. Nothing moves there, so they are only left out. */
+  const nodeOffsets = useMemo(() => planView && offsetsCarried && arrangement && baseLayout &&
+    !sameFolds(arrangement.folded, baseLayout.folded) ? {} : storedOffsets,
+  [planView, offsetsCarried, arrangement, baseLayout, storedOffsets]);
 
   /** Resized cards' stored scales, as a stable key. */
   const cardScaleKey = useStore((s) => JSON.stringify(Object.entries(s.viewCfgs).flatMap(([id, cfg]) =>
@@ -195,8 +209,29 @@ export function GraphView(): React.ReactElement {
     for (const node of resolved.nodes)
       if ([...node.inputs, ...node.outputs].some((tensorId) => contributing.has(tensorId)))
         hot.add(node.id);
+    // A folded node is part of the answer when any call it hides is.
+    for (const { id, calls } of baseLayout?.nodes ?? []) if (calls?.some((call) => hot.has(call))) hot.add(id);
     return hot;
-  }, [contributing, hasResult, resolved]);
+  }, [baseLayout, contributing, hasResult, resolved]);
+
+  /** The folded tensors whose region is an over-approximation, which only the
+   * operation hiding them can say. The Plan view shows every tensor it reaches. */
+  const approximateFolds = useMemo(() => {
+    const cones = (["backward", "forward"] as const).map((way) => planView || (direction !== way && direction !== "both") ? null
+      : enabledPropResult(way === "backward" ? backwardRes : forwardRes, perBox, hiddenBoxes, null, way));
+    const linked = planView || !showEntangled ? [] : (entangled ?? []).filter((_, index) => !hiddenBoxes.has(index)).flat();
+    return new Set((baseLayout?.folded ?? []).filter((id) => visibleApproximation(
+      ...cones.map((cone) => cone?.tensors.get(id)?.region),
+      ...linked.filter((entry) => entry.tensorId === id).map((entry) => entry.region),
+    ).approximate));
+  }, [backwardRes, baseLayout, direction, entangled, forwardRes, hiddenBoxes, perBox, planView, showEntangled]);
+  /** What an operation node says and stands for. */
+  const operationOf = useCallback((placed: PlacedGraphNode) => {
+    const calls = (placed.calls ?? [placed.id]).flatMap((id) => nodeById.get(id) ?? []);
+    const main = mainCall(calls);
+    const folds = (baseLayout?.folded ?? []).filter((id) => calls.some((call) => call.inputs.includes(id)));
+    return { calls, main, folds, approximate: folds.some((id) => approximateFolds.has(id)) };
+  }, [approximateFolds, baseLayout, nodeById]);
 
   const sceneRef = useRef(scene);
   sceneRef.current = scene;
@@ -241,13 +276,17 @@ export function GraphView(): React.ReactElement {
         Object.values(resolved?.tensors ?? {}).map((tensor) => [tensor.id, tensor.name])
       ),
       ...Object.fromEntries(
-        (resolved?.nodes ?? []).map((node) => [node.id, opLabel(node)])
+        (scene?.nodes ?? []).filter((node) => node.kind === "op").map((node) => {
+          const { calls, main, approximate } = operationOf(node);
+          return [node.id, `${opLabel(main)}${calls.length > 1 ? ` +${calls.length - 1}` : ""}${approximate ? " ≈ " : ""}`];
+        })
       ),
     },
     Object.fromEntries(
       Object.values(resolved?.tensors ?? {}).map((tensor) => [tensor.id, longestShapeLabel(tensor)])
-    )
-  ), [scene, labelScale, resolved]);
+    ),
+    Object.fromEntries((scene?.nodes ?? []).flatMap((node) => node.calls ? [[node.id, `+${node.calls.length - 1}${operationOf(node).approximate ? " ≈" : ""}`]] : []))
+  ), [scene, labelScale, resolved, operationOf]);
 
   const makeRoom = useCallback((id: string) => {
     if (!baseLayout || layoutPending) return;
@@ -257,9 +296,17 @@ export function GraphView(): React.ReactElement {
   }, [baseLayout, layoutPending, refitAfterLayout]);
 
   const resetLayout = () => {
-    if (!movable || !Object.keys(nodeOffsets).length) return;
+    if (!movable || !Object.keys(storedOffsets).length) return;
     refitAfterLayout();
     resetNodeLayout();
+  };
+
+  const foldable = useMemo(() => resolved ? [...foldTargets(resolved).keys()] : [], [resolved]);
+  /** Hide every tensor that can fold, or show them all, and fit what results. */
+  const toggleFolds = () => {
+    if (layoutPending || !arrangement) return;
+    movedRef.current = false;
+    setFolded(arrangement.folded.length ? [] : foldable);
   };
 
   if (!resolved) return <div className="canvas-empty">no graph loaded</div>;
@@ -323,14 +370,16 @@ export function GraphView(): React.ReactElement {
         {scene.nodes.map((p) => {
           if (p.kind === "op") {
             const node = nodeById.get(p.id)!;
+            const { calls, main, folds, approximate } = operationOf(p);
+            const selected = selectedOp !== null && calls.some((call) => call.id === selectedOp);
             const hot = !hasResult || hotNodes.has(p.id);
             const label = overview.ops.get(p.id);
             const key = nodeKey("op", p.id);
             return (
               <div
                 key={`n:${p.id}`}
-                className={`op-node${hot ? "" : " dim"}${label ? " overview" : ""}${
-                  selectedOp === p.id ? " selected" : ""
+                className={`op-node${hot ? "" : " dim"}${label ? " overview" : ""}${approximate ? " approximate" : ""}${
+                  selected ? " selected" : ""
                 }${movingNode === key ? " moving" : ""}${blockedNode === key ? " blocked" : ""}`}
                 style={{
                   left: p.x, top: p.y, width: p.w, height: p.h,
@@ -341,7 +390,9 @@ export function GraphView(): React.ReactElement {
                    the card says what was written, the title says what runs. The
                    move tool adds a line rather than replacing them: the
                    operation is still the subject, dragging is just now available. */
-                title={`${node.op}\n${JSON.stringify(node.attrs)}${
+                title={`${calls.length > 1
+                  ? calls.map((call) => `${call.outputs.map((id) => resolved.tensors[id].name).join(", ")} = ${opCallLabel(call)}`).join("\n")
+                  : `${node.op}\n${JSON.stringify(node.attrs)}`}${
                   moveTool
                     ? blockedNode === key
                       ? "\ndrag: blocked by a neighbouring node"
@@ -352,7 +403,7 @@ export function GraphView(): React.ReactElement {
                 tabIndex={0}
                 role="group"
                 data-node-move={moveTool ? "" : undefined}
-                aria-label={`${opCallLabel(node)} operation${selectedOp === p.id ? ", selected" : ""}`}
+                aria-label={`${opCallLabel(main)} operation${calls.length > 1 ? ` with ${calls.length - 1} folded` : ""}${selected ? ", selected" : ""}`}
                 aria-keyshortcuts={moveTool ? "Enter Space ArrowUp ArrowDown ArrowLeft ArrowRight" : "Enter Space"}
                 onKeyDown={(e) => {
                   if (!graphIsInteractive(useStore.getState())) return;
@@ -360,7 +411,7 @@ export function GraphView(): React.ReactElement {
                   if (e.key === "Enter" || e.key === " ") {
                     e.preventDefault();
                     e.stopPropagation();
-                    setSelectedOp(p.id);
+                    setSelectedOp(main.id);
                   } else nudgeNode(e, "op", p.id);
                 }}
                 onBlur={() => clearBlocked(key)}
@@ -368,19 +419,19 @@ export function GraphView(): React.ReactElement {
                   if (!graphIsInteractive(useStore.getState())) return;
                   if (!canSelectOperation(e.target)) return;
                   e.stopPropagation();
-                  setSelectedOp(p.id);
+                  setSelectedOp(main.id);
                 }}
                 /* Moving an operation selects it, so the list shows which one
                    is being placed. */
                 onPointerDownCapture={(e) => {
-                  if (startNodeDrag(e, "op", p.id)) setSelectedOp(p.id);
+                  if (startNodeDrag(e, "op", p.id)) setSelectedOp(main.id);
                 }}
                 onPointerDown={(e) => {
                   if (!graphIsInteractive(useStore.getState())) return;
                   if (!isPrimaryPress(e) || !canSelectOperation(e.target)) return;
                   e.preventDefault();
                   e.stopPropagation();
-                  setSelectedOp(p.id);
+                  setSelectedOp(main.id);
                 }}
                 {...dragFollow}
               >
@@ -392,10 +443,26 @@ export function GraphView(): React.ReactElement {
                 {(label || !zoomedOut) && (
                   <span style={label ? { width: label.w, top: label.dy } : undefined}>
                     {/* Enlarged labels have room for the name only. */}
-                    {zoomedOut ? opLabel(node) : opCallLabel(node)}
+                    {label?.short ? null : zoomedOut ? opLabel(main) : opCallLabel(main)}
+                    {calls.length > 1 && (
+                      <button
+                        className={`fold-btn${label?.short ? " alone" : ""}`}
+                        title={`show ${folds.map((id) => resolved.tensors[id].name).join(", ")}`}
+                        aria-label={`show the ${folds.length} tensors folded into ${opLabel(main)}`}
+                        onClick={(ev) => {
+                          ev.stopPropagation();
+                          if (!layoutPending) setFolded((arrangement?.folded ?? []).filter((id) => !folds.includes(id)));
+                        }}
+                      >
+                        +{calls.length - 1}
+                      </button>
+                    )}
+                    {approximate && (
+                      <span className="op-approx" title="a tensor folded in here is highlighted by an over-approximation">≈</span>
+                    )}
                   </span>
                 )}
-                {isExpandable(node.op) && (
+                {calls.length === 1 && isExpandable(node.op) && (
                   <button
                     className="expand-btn"
                     /* The title states the cost, because the action is larger
@@ -505,7 +572,8 @@ export function GraphView(): React.ReactElement {
             {atFloor() ? "fit" : `${Math.round(tf.k * 100)}%`}
           </span>
         </div>
-          {interactive && <LayoutControls onResetLayout={resetLayout} />}
+          {interactive && <LayoutControls onResetLayout={resetLayout} onToggleFolds={toggleFolds}
+            foldable={foldable.length} folded={arrangement?.folded.length ? baseLayout?.folded.length ?? 0 : null} />}
         </div>
         {interactive && (planView ? <StudiedTile /> : <GridControls />)}
       </div>
