@@ -1,0 +1,15 @@
+# Captured from one PyTorch call. Shapes and Python branches are those of that call.
+# Module mode: training.
+true_2 = Tensor(3, 4, dtype=float32)
+Tensor_2 = Tensor(4, 4, dtype=float32)
+relu_1 = Tensor(3, 4, dtype=float32)
+layers_0_weight = Parameter(4, 4, dtype=float32)
+layers_1_weight = Parameter(4, 4, dtype=float32)
+layers_0_weight_2 = Parameter(4, 4, dtype=float32)
+matmul_1 = matmul(true_2, Tensor_2)
+matmul_2 = matmul(matmul_1, layers_0_weight)
+relu_2 = relu(matmul_2)
+matmul_3 = matmul(relu_2, layers_1_weight)
+relu_3 = relu(matmul_3)
+matmul_4 = matmul(relu_3, layers_0_weight_2)
+add_1 = add(matmul_4, relu_1)

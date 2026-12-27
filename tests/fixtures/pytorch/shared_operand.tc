@@ -1,0 +1,3 @@
+# Captured from one PyTorch call. Shapes and Python branches are those of that call.
+A = Tensor(4, 4, dtype=float32)
+matmul_1 = matmul(A, A)

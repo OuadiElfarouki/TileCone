@@ -1,0 +1,349 @@
+import random
+
+import pytest
+import torch
+import torch.nn as nn
+
+import tilecone
+from tilecone import ExportError, _capture
+
+import fixtures
+
+
+def t(*shape, dtype=torch.float32):
+    return torch.ones(shape, dtype=dtype)
+
+
+def codes(target, *args) -> list[str]:
+    with pytest.raises(ExportError) as failure:
+        tilecone.capture(target, args)
+    assert all(d.severity == "error" for d in failure.value.diagnostics)
+    return [d.code for d in failure.value.diagnostics]
+
+
+def body(program) -> list[str]:
+    return [line for line in program.dsl.splitlines() if not line.startswith("#")]
+
+
+# ---------------------------------------------------------------- translation
+
+
+def test_mlp_source():
+    assert body(tilecone.capture(fixtures.MLP(), (t(3, 5),))) == [
+        "X = Tensor(3, 5, dtype=float32)",
+        "W1 = Parameter(5, 7, dtype=float32)",
+        "W2 = Parameter(7, 2, dtype=float32)",
+        "matmul_1 = matmul(X, W1)",
+        "relu_1 = relu(matmul_1)",
+        "matmul_2 = matmul(relu_1, W2)",
+    ]
+
+
+@pytest.mark.parametrize("function, shape, line", [
+    (lambda x: x + x, (3, 5), "add_1 = add(x, x)"),
+    (lambda x: torch.add(x, x, alpha=1), (3, 5), "add_1 = add(x, x)"),
+    (lambda x: x * x, (3, 5), "multiply_1 = multiply(x, x)"),
+    (lambda x: torch.relu(x), (3, 5), "relu_1 = relu(x)"),
+    (lambda x: torch.relu(x), (), "relu_1 = relu(x)"),
+    (lambda x: torch.mm(x, x), (4, 4), "matmul_1 = matmul(x, x)"),
+    (lambda x: x.permute(2, 0, 1), (2, 3, 5), "permute_dims_1 = permute_dims(x, [2, 0, 1])"),
+    (lambda x: x.permute(-1, 0, -2), (2, 3, 5), "permute_dims_1 = permute_dims(x, [2, 0, 1])"),
+    (lambda x: x.transpose(-1, 0), (2, 3, 5), "permute_dims_1 = permute_dims(x, [2, 1, 0])"),
+    (lambda x: x.t(), (3, 5), "permute_dims_1 = permute_dims(x, [1, 0])"),
+    (lambda x: x.T, (3, 5), "permute_dims_1 = permute_dims(x, [1, 0])"),
+    (lambda x: x.mT, (3, 5), "permute_dims_1 = permute_dims(x, [1, 0])"),
+    (lambda x: x.reshape(-1, 3), (2, 3, 5), "reshape_1 = reshape(x, [10, 3])"),
+    (lambda x: x.view(30), (2, 3, 5), "reshape_1 = reshape(x, [30])"),
+    (lambda x: x.reshape(()), (1,), "reshape_1 = reshape(x, [])"),
+])
+def test_each_mapping(function, shape, line):
+    program = tilecone.capture(function, (t(*shape),))
+    assert body(program)[1:] == [line]
+    assert program.output == line.split(" ")[0]
+
+
+def test_operand_order():
+    square = (t(4, 4), t(4, 4))
+    assert body(tilecone.capture(lambda a, b: a @ b, square))[-1] == "matmul_1 = matmul(a, b)"
+    assert body(tilecone.capture(lambda a, b: b @ a, square))[-1] == "matmul_1 = matmul(b, a)"
+
+
+def test_lines_point_at_statements_and_source():
+    program = tilecone.capture(fixtures.MLP(), (t(3, 5),))
+    lines = program.dsl.splitlines()
+    for entry in [*program.inputs, *program.operations]:
+        assert lines[entry.line - 1].startswith(entry.name + " = ")
+    assert [o.target for o in program.operations] == ["aten.matmul.default", "aten.relu.default", "aten.matmul.default"]
+    assert all(o.location.startswith("fixtures.py:") for o in program.operations)
+
+
+def test_equal_weights_stay_two_and_a_tied_weight_is_one():
+    class Two(nn.Module):
+        def __init__(self, tied):
+            super().__init__()
+            self.a = nn.Parameter(t(4, 4))
+            self.b = self.a if tied else nn.Parameter(t(4, 4))
+
+        def forward(self, x):
+            return x @ self.a @ self.b
+
+    apart = tilecone.capture(Two(False), (t(3, 4),))
+    assert [i.name for i in apart.inputs] == ["x", "a", "b"]
+    assert apart.diagnostics == ()
+    tied = tilecone.capture(Two(True), (t(3, 4),))
+    assert [i.name for i in tied.inputs] == ["x", "a"]
+    assert [o.operands[1] for o in tied.operations] == ["a", "a"]
+    assert [d.code for d in tied.diagnostics] == ["PARAMETER_HAS_TWO_NAMES"]
+
+
+def test_unused_values_are_reported():
+    def f(x, spare, flag=True):
+        torch.exp(x)
+        return x + x
+
+    program = tilecone.capture(f, (t(3), t(2)))
+    assert [o.function for o in program.operations] == ["add"]
+    assert [i.name for i in program.inputs] == ["x", "spare"]
+    assert sorted(d.code for d in program.diagnostics) == ["ARGUMENT_DEFAULTED", "INPUT_UNUSED", "OPERATION_DROPPED"]
+
+
+def test_a_dropped_consumer_does_not_hide_the_output():
+    def f(x):
+        y = x + x
+        torch.relu(y)
+        return y
+
+    assert tilecone.capture(f, (t(3),)).output == "add_1"
+
+
+def test_hooks_are_part_of_the_computation():
+    module = nn.ReLU()
+    module.register_forward_hook(lambda m, i, o: o + o)
+    assert [o.function for o in tilecone.capture(module, (t(3),)).operations] == ["relu", "add"]
+
+
+def test_star_arguments_and_mode():
+    program = tilecone.capture(lambda *xs: xs[0] + xs[1], (t(3), t(3)))
+    assert [i.name for i in program.inputs] == ["xs_0", "xs_1"]
+    assert "Module mode" not in program.dsl
+    assert "# Module mode: eval." in tilecone.capture(nn.ReLU().eval(), (t(3),)).dsl
+    assert "# Module mode: training." in tilecone.capture(nn.ReLU(), (t(3),)).dsl
+
+
+# ------------------------------------------------------------------ rejection
+
+
+def write_intermediate(x):
+    y = x + x
+    y.mul_(x)
+    return y
+
+
+def write_unused(x):
+    (x + x).relu_()
+    return x * x
+
+
+@pytest.mark.parametrize("function, args, code", [
+    (write_intermediate, (t(3),), "MUTATION"),
+    (write_unused, (t(3),), "MUTATION"),
+    (lambda x: x.add_(x), (t(3),), "MUTATION"),
+    (lambda x: x + torch.rand_like(x), (t(3),), "RANDOM"),
+    (lambda x: torch.add(x, x, alpha=2), (t(3),), "ARGUMENT_UNSUPPORTED"),
+    (lambda x: x * 0.5, (t(3),), "SCALAR_OPERAND"),
+    (lambda x: 2 + x, (t(3),), "SCALAR_OPERAND"),
+    (lambda x, y: x + y, (t(3, 5), t(5)), "BROADCAST_UNSUPPORTED"),
+    (lambda x, y: x * y, (t(3, 5), t(3, 1)), "BROADCAST_UNSUPPORTED"),
+    (lambda x, y: x @ y, (t(2, 3, 5), t(5, 7)), "RANK_UNSUPPORTED"),
+    (lambda x, y: x @ y, (t(3, 5), t(5)), "RANK_UNSUPPORTED"),
+    (lambda x: x.mT, (t(2, 3, 5),), "RANK_UNSUPPORTED"),
+    (lambda x: torch.exp(x), (t(3),), "OPERATION_UNSUPPORTED"),
+    (lambda x: x.clone(), (t(3),), "OPERATION_UNSUPPORTED"),
+    (lambda x: x * x.sum().item(), (t(3),), "OPERATION_UNSUPPORTED"),
+    (lambda x: x + x if x.sum() > 0 else x, (t(3),), "CAPTURE_REFUSED"),
+    (lambda x: x + x if random.random() < 2 else x, (t(3),), "CAPTURE_REFUSED"),
+    (lambda x: torch.relu(x), (t(3, dtype=torch.float64),), "DTYPE_UNSUPPORTED"),
+    (lambda x: torch.relu(x), (t(3, dtype=torch.float16),), "DTYPE_UNSUPPORTED"),
+    (lambda x: x.view(torch.int32), (t(3),), "DTYPE_UNSUPPORTED"),
+    (lambda x: torch.relu(x), (t(0, 3),), "SHAPE_EMPTY"),
+    (lambda x: x, (t(3),), "OUTPUT_IS_INPUT"),
+    (lambda x: (x + x, x * x), (t(3),), "OUTPUT_UNSUPPORTED"),
+    (lambda x: (x + x,), (t(3),), "OUTPUT_UNSUPPORTED"),
+    (lambda x: {"y": x + x}, (t(3),), "OUTPUT_UNSUPPORTED"),
+    (lambda x: (x + x,) * 2, (t(3),), "OUTPUT_UNSUPPORTED"),
+    (lambda x: None, (t(3),), "OUTPUT_UNSUPPORTED"),
+    (lambda x: 3, (t(3),), "OUTPUT_UNSUPPORTED"),
+    (lambda x, n: x + x, (t(3), 2), "INPUT_UNSUPPORTED"),
+    (lambda x: x + x, (t(3).to_sparse(),), "INPUT_UNSUPPORTED"),
+    (lambda x: x + x, (), "INPUT_UNSUPPORTED"),
+    (torch.relu, (t(3),), "CALLABLE_UNSUPPORTED"),
+    (nn.ReLU().forward, (t(3),), "CALLABLE_UNSUPPORTED"),
+])
+def test_rejections(function, args, code):
+    assert codes(function, *args) == [code]
+
+
+def test_view_with_another_dtype_of_the_same_size_is_not_a_reshape():
+    assert codes(lambda x: x.view(torch.int32).view(torch.float32), t(3)) == ["DTYPE_UNSUPPORTED", "OPERATION_UNSUPPORTED"]
+
+
+def test_shared_memory_is_rejected():
+    a = t(4, 4)
+    assert codes(lambda x, y: x @ y, a, a) == ["INPUTS_SHARE_STORAGE"]
+    assert codes(lambda x, y: x + y, a, a.t()) == ["INPUTS_SHARE_STORAGE"]
+    module = fixtures.Inner()
+    assert codes(module, module.weight.detach()) == ["INPUTS_SHARE_STORAGE"]
+
+
+def test_autocast_is_rejected():
+    with torch.autocast("cpu", dtype=torch.bfloat16):
+        assert codes(lambda a, b: a @ b, t(3, 5), t(5, 7)) == ["AUTOCAST_ACTIVE"]
+
+    def inside(a, b):
+        with torch.autocast("cpu", dtype=torch.bfloat16):
+            return a @ b
+
+    assert "OPERATION_UNSUPPORTED" in codes(inside, t(3, 5), t(5, 7))
+
+
+class Buffered(nn.Module):
+    def __init__(self, write):
+        super().__init__()
+        self.register_buffer("seen", t(3))
+        self.write = write
+
+    def forward(self, x):
+        if self.write:
+            self.seen += 1
+            return x + x
+        return x + self.seen
+
+
+def test_buffers_and_constants_are_rejected():
+    assert codes(Buffered(True), t(3)) == ["MUTATION"]
+    assert codes(Buffered(False), t(3)) == ["BUFFER_UNSUPPORTED"]
+    captured = t(3)
+    assert codes(lambda x: x + captured, t(3)) == ["CONSTANT_UNSUPPORTED"]
+    module = fixtures.Inner()
+    assert codes(lambda x: module(x), t(3, 4)) == ["CONSTANT_UNSUPPORTED"]
+
+
+class Counter(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.calls = 0
+
+    def forward(self, x):
+        self.calls += 1
+        return x + x if self.calls == 1 else x * x
+
+
+def closure_counter():
+    calls = 0
+
+    def f(x):
+        nonlocal calls
+        calls += 1
+        return x + x
+
+    return f
+
+
+def test_python_state_is_rejected():
+    assert codes(Counter(), t(3)) == ["PYTHON_STATE"]
+    assert codes(closure_counter(), t(3)) == ["PYTHON_STATE"]
+
+    def local_state(x):
+        values = {"x": x}
+        values["y"] = x
+        return values["x"] + values["y"]
+
+    assert tilecone.capture(local_state, (t(3),))
+
+
+def test_compiled_module_is_rejected():
+    assert codes(torch.compile(nn.ReLU()), t(3)) == ["CALLABLE_UNSUPPORTED"]
+
+
+def test_every_problem_is_reported_with_its_line():
+    def f(x):
+        y = torch.exp(x)
+        return y * 0.5
+
+    with pytest.raises(ExportError) as failure:
+        tilecone.capture(f, (t(3),))
+    first, second = failure.value.diagnostics
+    assert (first.code, second.code) == ("OPERATION_UNSUPPORTED", "SCALAR_OPERAND")
+    start = f.__code__.co_firstlineno
+    assert [first.location, second.location] == [f"test_export.py:{start + 1}", f"test_export.py:{start + 2}"]
+
+
+def test_a_refused_capture_keeps_the_cause_and_shares_nothing_from_it():
+    with pytest.raises(ExportError) as failure:
+        tilecone.capture(lambda x: x + x if x.sum() > 0 else x, (t(3),))
+    assert failure.value.__cause__ is not None
+    assert "/" not in str(failure.value)
+
+
+def test_untested_torch_is_rejected(monkeypatch):
+    monkeypatch.setattr(torch, "__version__", "2.99.0")
+    assert codes(lambda x: x + x, t(3)) == ["TORCH_UNTESTED"]
+
+
+def chain(n):
+    def f(x):
+        for _ in range(n):
+            x = torch.relu(x)
+        return x
+
+    return f
+
+
+def test_limits_accept_the_limit_and_reject_one_more(monkeypatch):
+    assert len(tilecone.capture(chain(64), (t(3),)).operations) == 64
+    assert codes(chain(65), t(3)) == ["LIMIT_OPERATIONS"]
+    assert tilecone.capture(lambda x: x + x, (t(*[1] * 8),))
+    assert codes(lambda x: x + x, t(*[1] * 9)) == ["LIMIT_RANK"]
+    monkeypatch.setattr(_capture, "MAX_EDGES", 4)
+    assert tilecone.capture(lambda x: x + x + x, (t(3),))
+    assert codes(lambda x: x + x + x + x, t(3)) == ["LIMIT_EDGES"]
+    size = len(tilecone.capture(chain(3), (t(3),)).dsl.encode())
+    monkeypatch.setattr(_capture, "MAX_SOURCE_BYTES", size)
+    assert tilecone.capture(chain(3), (t(3),))
+    monkeypatch.setattr(_capture, "MAX_SOURCE_BYTES", size - 1)
+    assert codes(chain(3), t(3)) == ["LIMIT_SOURCE"]
+
+
+# ------------------------------------------------------- the caller and files
+
+
+def test_the_caller_is_unchanged():
+    module = nn.Sequential(nn.ReLU(), fixtures.Inner().eval())
+    x = torch.randn(3, 4)
+    before = [v.clone() for v in [x, *module.parameters()]]
+    modes = [m.training for m in module.modules()]
+    state, python_state = torch.get_rng_state(), random.getstate()
+    assert "# Module mode: mixed training and eval." in tilecone.capture(module, (x,)).dsl
+    assert all(torch.equal(a, b) for a, b in zip(before, [x, *module.parameters()]))
+    assert [m.training for m in module.modules()] == modes
+    assert torch.equal(torch.get_rng_state(), state) and random.getstate() == python_state
+
+
+def test_save_replaces_the_file_or_leaves_it(tmp_path, monkeypatch):
+    program = tilecone.capture(lambda x: x + x, (t(3),))
+    path = tmp_path / "program.tc"
+    path.write_text("before")
+    path.chmod(0o640)
+    with monkeypatch.context() as patch:
+        patch.setattr("os.replace", lambda *_: (_ for _ in ()).throw(OSError("full")))
+        with pytest.raises(OSError):
+            program.save(path)
+    assert path.read_text() == "before" and list(tmp_path.iterdir()) == [path]
+    program.save(path)
+    assert path.read_bytes() == program.dsl.encode("utf-8")
+    assert path.stat().st_mode & 0o777 == 0o640 and list(tmp_path.iterdir()) == [path]
+
+
+def test_fixtures_are_current_and_repeatable():
+    assert fixtures.generate() == fixtures.generate()
+    assert fixtures.differences() == []

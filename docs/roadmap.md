@@ -41,10 +41,19 @@ explanations, then retest affected journeys after any changes.
 - Check whether readers can connect a repeated slice to the two tasks in the explanation.
 - Profile budget suggestions on larger graphs before moving the chunk search to a worker.
 
-## P2 · Proposals
+## P2 · PyTorch exporter
 
-A small Python exporter for supported tensor operations and physical memory layout analysis remain
-proposals. Review first-use findings before choosing either.
+Selected on 2026-12-26, ahead of the first-use findings. An optional Python package translates a small
+PyTorch computation into TileCone DSL and rejects what it cannot represent.
+
+| Phase | State |
+| --- | --- |
+| P2.0 Capture feasibility | Complete: capture with strict `torch.export` |
+| P2.1 Small exporter | Implemented in [`python/`](../python/README.md): float32 GEMM, ReLU, same-shape arithmetic, permutation and reshape |
+| P2.2 Broadcasting, linear layers, normalization, attention | Next. Epsilon and scalar operands need a decision |
+| P2.3 and P2.4 | Waiting |
+
+Physical memory layout analysis remains a proposal. Review first-use findings before choosing it.
 
 ## Maintenance
 

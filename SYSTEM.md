@@ -215,6 +215,14 @@ checked queries (`queries.ts`), the registry laws, the fallback, frontier, multi
 shared-operand suites, and the layering check. `tests/parse/helpers.ts` holds `parseDSL`, the
 unresolved graph of a program through `compileDSL`.
 
+`python/` is an optional package, independent of the app: it captures one call of a small PyTorch
+computation with strict `torch.export`, rejects what it cannot represent, and writes DSL. It knows
+operator names and shapes, and leaves dependencies, costs and plans to `core`. Its usage and
+supported operations are in `python/README.md`. The two sides meet in `tests/fixtures/pytorch/`,
+written by `python/tests/fixtures.py`: `tests/pytorch/exporter.test.ts` compiles each program and
+compares it with the captured graph and with regions derived by hand, without needing Python. The
+`exporter` CI job runs the Python tests and fails when the fixtures differ from a new export.
+
 ## 3. Core intermediate representation
 
 The graph IR in `src/core/graph.ts` consists of three principal records:
@@ -1311,6 +1319,6 @@ Keep shape/index logic in the core or pure UI geometry helpers. The store should
 - A plan is not part of the DSL. A share link carries it (§9). A workspace too long for a URL copies nothing: Share says so and offers the workspace file, which `open` restores.
 - Kept comparisons cover whole-plan work and family step settings and payloads. They do not apportion a FLOP difference across operations or rank the plans.
 - Read multiplicity is counted per operation, over the outputs the cone needs of it. Counts are not composed along a chain, and the number of times an intermediate would be recomputed is not modelled. Term counts, which would charge an output once per term that meets an element, are not reported.
-- The DSL is the only graph frontend; there is no JSON or model importer.
+- The DSL is the only graph frontend; there is no JSON or model importer. The Python package in `python/` writes DSL text, which enters like any other source.
 
 These boundaries are useful when deciding where new work belongs: semantic truth should live in the graph, region, operation, and executor layers; orchestration belongs in the store; presentation belongs in React and the canvas helpers.

@@ -1,0 +1,8 @@
+# Captured from one PyTorch call. Shapes and Python branches are those of that call.
+# Module mode: training.
+X = Tensor(3, 5, dtype=float32)
+W1 = Parameter(5, 7, dtype=float32)
+W2 = Parameter(7, 2, dtype=float32)
+matmul_1 = matmul(X, W1)
+relu_1 = relu(matmul_1)
+matmul_2 = matmul(relu_1, W2)

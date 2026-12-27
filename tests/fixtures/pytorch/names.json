@@ -1,0 +1,179 @@
+{
+  "inputs": [
+    {
+      "name": "true_2",
+      "role": "input",
+      "shape": [
+        3,
+        4
+      ],
+      "dtype": "float32"
+    },
+    {
+      "name": "Tensor_2",
+      "role": "input",
+      "shape": [
+        4,
+        4
+      ],
+      "dtype": "float32"
+    },
+    {
+      "name": "relu_1",
+      "role": "input",
+      "shape": [
+        3,
+        4
+      ],
+      "dtype": "float32"
+    },
+    {
+      "name": "layers_0_weight",
+      "role": "parameter",
+      "shape": [
+        4,
+        4
+      ],
+      "dtype": "float32"
+    },
+    {
+      "name": "layers_1_weight",
+      "role": "parameter",
+      "shape": [
+        4,
+        4
+      ],
+      "dtype": "float32"
+    },
+    {
+      "name": "layers_0_weight_2",
+      "role": "parameter",
+      "shape": [
+        4,
+        4
+      ],
+      "dtype": "float32"
+    }
+  ],
+  "operations": [
+    {
+      "name": "matmul_1",
+      "function": "matmul",
+      "operands": [
+        "true_2",
+        "Tensor_2"
+      ],
+      "shape": [
+        3,
+        4
+      ],
+      "dtype": "float32",
+      "line": 9
+    },
+    {
+      "name": "matmul_2",
+      "function": "matmul",
+      "operands": [
+        "matmul_1",
+        "layers_0_weight"
+      ],
+      "shape": [
+        3,
+        4
+      ],
+      "dtype": "float32",
+      "line": 10
+    },
+    {
+      "name": "relu_2",
+      "function": "relu",
+      "operands": [
+        "matmul_2"
+      ],
+      "shape": [
+        3,
+        4
+      ],
+      "dtype": "float32",
+      "line": 11
+    },
+    {
+      "name": "matmul_3",
+      "function": "matmul",
+      "operands": [
+        "relu_2",
+        "layers_1_weight"
+      ],
+      "shape": [
+        3,
+        4
+      ],
+      "dtype": "float32",
+      "line": 12
+    },
+    {
+      "name": "relu_3",
+      "function": "relu",
+      "operands": [
+        "matmul_3"
+      ],
+      "shape": [
+        3,
+        4
+      ],
+      "dtype": "float32",
+      "line": 13
+    },
+    {
+      "name": "matmul_4",
+      "function": "matmul",
+      "operands": [
+        "relu_3",
+        "layers_0_weight_2"
+      ],
+      "shape": [
+        3,
+        4
+      ],
+      "dtype": "float32",
+      "line": 14
+    },
+    {
+      "name": "add_1",
+      "function": "add",
+      "operands": [
+        "matmul_4",
+        "relu_1"
+      ],
+      "shape": [
+        3,
+        4
+      ],
+      "dtype": "float32",
+      "line": 15
+    }
+  ],
+  "output": "add_1",
+  "tiles": {
+    "0:1,1:2": {
+      "true_2": [
+        "0:1,0:4"
+      ],
+      "Tensor_2": [
+        "0:4,0:4"
+      ],
+      "relu_1": [
+        "0:1,1:2"
+      ],
+      "layers_0_weight": [
+        "0:4,0:4"
+      ],
+      "layers_1_weight": [
+        "0:4,0:4"
+      ],
+      "layers_0_weight_2": [
+        "0:4,1:2"
+      ]
+    }
+  }
+}
