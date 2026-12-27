@@ -1,0 +1,8 @@
+# Captured from one PyTorch call. Shapes and Python branches are those of that call.
+x = Tensor(2, 3, 5, dtype=float32)
+y = Tensor(3, 10, dtype=float32)
+permute_dims_1 = permute_dims(x, [1, 0, 2])
+reshape_1 = reshape(permute_dims_1, [3, 10])
+multiply_1 = multiply(y, y)
+add_1 = add(reshape_1, multiply_1)
+add_2 = add(add_1, y)

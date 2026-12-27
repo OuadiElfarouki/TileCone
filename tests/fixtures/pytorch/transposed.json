@@ -1,0 +1,62 @@
+{
+  "inputs": [
+    {
+      "name": "a",
+      "role": "input",
+      "shape": [
+        3,
+        5
+      ],
+      "dtype": "float32"
+    },
+    {
+      "name": "b",
+      "role": "input",
+      "shape": [
+        4,
+        5
+      ],
+      "dtype": "float32"
+    }
+  ],
+  "operations": [
+    {
+      "name": "permute_dims_1",
+      "function": "permute_dims",
+      "operands": [
+        "b"
+      ],
+      "shape": [
+        5,
+        4
+      ],
+      "dtype": "float32",
+      "line": 4
+    },
+    {
+      "name": "matmul_1",
+      "function": "matmul",
+      "operands": [
+        "a",
+        "permute_dims_1"
+      ],
+      "shape": [
+        3,
+        4
+      ],
+      "dtype": "float32",
+      "line": 5
+    }
+  ],
+  "output": "matmul_1",
+  "tiles": {
+    "0:1,2:4": {
+      "a": [
+        "0:1,0:5"
+      ],
+      "b": [
+        "2:4,0:5"
+      ]
+    }
+  }
+}

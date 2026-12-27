@@ -1,0 +1,106 @@
+{
+  "inputs": [
+    {
+      "name": "x",
+      "role": "input",
+      "shape": [
+        2,
+        3,
+        5
+      ],
+      "dtype": "float32"
+    },
+    {
+      "name": "y",
+      "role": "input",
+      "shape": [
+        3,
+        10
+      ],
+      "dtype": "float32"
+    }
+  ],
+  "operations": [
+    {
+      "name": "permute_dims_1",
+      "function": "permute_dims",
+      "operands": [
+        "x"
+      ],
+      "shape": [
+        3,
+        2,
+        5
+      ],
+      "dtype": "float32",
+      "line": 4
+    },
+    {
+      "name": "reshape_1",
+      "function": "reshape",
+      "operands": [
+        "permute_dims_1"
+      ],
+      "shape": [
+        3,
+        10
+      ],
+      "dtype": "float32",
+      "line": 5
+    },
+    {
+      "name": "multiply_1",
+      "function": "multiply",
+      "operands": [
+        "y",
+        "y"
+      ],
+      "shape": [
+        3,
+        10
+      ],
+      "dtype": "float32",
+      "line": 6
+    },
+    {
+      "name": "add_1",
+      "function": "add",
+      "operands": [
+        "reshape_1",
+        "multiply_1"
+      ],
+      "shape": [
+        3,
+        10
+      ],
+      "dtype": "float32",
+      "line": 7
+    },
+    {
+      "name": "add_2",
+      "function": "add",
+      "operands": [
+        "add_1",
+        "y"
+      ],
+      "shape": [
+        3,
+        10
+      ],
+      "dtype": "float32",
+      "line": 8
+    }
+  ],
+  "output": "add_2",
+  "tiles": {
+    "1:2,4:7": {
+      "x": [
+        "0:1,1:2,4:5",
+        "1:2,1:2,0:2"
+      ],
+      "y": [
+        "1:2,4:7"
+      ]
+    }
+  }
+}

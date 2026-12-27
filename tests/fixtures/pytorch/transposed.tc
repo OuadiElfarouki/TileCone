@@ -1,0 +1,5 @@
+# Captured from one PyTorch call. Shapes and Python branches are those of that call.
+a = Tensor(3, 5, dtype=float32)
+b = Tensor(4, 5, dtype=float32)
+permute_dims_1 = permute_dims(b, [1, 0])
+matmul_1 = matmul(a, permute_dims_1)

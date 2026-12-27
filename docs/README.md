@@ -23,6 +23,8 @@ not part of the maintained project record.
 - [`first-use-sessions.md`](first-use-sessions.md) - the script for watching a new user attempt the
   five journeys that define 1.0, and what counts as a pass. Its controls, examples and sources must
   match the app, so a change to one of them updates the script.
+- [`../python/README.md`](../python/README.md) - the optional PyTorch exporter: usage, supported
+  operations, limits and development commands.
 
 These documents must describe the code that exists now. Behavioral or architectural changes should
 update the relevant document in the same change.
@@ -35,6 +37,9 @@ the maintained guides above.
 - `CONSOLIDATION.md` - the work that follows the review of the Staging result
   and the review before 1.0: correctness fixes, `SYSTEM.md` corrections, the structure of the plan
   subsystem, and the first-use sessions. Each item carries its state.
+- `pytorch_py_milestone/` - the plan for exporting small PyTorch computations as DSL.
+  `PYTHON_INTEGRATION.md` holds the contract, phases and their state, `the_idea.md` the intent, and
+  `p2_0/DECISIONS.md` the capture comparison and its decisions.
 
 A proposal moves to "Current and maintained" or "Historical" once it is built or dropped.
 

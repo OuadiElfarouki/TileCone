@@ -1,0 +1,317 @@
+"""Capture a computation, check it and write it as DSL.
+
+The capture is strict `torch.export` without decomposition. The reasons, and what no
+capture can show, are in docs/pytorch_py_milestone/p2_0/DECISIONS.md.
+"""
+
+import inspect
+import os
+import re
+import warnings
+
+import torch
+from torch.export.graph_signature import InputKind, OutputKind, TensorArgument
+
+from ._diagnostics import ExportError, Rejection, error, notice
+from ._mappings import shape_of, translate
+from ._program import Input, Names, Operation, Program, Source
+
+#: PyTorch releases the exporter has been tested with.
+TESTED_TORCH = ("2.16",)
+
+# TileCone reads one layer at a time. A program at the first limit still fits a share link.
+MAX_OPERATIONS = 64
+MAX_EDGES = 128
+MAX_RANK = 8
+MAX_SOURCE_BYTES = 4096
+
+_ONE_LAYER = "Export one layer at a time."
+_LIBRARY = (os.path.dirname(torch.__file__) + os.sep, os.path.dirname(__file__) + os.sep)
+
+
+class _Function(torch.nn.Module):
+    """`torch.export` accepts modules only."""
+
+    def __init__(self, function):
+        super().__init__()
+        self._function = function
+
+    def forward(self, *args):
+        return self._function(*args)
+
+
+def capture(target, example_inputs) -> Program:
+    """Translate one call of `target`, a module or a Python function, into DSL.
+
+    `example_inputs` is the tuple of tensors to call it with. Shapes, dtypes and Python
+    branches are those of this call. Capture runs the Python code of `target`, so use it
+    on code you trust. Raises `ExportError` when any part cannot be represented.
+    """
+    names, notices = _check_call(target, example_inputs)
+    module = target if isinstance(target, torch.nn.Module) else _Function(target)
+    try:
+        exported, writes_state = _export(module, tuple(example_inputs))
+    except Exception as cause:
+        raise ExportError([error(
+            "CAPTURE_REFUSED", f"torch.export stopped with {type(cause).__name__}",
+            "The original exception is this error's __cause__. Branches and shapes that depend on "
+            "tensor values are a common reason.",
+        )]) from cause
+    return _build(exported, writes_state, names, notices, _mode(target))
+
+
+def _export(module, args):
+    """The exported program, and whether the call wrote Python state that outlives it.
+
+    A counter or a cache can make the next call take another branch. The graph does not
+    show it. PyTorch says so only in a warning, which is matched by its text; the tests
+    fail if a release changes it.
+    """
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        exported = torch.export.export(module, args, strict=True)
+    writes_state = False
+    for w in caught:
+        if "side effects happened in the model.forward" in str(w.message):
+            writes_state = True
+        else:
+            warnings.warn_explicit(w.message, w.category, w.filename, w.lineno)
+    return exported, writes_state
+
+
+# -------------------------------------------------------------- before capture
+
+
+def _check_call(target, args):
+    """Hazards that the captured graph does not show. Returns the argument names."""
+    version = torch.__version__
+    if not version.startswith(tuple(v + "." for v in TESTED_TORCH)):
+        raise ExportError([error("TORCH_UNTESTED", f"PyTorch {version} has not been tested",
+                                 f"Use {' or '.join(TESTED_TORCH)}.")])
+    if isinstance(target, torch.jit.ScriptModule) or hasattr(target, "_orig_mod"):
+        raise ExportError([error("CALLABLE_UNSUPPORTED", "a scripted or compiled module",
+                                 "Pass the original module.")])
+    if not isinstance(target, torch.nn.Module) and not inspect.isfunction(target):
+        raise ExportError([error("CALLABLE_UNSUPPORTED", f"cannot capture a {type(target).__name__}",
+                                 "Pass a torch.nn.Module or a Python function.")])
+    if not isinstance(args, (tuple, list)):
+        raise ExportError([error("INPUT_UNSUPPORTED", "example_inputs must be a tuple of tensors")])
+    for i, arg in enumerate(args):
+        if type(arg) not in (torch.Tensor, torch.nn.Parameter) or arg.layout != torch.strided or arg.device.type != "cpu":
+            raise ExportError([error("INPUT_UNSUPPORTED", f"example input {i} is not a dense CPU tensor",
+                                     "Fix other arguments inside a function.")])
+    signature = inspect.signature(target.forward if isinstance(target, torch.nn.Module) else target)
+    try:
+        bound = signature.bind(*args)
+    except TypeError as cause:
+        raise ExportError([error("INPUT_UNSUPPORTED", "example_inputs do not match the arguments")]) from cause
+
+    problems, notices = [], []
+    if torch.is_autocast_enabled("cpu"):
+        problems.append(error("AUTOCAST_ACTIVE", "autocast changes dtypes without recording a cast",
+                              "Capture outside the autocast region."))
+
+    module = target if isinstance(target, torch.nn.Module) else None
+    registered: dict[int, list[str]] = {}
+    tensors = {}
+    if module:
+        for name, value in [*module.named_parameters(remove_duplicate=False), *module.named_buffers(remove_duplicate=False)]:
+            registered.setdefault(id(value), []).append(name)
+            tensors[id(value)] = value
+    storages = [v.untyped_storage()._cdata for v in [*args, *tensors.values()]]
+    if len(set(storages)) != len(storages):
+        problems.append(error("INPUTS_SHARE_STORAGE", "two inputs or parameters use the same memory",
+                              "Pass clones, or one argument if they are the same tensor."))
+    if problems:
+        raise ExportError(problems)
+
+    for paths in registered.values():
+        if len(paths) > 1:
+            notices.append(notice("PARAMETER_HAS_TWO_NAMES", f"{', '.join(paths)} are one tensor"))
+    names = []
+    for name, value in bound.arguments.items():
+        if signature.parameters[name].kind is inspect.Parameter.VAR_POSITIONAL:
+            names += [f"{name}_{i}" for i in range(len(value))]
+        else:
+            names.append(name)
+    for name, parameter in signature.parameters.items():
+        if name not in bound.arguments and parameter.default is not inspect.Parameter.empty:
+            notices.append(notice("ARGUMENT_DEFAULTED", f"argument {name} kept its default value"))
+    return names, notices
+
+
+def _mode(target) -> str | None:
+    if not isinstance(target, torch.nn.Module):
+        return None
+    modes = {m.training for m in target.modules()}
+    return "mixed training and eval" if len(modes) > 1 else "training" if modes.pop() else "eval"
+
+
+# --------------------------------------------------------------- after capture
+
+
+def _location(node) -> str | None:
+    """The innermost recorded line outside PyTorch and this package."""
+    frames = re.findall(r'File "([^"]+)", line (\d+)', node.meta.get("stack_trace") or "")
+    own = [f for f in frames if not f[0].startswith(_LIBRARY)]
+    return f"{os.path.basename(own[-1][0])}:{own[-1][1]}" if own else None
+
+
+def _where(node) -> dict:
+    return {"target": str(node.target), "node": node.name, "location": _location(node)}
+
+
+def _hazard(node) -> Rejection | None:
+    """An operation that is unsafe to reorder, drop or read as a function of its inputs."""
+    if not isinstance(node.target, torch._ops.OpOverload):
+        return Rejection("OPERATION_UNSUPPORTED", "not a tensor operator")
+    if node.target._schema.is_mutable:
+        return Rejection("MUTATION", "writes to a tensor in place", "Use the operation that returns a new tensor.")
+    if torch.Tag.nondeterministic_seeded in node.target.tags:
+        return Rejection("RANDOM", "an operation that can draw random numbers")
+    if not isinstance(node.meta.get("val"), torch.Tensor):
+        return Rejection("OPERATION_UNSUPPORTED", "does not return one tensor")
+    return None
+
+
+def _tensor_problem(node) -> Rejection | None:
+    value = node.meta["val"]
+    if not all(type(d) is int for d in value.shape):
+        return Rejection("SHAPE_NOT_FIXED", "a shape depends on tensor values")
+    if value.device.type != "cpu" or value.layout != torch.strided:
+        return Rejection("INPUT_UNSUPPORTED", "not a dense CPU tensor")
+    if value.dtype != torch.float32:
+        return Rejection("DTYPE_UNSUPPORTED", f"dtype {str(value.dtype).removeprefix('torch.')}; only float32 is supported")
+    if len(value.shape) > MAX_RANK:
+        return Rejection("LIMIT_RANK", f"rank {len(value.shape)}; the limit is {MAX_RANK}")
+    if 0 in value.shape:
+        return Rejection("SHAPE_EMPTY", f"shape {list(value.shape)} has an extent of 0")
+    return None
+
+
+def _output(exported, placeholders) -> torch.fx.Node:
+    """The single tensor returned, or a rejection."""
+    specs = exported.graph_signature.output_specs
+    if any(s.kind is not OutputKind.USER_OUTPUT for s in specs):
+        raise Rejection("MUTATION", "the call changes an input, a parameter or a buffer")
+    tree = exported.module_call_graph[0].signature.out_spec
+    if len(specs) != 1 or not tree.is_leaf() or not isinstance(specs[0].arg, TensorArgument):
+        raise Rejection("OUTPUT_UNSUPPORTED", "the result must be one tensor, not a container or a number")
+    returned = next(n for n in exported.graph.nodes if n.op == "output").args[0][0]
+    if returned in placeholders:
+        raise Rejection("OUTPUT_IS_INPUT", "the call returns an input unchanged",
+                        "TileCone shows results that an operation produces.")
+    return returned
+
+
+def _live(output) -> set[torch.fx.Node]:
+    """Everything the output is computed from."""
+    seen, pending = set(), [output]
+    while pending:
+        node = pending.pop()
+        if node not in seen:
+            seen.add(node)
+            pending += node.all_input_nodes
+    return seen
+
+
+def _build(exported, writes_state, names, notices, mode) -> Program:
+    problems = []
+    report = lambda r, **where: problems.append(error(r.code, r.message, r.hint, **where))
+    placeholders = {n.name: n for n in exported.graph.nodes if n.op == "placeholder"}
+    nodes = [n for n in exported.graph.nodes if n.op not in ("placeholder", "output")]
+
+    # Hazards count even in a branch that is dropped below, as do the limits.
+    for node in nodes:
+        if hazard := _hazard(node):
+            report(hazard, **_where(node))
+    # A buffer updated in place also counts as state, and is already reported.
+    if writes_state and not any(p.code == "MUTATION" for p in problems):
+        report(Rejection("PYTHON_STATE", "the call changes Python state that outlives it, so another call may differ",
+                         "Remove counters, caches and other writes to attributes or globals."))
+    edges = sum(len(_operands(n)) for n in nodes)
+    if len(nodes) > MAX_OPERATIONS:
+        report(Rejection("LIMIT_OPERATIONS", f"{len(nodes)} operations; the limit is {MAX_OPERATIONS}", _ONE_LAYER))
+    if edges > MAX_EDGES:
+        report(Rejection("LIMIT_EDGES", f"{edges} operands; the limit is {MAX_EDGES}", _ONE_LAYER))
+    try:
+        output = _output(exported, placeholders.values())
+    except Rejection as rejection:
+        report(rejection)
+    if problems:
+        raise ExportError(problems)
+
+    user, parameters = [], []
+    for spec in exported.graph_signature.input_specs:
+        if spec.kind is InputKind.USER_INPUT:
+            user.append((placeholders[spec.arg.name], "input", names[len(user)]))
+        elif spec.kind is InputKind.PARAMETER:
+            parameters.append((placeholders[spec.arg.name], "parameter", spec.target))
+        elif spec.kind is InputKind.BUFFER:
+            report(Rejection("BUFFER_UNSUPPORTED", f"reads the buffer {spec.target}", "Pass it as an argument."))
+        else:
+            report(Rejection("CONSTANT_UNSUPPORTED", "reads a tensor that is neither an argument nor registered",
+                             "Pass it as an argument, or export the module that owns it."))
+    if len(user) != len(names):
+        raise ExportError([error("RESULT_MISMATCH", "the capture has other arguments than the call",
+                                 "This is a fault in the exporter.")])
+
+    live = _live(output)
+    declared = user + parameters
+    found = {}
+    for node, role, source in declared:
+        if problem := _tensor_problem(node):
+            found[node] = problem.code
+            problem.message = f"{role} {source}: {problem.message}"
+            report(problem)
+    calls = []
+    for node in nodes:
+        if node not in live:
+            notices.append(notice("OPERATION_DROPPED", "the result does not use this operation", **_where(node)))
+            continue
+        try:
+            if problem := _tensor_problem(node):
+                found[node] = problem.code
+                # Reported where it starts, not again at every operation after it.
+                if all(found.get(n) != problem.code for n in node.all_input_nodes):
+                    raise problem
+                continue
+            calls.append((node, translate(node)))
+        except Rejection as rejection:
+            report(rejection, **_where(node))
+    if problems:
+        raise ExportError(problems)
+    for node, role, source in declared:
+        if node not in live:
+            notices.append(notice("INPUT_UNUSED", f"the result does not use {role} {source}"))
+    return _emit(declared, calls, output, notices, mode)
+
+
+def _operands(node) -> list[torch.fx.Node]:
+    """Operand slots, counting a tensor once per slot."""
+    slots = []
+    torch.fx.node.map_arg((node.args, node.kwargs), slots.append)
+    return slots
+
+
+def _emit(declared, calls, output, notices, mode) -> Program:
+    comments = ["Captured from one PyTorch call. Shapes and Python branches are those of that call."]
+    if mode:
+        comments.append(f"Module mode: {mode}.")
+    source, names = Source(comments), Names()
+    of, inputs, operations = {}, [], []
+    for node, role, path in declared:
+        name = of[node] = names.take(path)
+        shape = shape_of(node)
+        line = source.assign(name, f"{'Tensor' if role == 'input' else 'Parameter'}"
+                                   f"({', '.join([*map(str, shape), 'dtype=float32'])})")
+        inputs.append(Input(name, role, path, shape, "float32", line))
+    for node, call in calls:
+        operands = tuple(of[o] for o in call.operands)
+        name = of[node] = names.number(call.function)
+        line = source.assign(name, f"{call.function}({', '.join([*operands, *([call.attribute] if call.attribute else [])])})")
+        operations.append(Operation(name, call.function, operands, call.shape, "float32", line, **_where(node)))
+    text = source.text()
+    if (size := len(text.encode())) > MAX_SOURCE_BYTES:
+        raise ExportError([error("LIMIT_SOURCE", f"{size} bytes of DSL; the limit is {MAX_SOURCE_BYTES}", _ONE_LAYER)])
+    return Program(text, tuple(inputs), tuple(operations), of[output], tuple(notices))

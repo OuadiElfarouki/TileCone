@@ -41,3 +41,17 @@ jobs:
           name: playwright-results
           path: node_modules/.cache/playwright/results
           retention-days: 7
+
+  # The optional PyTorch exporter. Its fixtures are checked in and read by the
+  # unit suite without Python; this job fails when they are out of date.
+  exporter:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install "torch==2.16.0+cpu" --extra-index-url https://download.pytorch.org/whl/cpu
+      - run: pip install "./python[test]"
+      - run: python -m pytest python
+      - run: python python/tests/fixtures.py --check
