@@ -53,8 +53,8 @@ is part of this work.
 | Step | State |
 | --- | --- |
 | Capture study and [exporter](../python/README.md) | Implemented: arithmetic, reductions, linear layers, views, softmax and normalization |
-| 1. Random comparison with PyTorch as a maintained test | Next |
-| 2. Attention, including `scaled_dot_product_attention` without a mask | Planned |
+| 1. Random comparison with PyTorch as a maintained test | Implemented |
+| 2. Attention, including `scaled_dot_product_attention` without a mask | Next |
 | 3. Number operands and a `linear` bias in the DSL | Planned |
 | 4. Fold views and biases until attention is readable at 1440x900 | Planned |
 | 5. Open an export in the browser | Planned |

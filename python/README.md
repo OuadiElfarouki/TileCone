@@ -90,3 +90,6 @@ python python/tests/fixtures.py          # rewrite tests/fixtures/pytorch after 
 python python/tests/fixtures.py --check  # fail if they are out of date
 npx vitest run tests/pytorch             # read them with the TileCone compiler; needs no Python
 ```
+
+An operator added to the exporter also needs an entry in `tests/random_programs.py`, which draws random
+uses of it and labels their forms. The Python tests compare their values with PyTorch, and the TypeScript tests their dependencies.

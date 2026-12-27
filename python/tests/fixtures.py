@@ -6,7 +6,8 @@
 Each fixture is the exported DSL and what TileCone must find in it. Shapes, dtypes,
 operands and roles come from the capture. The regions a tile needs are written here by
 hand from the definition of the computation, so a wrong translation cannot agree with
-them by construction.
+them by construction. `random.jsonl` holds programs from `random_programs.py`, with the
+dependencies PyTorch finds.
 """
 
 import json
@@ -16,6 +17,7 @@ from pathlib import Path
 import torch
 import torch.nn as nn
 
+import random_programs
 import tilecone
 
 DIRECTORY = Path(__file__).resolve().parents[2] / "tests" / "fixtures" / "pytorch"
@@ -185,8 +187,12 @@ def generate() -> dict[str, str]:
     return files
 
 
+def every_file() -> dict[str, str]:
+    return generate() | {"random.jsonl": random_programs.corpus()}
+
+
 def differences() -> list[str]:
-    files = generate()
+    files = every_file()
     present = {p.name: p.read_text(encoding="utf-8") for p in DIRECTORY.glob("*")}
     return sorted(n for n in files.keys() | present.keys() if files.get(n) != present.get(n))
 
@@ -196,5 +202,5 @@ if __name__ == "__main__":
         changed = differences()
         sys.exit(f"fixtures differ from a new export: {', '.join(changed)}" if changed else 0)
     DIRECTORY.mkdir(parents=True, exist_ok=True)
-    for file, text in generate().items():
+    for file, text in every_file().items():
         (DIRECTORY / file).write_text(text, encoding="utf-8", newline="\n")
