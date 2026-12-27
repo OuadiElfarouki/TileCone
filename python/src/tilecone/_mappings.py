@@ -42,8 +42,8 @@ class Call:
     #: An argument the DSL has no place for, which changes values but no shape, dtype or
     #: dependency. It is reported and written in a comment.
     omitted: str | None = None
-    #: What leaving it out does to TileCone's figures.
-    omitted_cost: str = "TileCone counts the same work with it"
+    #: What leaving it out does to TileCone's figures, if anything. Also written in the comment.
+    omitted_cost: str | None = None
     #: What else to say when one captured operation is written as several.
     split_note: str | None = None
 

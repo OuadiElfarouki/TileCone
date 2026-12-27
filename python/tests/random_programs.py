@@ -557,6 +557,8 @@ def evaluate(dsl: str, inputs: list[torch.Tensor]) -> torch.Tensor:
         if line.startswith("#"):
             continue
         statement, _, comment = line.partition("  # ")
+        # Other clauses say what TileCone counts, which changes no value.
+        comment = next((c for c in comment.split("; ") if c.startswith("without ")), "")
         name, expression = statement.split(" = ", 1)
         if expression.startswith("Tensor("):
             shape = tuple(int(n) for n in re.findall(r"\d+(?=, )", expression))
