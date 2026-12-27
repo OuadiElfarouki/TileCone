@@ -1,0 +1,138 @@
+{
+  "inputs": [
+    {
+      "name": "x",
+      "role": "input",
+      "shape": [
+        3,
+        5
+      ],
+      "dtype": "float32"
+    },
+    {
+      "name": "up_weight",
+      "role": "parameter",
+      "shape": [
+        7,
+        5
+      ],
+      "dtype": "float32"
+    },
+    {
+      "name": "up_bias",
+      "role": "parameter",
+      "shape": [
+        7
+      ],
+      "dtype": "float32"
+    },
+    {
+      "name": "down_weight",
+      "role": "parameter",
+      "shape": [
+        2,
+        7
+      ],
+      "dtype": "float32"
+    },
+    {
+      "name": "down_bias",
+      "role": "parameter",
+      "shape": [
+        2
+      ],
+      "dtype": "float32"
+    }
+  ],
+  "operations": [
+    {
+      "name": "linear_1",
+      "function": "linear",
+      "operands": [
+        "x",
+        "up_weight"
+      ],
+      "shape": [
+        3,
+        7
+      ],
+      "dtype": "float32",
+      "line": 8
+    },
+    {
+      "name": "add_1",
+      "function": "add",
+      "operands": [
+        "linear_1",
+        "up_bias"
+      ],
+      "shape": [
+        3,
+        7
+      ],
+      "dtype": "float32",
+      "line": 9
+    },
+    {
+      "name": "relu_1",
+      "function": "relu",
+      "operands": [
+        "add_1"
+      ],
+      "shape": [
+        3,
+        7
+      ],
+      "dtype": "float32",
+      "line": 10
+    },
+    {
+      "name": "linear_2",
+      "function": "linear",
+      "operands": [
+        "relu_1",
+        "down_weight"
+      ],
+      "shape": [
+        3,
+        2
+      ],
+      "dtype": "float32",
+      "line": 11
+    },
+    {
+      "name": "add_2",
+      "function": "add",
+      "operands": [
+        "linear_2",
+        "down_bias"
+      ],
+      "shape": [
+        3,
+        2
+      ],
+      "dtype": "float32",
+      "line": 12
+    }
+  ],
+  "output": "add_2",
+  "tiles": {
+    "1:3,0:1": {
+      "x": [
+        "1:3,0:5"
+      ],
+      "up_weight": [
+        "0:7,0:5"
+      ],
+      "up_bias": [
+        "0:7"
+      ],
+      "down_weight": [
+        "0:1,0:7"
+      ],
+      "down_bias": [
+        "0:1"
+      ]
+    }
+  }
+}

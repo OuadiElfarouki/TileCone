@@ -1,0 +1,12 @@
+# Captured from one PyTorch call. Shapes and Python branches are those of that call.
+# Module mode: training.
+x = Tensor(3, 5, dtype=float32)
+up_weight = Parameter(7, 5, dtype=float32)
+up_bias = Parameter(7, dtype=float32)
+down_weight = Parameter(2, 7, dtype=float32)
+down_bias = Parameter(2, dtype=float32)
+linear_1 = linear(x, up_weight)
+add_1 = add(linear_1, up_bias)
+relu_1 = relu(add_1)
+linear_2 = linear(relu_1, down_weight)
+add_2 = add(linear_2, down_bias)

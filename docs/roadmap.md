@@ -47,7 +47,7 @@ Selected on 2026-12-26, ahead of the first-use findings. An optional Python pack
 PyTorch computation into TileCone DSL and rejects what it cannot represent.
 
 The first module to serve is attention: which part of Q, K and V one output tile needs. Its export
-has 31 tensors, too small to read when fitted to the window, so the viewer is part of this work.
+has 30 tensors, too small to read when fitted to the window, so the viewer is part of this work.
 
 | Step | State |
 | --- | --- |
