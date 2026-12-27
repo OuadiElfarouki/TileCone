@@ -1,3 +1,4 @@
+import array
 import math
 import random
 
@@ -462,6 +463,36 @@ def test_shared_memory_is_rejected():
     assert codes(module, module.weight.detach()) == ["INPUTS_SHARE_STORAGE"]
 
 
+def test_shared_memory_behind_two_storage_objects_is_rejected():
+    raw = array.array("f", range(12))
+    part = lambda first, count: torch.frombuffer(raw, dtype=torch.float32, offset=4 * first, count=count)
+    assert codes(lambda x, y: x * y, part(0, 6), part(0, 6)) == ["INPUTS_SHARE_STORAGE"]
+    assert codes(lambda x, y: x * y, part(5, 6), part(0, 6)) == ["INPUTS_SHARE_STORAGE"]
+    # One storage inside another, with a third tensor in between.
+    assert codes(lambda x, y, z: x.sum() + y.sum() + z.sum(), part(0, 12), part(2, 2), part(6, 2)) == ["INPUTS_SHARE_STORAGE"]
+    assert tilecone.capture(lambda x, y: x * y, (part(6, 6), part(0, 6)))
+    module = fixtures.Inner()
+    module.weight = nn.Parameter(part(0, 12)[:4].view(2, 2))
+    assert codes(module, part(0, 4).view(2, 2)) == ["INPUTS_SHARE_STORAGE"]
+
+
+class Empty(fixtures.Inner):
+    """A container that holds nothing, which Python takes for false."""
+
+    def __len__(self):
+        return 0
+
+
+def test_a_module_that_is_false_is_checked_like_any_other():
+    module = Empty()
+    assert not module
+    assert codes(module, module.weight.detach()) == ["INPUTS_SHARE_STORAGE"]
+    module.again = module.weight
+    program = tilecone.capture(module, (t(3, 4),))
+    assert [i.role for i in program.inputs] == ["input", "parameter"]
+    assert "PARAMETER_HAS_TWO_NAMES" in [d.code for d in program.diagnostics]
+
+
 def test_autocast_is_rejected():
     with torch.autocast("cpu", dtype=torch.bfloat16):
         assert codes(lambda a, b: a @ b, t(3, 5), t(5, 7)) == ["AUTOCAST_ACTIVE"]
@@ -577,6 +608,13 @@ def test_limits_accept_the_limit_and_reject_one_more(monkeypatch):
         patch.setattr(_capture, "MAX_SOURCE_BYTES", 10_000)
         assert len(tilecone.capture(layers(32), (t(1, 2),)).operations) == 64
         assert codes(layers(33), t(1, 2)) == ["LIMIT_OPERATIONS"]
+    # 2^51 elements of 4 bytes are one byte too many.
+    assert tilecone.capture(lambda x: x.expand(2**25, 2**25), (t(1),))
+    assert codes(lambda x: x.expand(2**26, 2**25), t(1)) == ["LIMIT_TENSOR"]
+    with monkeypatch.context() as patch:
+        patch.setattr(_capture, "MAX_TENSOR_BYTES", 12)
+        assert tilecone.capture(lambda x: x + x, (t(3),))
+        assert codes(lambda x: x + x, t(4)) == ["LIMIT_TENSOR"]
     monkeypatch.setattr(_capture, "MAX_EDGES", 4)
     assert tilecone.capture(lambda x: x + x + x, (t(3),))
     assert codes(lambda x: x + x + x + x, t(3)) == ["LIMIT_EDGES"]
@@ -585,6 +623,19 @@ def test_limits_accept_the_limit_and_reject_one_more(monkeypatch):
     assert tilecone.capture(chain(3), (t(3),))
     monkeypatch.setattr(_capture, "MAX_SOURCE_BYTES", size - 1)
     assert codes(chain(3), t(3)) == ["LIMIT_SOURCE"]
+
+
+def test_an_intermediate_that_only_the_dsl_has_is_limited(monkeypatch):
+    """The scores of attention are 8 by 8, between inputs and a result of 8 elements."""
+    call = (lambda q, k, v: attend(q, k, v), (t(8, 1), t(8, 1), t(8, 1)))
+    monkeypatch.setattr(_capture, "MAX_TENSOR_BYTES", 256)
+    assert tilecone.capture(*call)
+    monkeypatch.setattr(_capture, "MAX_TENSOR_BYTES", 255)
+    with pytest.raises(ExportError) as failure:
+        tilecone.capture(*call)
+    [problem] = failure.value.diagnostics
+    assert problem.code == "LIMIT_TENSOR" and "intermediate" in problem.message
+    assert problem.target == "aten.scaled_dot_product_attention.default"
 
 
 # ------------------------------------------------------- the caller and files

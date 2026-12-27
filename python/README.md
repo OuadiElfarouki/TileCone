@@ -76,7 +76,8 @@ rank 2 or 3, so for other ranks the product is written as an `einsum`.
 never writes those intermediates, which the `OPERATION_SPLIT` notice says. A mask is rejected, because it
 removes dependencies: TileCone's `softmax` would report whole rows, and mark them exact.
 
-Limits: 64 operations, 128 operands, rank 8 and 4,096 bytes of DSL.
+Limits: 64 operations, 128 operands, rank 8, 4,096 bytes of DSL, and 2^53 - 1 bytes in any one tensor, which is
+TileCone's own limit. Inputs and parameters must not share memory.
 
 Anything else raises `ExportError`, whose `diagnostics` list each problem with a stable `code`. There is
 no partial program. `split`, `chunk`, `cat` and `nn.MultiheadAttention` are not supported.

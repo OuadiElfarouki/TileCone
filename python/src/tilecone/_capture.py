@@ -5,6 +5,7 @@ capture can show, are in docs/pytorch_py_milestone/p2_0/DECISIONS.md.
 """
 
 import inspect
+import math
 import os
 import re
 import warnings
@@ -24,6 +25,8 @@ MAX_OPERATIONS = 64
 MAX_EDGES = 128
 MAX_RANK = 8
 MAX_SOURCE_BYTES = 4096
+# TileCone refuses a tensor whose size in bytes is not an exact JavaScript number.
+MAX_TENSOR_BYTES = 2**53 - 1
 
 _ONE_LAYER = "Export one layer at a time."
 _LIBRARY = (os.path.dirname(torch.__file__) + os.sep, os.path.dirname(__file__) + os.sep)
@@ -120,7 +123,8 @@ def _check_call(target, args):
     module = target if isinstance(target, torch.nn.Module) else None
     registered: dict[int, list[str]] = {}
     tensors, parameters = {}, []
-    if module:
+    # Not its truth value, which is False for a module whose `__len__` returns 0.
+    if module is not None:
         # From the base class, since a module may override these with fewer arguments.
         owned = list(torch.nn.Module.named_parameters(module, remove_duplicate=False))
         parameters = list(dict.fromkeys(id(value) for _, value in owned))
@@ -133,8 +137,7 @@ def _check_call(target, args):
             problems.append(error("INPUT_UNSUPPORTED", f"{registered[key][0]} is not a dense CPU tensor"))
     if problems:
         raise ExportError(problems)
-    storages = [v.untyped_storage()._cdata for v in [*args, *tensors.values()]]
-    if len(set(storages)) != len(storages):
+    if _share_memory([*args, *tensors.values()]):
         problems.append(error("INPUTS_SHARE_STORAGE", "two inputs or parameters use the same memory",
                               "Pass clones, or one argument if they are the same tensor."))
     if problems:
@@ -158,6 +161,14 @@ def _check_call(target, args):
 def _is_dense(value) -> bool:
     return (type(value) in (torch.Tensor, torch.nn.Parameter)
             and value.layout == torch.strided and value.device.type == "cpu")
+
+
+def _share_memory(tensors) -> bool:
+    """Whether two storages overlap. Two storage objects can hold the same memory, as with
+    `torch.frombuffer`. Parts of one storage count, even when the tensors do not overlap."""
+    storages = [t.untyped_storage() for t in tensors]
+    ranges = sorted((s.data_ptr(), s.data_ptr() + s.nbytes()) for s in storages if s.nbytes())
+    return any(end > start for (_, end), (start, _) in zip(ranges, ranges[1:]))
 
 
 def _unread(exported, registered) -> list:
@@ -232,7 +243,23 @@ def _tensor_problem(node) -> Rejection | None:
         return Rejection("LIMIT_RANK", f"rank {len(value.shape)}; the limit is {MAX_RANK}")
     if 0 in value.shape:
         return Rejection("SHAPE_EMPTY", f"shape {list(value.shape)} has an extent of 0")
+    return _size_problem(value.shape)
+
+
+def _size_problem(shape) -> Rejection | None:
+    if 4 * math.prod(shape) > MAX_TENSOR_BYTES:
+        return Rejection("LIMIT_TENSOR", f"shape {list(shape)}; the limit is {MAX_TENSOR_BYTES} bytes")
     return None
+
+
+def _check_intermediates(call) -> None:
+    """The tensors that only the DSL has, which the captured graph says nothing about."""
+    for operand in call.operands:
+        if isinstance(operand, Call):
+            if problem := _size_problem(operand.shape):
+                problem.message = f"an intermediate {operand.function} of {problem.message}"
+                raise problem
+            _check_intermediates(operand)
 
 
 def _output(exported, placeholders) -> torch.fx.Node:
@@ -333,7 +360,9 @@ def _build(exported, writes_state, names, notices, mode) -> Program:
                 if all(found.get(n) != problem.code for n in node.all_input_nodes):
                     raise problem
                 continue
-            calls.append((node, translate(node)))
+            call = translate(node)
+            _check_intermediates(call)
+            calls.append((node, call))
         except Rejection as rejection:
             report(rejection, **_where(node))
     if problems:
