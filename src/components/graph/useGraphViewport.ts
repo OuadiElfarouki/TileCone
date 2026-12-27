@@ -1,11 +1,12 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import type { ResolvedGraph } from "../../core/graph";
 import { useStore } from "../../state/store";
-import type { BaseGraphLayout, GraphScene } from "../../view/graph/graph-scene";
+import { sameFolds, type BaseGraphLayout, type GraphScene } from "../../view/graph/graph-scene";
 import {
   centredOn,
   fittedTransform,
   graphZoomBounds,
+  heldOffset,
   isBackgroundClick,
   lowZoomBound,
   operandFrame,
@@ -159,6 +160,22 @@ export function useGraphViewport({ resolved, baseLayout, layoutPending, scene, s
     movedRef.current = false;
   }, [zoomBounds, cancelGlide, movedRef, sceneRef]);
 
+  /* Folding or showing tensors arranges the graph again. An untouched overview is
+     fitted to it below; a view the reader has set stays on what it was showing. */
+  const arrangedRef = useRef<{ resolved: typeof resolved; layout: BaseGraphLayout; scene: GraphScene } | null>(null);
+  useLayoutEffect(() => {
+    if (!baseLayout || !scene || layoutPending) return;
+    const previous = arrangedRef.current;
+    arrangedRef.current = { resolved, layout: baseLayout, scene };
+    const el = containerRef.current;
+    if (!el || !movedRef.current || previous?.resolved !== resolved || sameFolds(previous!.layout.folded, baseLayout.folded)) return;
+    const held = heldOffset(previous!.scene.nodes, scene.nodes, tfRef.current, { width: el.clientWidth, height: el.clientHeight });
+    if (!held) return;
+    cancelGlide();
+    keepViewRef.current = true;
+    setTf({ ...held, k: tfRef.current.k });
+  }, [resolved, baseLayout, scene, layoutPending, movedRef, tfRef, keepViewRef, cancelGlide]);
+
   useEffect(() => {
     if (layoutPending) return;
     if (keepViewRef.current) {
@@ -246,19 +263,23 @@ export function useGraphViewport({ resolved, baseLayout, layoutPending, scene, s
   }, [scene, fit]);
 
   useEffect(() => {
-    if (!focusNode) return;
-    const target = sceneRef.current?.nodes.find(
-      (node) =>
-        node.id === focusNode.id &&
-        (node.kind === "tensor") === (focusNode.kind === "tensor")
-    );
+    // A tile just drawn on a folded tensor is about to bring its card back.
+    if (!focusNode || layoutPending) return;
+    // A tensor or operation without a node of its own is inside a folded one.
+    const id = focusNode.kind === "tensor" && baseLayout?.folded.includes(focusNode.id)
+      ? resolved?.consumers[focusNode.id]?.[0]?.nodeId : focusNode.id;
+    const kind = id === focusNode.id ? focusNode.kind : "op";
+    const target = sceneRef.current?.nodes.find((node) =>
+      (node.kind === "tensor") === (kind === "tensor") && (node.id === id || !!node.calls?.includes(id ?? "")));
     const el = containerRef.current;
     if (target && el) {
       const viewportSize = { width: el.clientWidth, height: el.clientHeight };
-      const op = focusNode.kind === "op" && focusNode.frame === "operands"
-        ? nodeById.get(focusNode.id)
-        : undefined;
-      const frame = op && sceneRef.current ? operandFrame(sceneRef.current, op) : null;
+      const calls = focusNode.kind === "op" && focusNode.frame === "operands"
+        ? (target.calls ?? [target.id]).flatMap((call) => nodeById.get(call) ?? [])
+        : [];
+      const frame = calls.length && sceneRef.current ? operandFrame(sceneRef.current, {
+        id: target.id, inputs: calls.flatMap((call) => call.inputs), outputs: calls.flatMap((call) => call.outputs),
+      }) : null;
       glideTo(frame
         ? fittedTransform(frame, viewportSize, zoomBounds, overlayInsets(el))
         : centredOn(target, viewportSize, tfRef.current.k));
@@ -272,7 +293,7 @@ export function useGraphViewport({ resolved, baseLayout, layoutPending, scene, s
       // arrives before the scene has the node stays pending.
       setFocusNode(null);
     }
-  }, [focusNode, setFocusNode, glideTo, nodeById, zoomBounds, movedRef, sceneRef, tfRef]);
+  }, [focusNode, setFocusNode, glideTo, nodeById, resolved, baseLayout, layoutPending, zoomBounds, movedRef, sceneRef, tfRef]);
 
   const onWheel = (e: WheelEvent) => {
     // Popover fields and their scrollable lists own the wheel, including at

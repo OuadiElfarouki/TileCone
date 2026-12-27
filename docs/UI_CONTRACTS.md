@@ -216,7 +216,7 @@ does not reflow.
 A reflow on a reading-aid change would move the thing being read.
 
 ### C5 · An axis of one length is gridded alike on every card
-**Do.** Load **Multi-head attention** and right-click Qp and Qh to compare their `grid` lines, then
+**Do.** Load **Multi-head attention**, press **8 folded** to show every card, and right-click Qp and Qh to compare their `grid` lines, then
 click once on each card's `seq` rows. Change a size parameter that only some tensors use (`D`),
 then compare the `grid` lines of tensors without `D` before and after. Set the grid to
 `16×16` and click on both cards again.
@@ -464,7 +464,8 @@ canvas, header and name, and right-click it. Press `Esc` mid-drag, then again. U
 right-click a card and close its menu.
 **Expect.** Under select, nothing moves: the canvas draws a tile and the operation is selected.
 Beside **move** the layout group reads `or ⌘-drag` on macOS and iOS and `or Ctrl-drag` elsewhere;
-the hint is gone while **move** is on. While Ctrl/Cmd is held the cursor over every node is a grab hand, and the drags move the nodes
+the hint is gone while **move** is on, and in a graph with something to fold, where the fold button has its place and the
+tooltip of **move** says it. While Ctrl/Cmd is held the cursor over every node is a grab hand, and the drags move the nodes
 without drawing a tile; releasing the key returns to select. Under move, the node under the pointer
 takes a grey border - a card's grid outline, an operation's box - which stays grey while it moves
 and replaces the accent of a selected node rather than ringing it a second time. A press
@@ -599,6 +600,21 @@ graph: not a card's axes, a size edit, the window or a panel. The link opens wit
 made before this rule opens left to right.
 **Why.** With both panels open the canvas is taller than wide, and a layer laid out as one row was too small to
 read. A direction that followed the window would move every card while the reader resizes it.
+
+### E12 · A graph too long to read is drawn folded, and says so
+**Do.** Load **Multi-head attention**, then **Reshape trap**. In the first, press `+2` on an operation, undo, and
+press **8 folded** twice. Click `Qp` in the operation list, then remove its tile. Tile `Out` in the Plan view and
+inspect a task.
+**Expect.** Attention opens with 12 of its 20 cards. An operation that hides tensors says how many calls it holds
+besides the one it names, wherever a label fits, and its tooltip lists them. A product and its bias are hidden or shown
+together. `+2` shows that operation's tensors, the
+button shows or hides all, and both are undoable. `Qp` is drawn while it has a tile, and the button counts what is hidden at the moment. Cards the reader moved keep their
+offsets through folding and showing. In the Plan view every tensor
+the task reads or computes is drawn. Every figure, list and tile is the same folded and unfolded. An operation
+hiding a tensor whose region is over-approximated shows `≈` and, at every zoom, a dashed border. One that
+could be substituted with its primitives offers that once its tensors are shown. Reshape trap, which fits, is drawn whole and offers **fold 1**.
+**Why.** Views and biases are most of an attention layer's cards and little of what a reader asks about. Left out
+silently they would make the picture false, so the operation that hides them carries the count and the bound.
 
 ---
 
@@ -1192,7 +1208,7 @@ with an ellipsis and retain their full tooltip. Crowded names stay small instead
 another node. Operator labels get the same enlargement and may extend past their node box, since
 the box is sized for the label at 100%; they sit across the node, or in the gap above or below it,
 and are dropped rather than drawn over a neighbour; a dropped operator label leaves the box empty
-rather than showing its 100% text. Tensor names win any contest for the same
+rather than showing its 100% text, except that a folded operation shows its count alone where that fits. Tensor names win any contest for the same
 space. Where there is room for a second line, the
 shape is under the name, and the two may be wider than the card; switching between names and sizes moves
 neither. `≈` follows the enlarged name, and the count of a reuse shading takes the place of the shape. The line naming hidden axes gives way to them once it is too small to read. Tile and role return at 75%. The canvas and graph layout do not move merely to enlarge

@@ -142,9 +142,9 @@ export const workspaceActions = (set: SetState, get: GetState): Pick<
     set({ compiling: true, draftText: text, loadError: null, diagnostics: [] });
     try {
       // A size edit keeps the arrangement, so it is laid out the same way again.
-      const { dslText, layoutDirection } = get();
+      const { dslText, arrangement } = get();
       const resized = dslText !== text && sameParameterizedSource(dslText, text);
-      const result = await compileInWorker(text, resized ? layoutDirection ?? undefined : undefined);
+      const result = await compileInWorker(text, resized ? arrangement ?? undefined : undefined);
       if (epoch !== compile.epoch) return false;
       if (!result.ok) {
         set({
@@ -191,7 +191,7 @@ export const workspaceActions = (set: SetState, get: GetState): Pick<
         kept: workspace.keptTilings ?? [],
         ...(workspace.planSteps ? { steps: workspace.planSteps } : {}),
         ...(workspace.keptSteps ? { keptSteps: workspace.keptSteps } : {}),
-      }, workspace.layoutDirection);
+      }, workspace.arrangement);
       if (superseded()) {
         if (epoch === compile.epoch) set({ compiling: false });
         return { status: "cancelled" };
@@ -248,8 +248,8 @@ export const workspaceActions = (set: SetState, get: GetState): Pick<
         diagnosticsSource: source.diagnosticsSource,
         loadError: source.loadError,
         exampleIndex: source.exampleIndex,
-        nodeOffsets: prev.nodeOffsets,
-        layoutDirection: source.layoutDirection,
+        nodeOffsets: prev.nodeOffsets, offsetsCarried: prev.offsetsCarried,
+        arrangement: prev.arrangement,
         selection: prev.selection,
         workspaceHistory: workspaceHistory.slice(0, -1),
         focusNode: null,
@@ -262,7 +262,8 @@ export const workspaceActions = (set: SetState, get: GetState): Pick<
     }
     set({
       selection: prev.selection,
-      nodeOffsets: prev.nodeOffsets,
+      nodeOffsets: prev.nodeOffsets, offsetsCarried: prev.offsetsCarried,
+      arrangement: prev.arrangement,
       viewCfgs: withCardScales(get().viewCfgs, prev.cardScales),
       workspaceHistory: workspaceHistory.slice(0, -1),
       focusedBox: null,
@@ -303,7 +304,8 @@ export const workspaceActions = (set: SetState, get: GetState): Pick<
       const restore: WorkspaceSnapshot = {
         cardScales: cardScalesOf(state),
         selection: state.selection,
-        nodeOffsets: state.nodeOffsets,
+        nodeOffsets: state.nodeOffsets, offsetsCarried: state.offsetsCarried,
+        arrangement: state.arrangement,
         plan: planEditOf(state),
         source: {
           dslText: state.dslText,
@@ -314,7 +316,6 @@ export const workspaceActions = (set: SetState, get: GetState): Pick<
           graph,
           resolved,
           baseLayout: state.baseLayout,
-          layoutDirection: state.layoutDirection,
           workerGraphId: state.workerGraphId,
           graphPx: state.graphPx,
           exampleIndex: state.exampleIndex,

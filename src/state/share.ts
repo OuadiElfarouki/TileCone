@@ -43,6 +43,8 @@ export type WorkspaceLink = {
   /** The direction the graph is laid out in, which `pos` displaces. Links written
    * before there was a choice carry none: with moved cards they are left to right. */
   flow?: LayoutDirection;
+  /** The tensors folded away, read with `flow`. An id the graph cannot fold is ignored. */
+  fold?: string[];
   /** Missing entries use the default projected view at index zero. */
   views?: Record<string, ViewCfg>;
   /**
@@ -227,6 +229,7 @@ export function parseWorkspaceLink(value: unknown): WorkspaceLink | null {
     }
 
     if (raw.flow !== undefined && raw.flow !== "LR" && raw.flow !== "TB") return null;
+    if (raw.fold !== undefined && !(Array.isArray(raw.fold) && raw.fold.every((id) => typeof id === "string"))) return null;
 
     let views: WorkspaceLink["views"];
     if (raw.views !== undefined) {
@@ -296,6 +299,7 @@ export function parseWorkspaceLink(value: unknown): WorkspaceLink | null {
       axes,
       ...(pos ? { pos } : {}),
       ...(raw.flow ? { flow: raw.flow } : {}),
+      ...(raw.fold ? { fold: raw.fold as string[] } : {}),
       ...(views ? { views } : {}),
       sel,
       ...(raw.plan ? { plan: raw.plan } : {}),
@@ -423,7 +427,8 @@ export function workspaceToLink(state: State): WorkspaceLink {
     views: Object.fromEntries(Object.entries(state.viewCfgs).filter(([, cfg]) =>
       !cfg.projection || !!cfg.tile || !!cfg.axes || cfg.scale !== undefined || cfg.sliders.some((v) => v !== 0))),
     pos: Object.fromEntries(Object.entries(state.nodeOffsets).map(([id, { dx, dy }]) => [id, [dx, dy]])),
-    ...(state.layoutDirection ? { flow: state.layoutDirection } : {}),
+    ...(state.arrangement ? { flow: state.arrangement.direction } : {}),
+    ...(state.arrangement?.folded.length ? { fold: [...state.arrangement.folded] } : {}),
     sel: selectionToLink(state.selection),
     ...planToLink(state),
   };
@@ -435,7 +440,8 @@ export function linkToRestore(link: WorkspaceLink): WorkspaceRestore {
     gridTile: link.grid ?? null, ...(link.gridAxes ? { axisTiles: link.gridAxes } : {}), snapToGrid: link.snap !== false, axisMode: link.axes ?? "numeric",
     viewCfgs: link.views,
     nodeOffsets: Object.fromEntries(Object.entries(link.pos ?? {}).map(([id, [dx, dy]]) => [id, { dx, dy }])),
-    ...(link.flow ? { layoutDirection: link.flow } : Object.keys(link.pos ?? {}).length ? { layoutDirection: "LR" as const } : {}),
+    ...(link.flow || Object.keys(link.pos ?? {}).length
+      ? { arrangement: { direction: link.flow ?? "LR" as const, folded: link.fold ?? [] } } : {}),
     parts: link.sel?.map((p) => ({
       tensorId: p.t,
       box: p.box.map(([lo, hi]) => ({ lo, hi })),

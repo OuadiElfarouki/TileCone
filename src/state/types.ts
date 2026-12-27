@@ -8,7 +8,7 @@ import type { Budget, Sweep } from "../core/plan/sweep";
 import { PropResult } from "../core/propagate";
 import { Box, Region } from "../core/region";
 import { CompilerDiagnostic } from "../parse/compiler";
-import { BaseGraphLayout, LayoutDirection } from "../view/graph/graph-scene";
+import { BaseGraphLayout, Arrangement } from "../view/graph/graph-scene";
 import { NodeOffset, NodeOffsets } from "../view/graph/node-layout";
 import { AxisMode } from "../view/tensor/shape-label";
 import { ViewCfg } from "../view/tensor/tensor-view";
@@ -105,8 +105,8 @@ export type WorkspaceRestore = {
   /** Whether a compact shape reads as semantic labels or numeric extents. */
   axisMode: AxisMode;
   nodeOffsets?: NodeOffsets;
-  /** The direction the graph was laid out in; absent lets the graph choose. */
-  layoutDirection?: LayoutDirection;
+  /** What the graph was laid out as; absent lets the graph choose. */
+  arrangement?: Arrangement;
   viewCfgs?: Record<string, ViewCfg>;
   parts: SelPart[] | null;
   /** Tile extents per planned tensor; absent restores nothing tiled. */
@@ -149,9 +149,11 @@ export type State = {
   resolved: ResolvedGraph | null;
   /** Structural layout computed beside compilation in the analysis Worker. */
   baseLayout: BaseGraphLayout | null;
-  /** The direction the graph is laid out in, null until its first placement
-   * chooses one. Offsets are measured from that placement. */
-  layoutDirection: LayoutDirection | null;
+  /** The direction the graph is laid out in and the tensors the reader leaves
+   * folded, null until the first placement chooses both. Offsets are measured from
+   * that placement. The canvas still shows a folded tensor that has a tile or that
+   * the plan is about, without changing this. */
+  arrangement: Arrangement | null;
   /** Worker-side identity of `resolved`, used by later plan analysis requests. */
   workerGraphId: number | null;
   compiling: boolean;
@@ -329,6 +331,9 @@ export type State = {
   /** User displacement from dagre's collision-free base placement, keyed by
    * scene node key so operation nodes move on the same terms as cards. */
   nodeOffsets: NodeOffsets;
+  /** `nodeOffsets` hold every card where one layout had it, after a size or card
+   * change, and so mean nothing on a layout with other tensors folded. */
+  offsetsCarried: boolean;
   /**
    * Set when a run changed only sizes: the canvas should keep every node where
    * it was on screen, measured against the new layout, rather than starting
@@ -605,8 +610,10 @@ export type State = {
   resetNodeLayout: () => void;
   /** Install offsets that keep a size-only run's nodes in place; no undo step. */
   carryPlacement: (offsets: NodeOffsets) => void;
-  /** Record the direction a finished placement was laid out in. */
-  setLayoutDirection: (direction: LayoutDirection) => void;
+  /** Record what a first placement chose; no undo step. */
+  recordArrangement: (arrangement: Arrangement) => void;
+  /** Fold away exactly these tensors, as one undoable action. */
+  setFolded: (folded: readonly string[]) => void;
   /** Preview the cone of the box a click would commit, not of one element:
    * a projection gesture selects whole hidden axes, so a cell-sized preview
    * would understate the cone the same gesture goes on to produce. */

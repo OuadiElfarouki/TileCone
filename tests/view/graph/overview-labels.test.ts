@@ -130,3 +130,11 @@ describe("shapes under overview names", () => {
   it("leaves both out at a readable scale", () =>
     expect(label([withAxes("A", 0, 0)], 0.8).shapes.size).toBe(0));
 });
+
+it("gives a folded operation its count where its name has no room", () => {
+  const nodes: PlacedGraphNode[] = [card("A", 0, 0, 100), { id: "f", kind: "op", x: 146, y: 0, w: 94, h: 30 }, card("B", 286, 0)];
+  const wall = nodes.map((node) => node.kind === "tensor" ? { ...node, y: -300, h: 600 } : node);
+  const label = overviewLabels(wall, 0.23, { f: "einsum +2" }, {}, { f: "+2" }).ops.get("f");
+  expect(label?.short).toBe(true);
+  expect(overviewLabels(wall, 0.23, { f: "einsum" }).ops.has("f")).toBe(false);
+});

@@ -17,6 +17,8 @@ export type PlacedGraphNode = Rect & {
   /** Where connectors attach, relative to the node: a tensor card's grid. The
    * whole node when absent. */
   port?: Rect;
+  /** The operations a folded node stands for, in order; the node has the id of the last. */
+  calls?: string[];
 };
 
 export type GraphLink = {
@@ -40,8 +42,13 @@ export type RoutedGraphEdge = GraphLink & {
 /** Which way values travel: left to right, or top to bottom. */
 export type LayoutDirection = "LR" | "TB";
 
-export type BaseGraphLayout = {
-  direction: LayoutDirection;
+/** What a graph is laid out as: its direction, and the tensors whose cards are folded away. */
+export type Arrangement = { direction: LayoutDirection; folded: readonly string[] };
+
+export const sameFolds = (a: readonly string[], b: readonly string[]): boolean =>
+  a.length === b.length && a.every((id, i) => id === b[i]);
+
+export type BaseGraphLayout = Arrangement & {
   nodes: PlacedGraphNode[];
   links: GraphLink[];
   width: number;

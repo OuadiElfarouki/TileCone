@@ -65,7 +65,7 @@ export function sameSavedWorkspace(a: State, b: State): boolean {
     a.selection === b.selection && a.direction === b.direction &&
     a.showEntangled === b.showEntangled && a.gridTile === b.gridTile && a.axisTiles === b.axisTiles &&
     a.snapToGrid === b.snapToGrid && a.axisMode === b.axisMode &&
-    a.viewCfgs === b.viewCfgs && a.nodeOffsets === b.nodeOffsets &&
+    a.viewCfgs === b.viewCfgs && a.nodeOffsets === b.nodeOffsets && a.arrangement === b.arrangement &&
     a.planTiles === b.planTiles && a.planLinks === b.planLinks && a.planSteps === b.planSteps && a.planBudget === b.planBudget && a.planRates === b.planRates && a.planTask === b.planTask &&
     a.keptPlans === b.keptPlans && a.inspectorTab === b.inspectorTab &&
     a.hiddenBoxes === b.hiddenBoxes && a.analysisGroup === b.analysisGroup && a.pinnedBox === b.pinnedBox;

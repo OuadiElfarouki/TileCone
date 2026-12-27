@@ -157,12 +157,11 @@ test("moved cards return to where they were in a graph laid out downwards, and i
 
 test("a size edit keeps the direction of the cards it leaves in place, and so does reopening", async ({ page }) => {
   await act(page, "loadExampleAsync", EXAMPLES.findIndex((e) => e.name === "SwiGLU feed-forward"));
-  await expect.poll(async () => (await snapshot(page)).layoutDirection).toBe("TB");
+  await expect.poll(async () => (await snapshot(page)).arrangement?.direction).toBe("TB");
   const wide = (await snapshot(page)).dslText.replace("S = 128", "S = 512");
   await runSource(page, wide);
-  expect((await snapshot(page)).layoutDirection).toBe("TB");
-  await expect.poll(async () => (await snapshot(page)).placedDirection).toBe("TB");
+  expect((await snapshot(page)).arrangement?.direction).toBe("TB");
   // Built on its own, the wide graph would be laid out left to right.
   await act(page, "applyDSLAsync", wide);
-  await expect.poll(async () => (await snapshot(page)).layoutDirection).toBe("LR");
+  await expect.poll(async () => (await snapshot(page)).arrangement?.direction).toBe("LR");
 });

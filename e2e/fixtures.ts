@@ -9,9 +9,7 @@ export type Snapshot = {
   diagnostics: { severity: string; message: string; span: { start: { offset: number }; end: { offset: number } } }[];
   viewCfgs: State["viewCfgs"];
   nodeOffsets: State["nodeOffsets"];
-  layoutDirection: State["layoutDirection"];
-  /** The direction of the placement the build came with. */
-  placedDirection: State["layoutDirection"];
+  arrangement: State["arrangement"];
   history: number;
   parts: { tensorId: string; box: { lo: number; hi: number }[]; hue?: number }[];
   planTiles: State["planTiles"];
@@ -30,7 +28,7 @@ export async function snapshot(page: Page): Promise<Snapshot> {
     return JSON.parse(JSON.stringify({
       dslText: s.dslText, draftText: s.draftText, loadError: s.loadError, diagnostics: s.diagnostics,
       viewCfgs: s.viewCfgs, nodeOffsets: s.nodeOffsets,
-      layoutDirection: s.layoutDirection, placedDirection: s.baseLayout?.direction ?? null, history: s.workspaceHistory.length,
+      arrangement: s.arrangement, history: s.workspaceHistory.length,
       parts: s.selection?.parts ?? [], planTiles: s.planTiles, planLinks: s.planLinks, axisTiles: s.axisTiles, planTask: s.planTask,
       resizingTensor: s.resizingTensor, built: s.resolved !== null,
       replayPlayback: s.replayPlayback && { visited: s.replayPlayback.visited, paused: s.replayPlayback.paused },

@@ -2,7 +2,7 @@
 
 import { Graph, ResolvedGraph } from "../core/graph";
 import { StepSpec, TaskRef } from "../core/plan/plan";
-import { BaseGraphLayout, LayoutDirection } from "../view/graph/graph-scene";
+import { Arrangement, BaseGraphLayout } from "../view/graph/graph-scene";
 import { NodeOffsets } from "../view/graph/node-layout";
 import { idRecord, type Selection } from "../view/workspace";
 import type { ViewCfg } from "../view/tensor/tensor-view";
@@ -22,6 +22,9 @@ export type WorkspaceSnapshot = {
   cardScales: Record<string, number>;
   selection: Selection;
   nodeOffsets: NodeOffsets;
+  offsetsCarried: boolean;
+  /** What `nodeOffsets` are measured from. */
+  arrangement: Arrangement | null;
   /** Required so that no edit can record a snapshot that forgets the plan. */
   plan: PlanEdit;
   /**
@@ -48,7 +51,6 @@ export type WorkspaceSnapshot = {
     graph: Graph;
     resolved: ResolvedGraph;
     baseLayout: BaseGraphLayout | null;
-    layoutDirection: LayoutDirection | null;
     /** The graph's identity on the Worker lanes, null where none built it. */
     workerGraphId: number | null;
     graphPx: number;
@@ -117,7 +119,7 @@ export function appendWorkspaceHistory(
   return [...history, snapshot].slice(-WORKSPACE_HISTORY_LIMIT);
 }
 
-type WorkspaceState = Pick<State, "workspaceHistory" | "selection" | "nodeOffsets" | "planTiles" | "planLinks" | "planSteps" | "planTask" | "viewCfgs">;
+type WorkspaceState = Pick<State, "workspaceHistory" | "selection" | "nodeOffsets" | "offsetsCarried" | "arrangement" | "planTiles" | "planLinks" | "planSteps" | "planTask" | "viewCfgs">;
 
 export function cardScalesOf(state: Pick<State, "viewCfgs">): Record<string, number> {
   return idRecord(Object.fromEntries(Object.entries(state.viewCfgs).flatMap(([id, cfg]) => cfg.scale === undefined ? [] : [[id, cfg.scale]])));
@@ -141,7 +143,7 @@ export function withCardScales(viewCfgs: Record<string, ViewCfg>, cardScales: Re
 
 /** The workspace as it stands: what an undo restores. */
 export function workspaceSnapshot(state: Omit<WorkspaceState, "workspaceHistory">): WorkspaceSnapshot {
-  return { selection: state.selection, nodeOffsets: state.nodeOffsets, plan: planEditOf(state), cardScales: cardScalesOf(state) };
+  return { selection: state.selection, nodeOffsets: state.nodeOffsets, offsetsCarried: state.offsetsCarried, arrangement: state.arrangement, plan: planEditOf(state), cardScales: cardScalesOf(state) };
 }
 
 /**

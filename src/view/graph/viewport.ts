@@ -74,6 +74,32 @@ export function centredOn(
 }
 
 /**
+ * The offset that keeps the graph still around the middle of the viewport when some
+ * nodes are replaced: the node nearest the middle that is in both arrangements stays
+ * where it is on screen. Null when they share none.
+ */
+export function heldOffset(
+  before: readonly PlacedGraphNode[],
+  after: readonly PlacedGraphNode[],
+  tf: { x: number; y: number; k: number },
+  viewport: { width: number; height: number }
+): { x: number; y: number } | null {
+  const centre = (node: PlacedGraphNode) => ({ x: node.x + node.w / 2, y: node.y + node.h / 2 });
+  const kept = new Map(after.map((node) => [`${node.kind}:${node.id}`, node]));
+  let best: { from: PlacedGraphNode; to: PlacedGraphNode; away: number } | null = null;
+  for (const from of before) {
+    const to = kept.get(`${from.kind}:${from.id}`);
+    if (!to) continue;
+    const { x, y } = centre(from);
+    const away = Math.hypot(x * tf.k + tf.x - viewport.width / 2, y * tf.k + tf.y - viewport.height / 2);
+    if (!best || away < best.away) best = { from, to, away };
+  }
+  if (!best) return null;
+  const from = centre(best.from), to = centre(best.to);
+  return { x: tf.x + (from.x - to.x) * tf.k, y: tf.y + (from.y - to.y) * tf.k };
+}
+
+/**
  * The rectangle holding an operation and the
  * cards it reads and writes, or null when the scene does not place it.
  * `fittedTransform` then fits this rectangle the way it fits the whole scene.

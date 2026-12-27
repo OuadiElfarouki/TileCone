@@ -40,7 +40,7 @@ export const operandLabelsLegible = (scale: number): boolean =>
 /** Where an operation's label sits, in CSS px: its width, and its offset from
  * the node's own top edge. Unlike a tensor name, it may be wider and taller
  * than the box it belongs to, so it carries a position rather than a width. */
-export type OpLabelPlacement = { w: number; dy: number };
+export type OpLabelPlacement = { w: number; dy: number; /** Only the count fits, not the name. */ short?: boolean };
 
 export type OverviewLabels = {
   /** CSS-px width for an enlarged tensor name, keyed by tensor id. */
@@ -91,7 +91,9 @@ export function overviewLabels(
   names: Record<string, string>,
   /** Each tensor's shape, in its longest reading, so that changing the reading
    * moves no label. A tensor without one shows its name alone. */
-  shapeTexts: Record<string, string> = {}
+  shapeTexts: Record<string, string> = {},
+  /** What an operation says where its name has no room: how many calls it hides. */
+  counts: Record<string, string> = {}
 ): OverviewLabels {
   const tensors = new Map<string, number>();
   const shapes = new Map<string, number>();
@@ -142,19 +144,17 @@ export function overviewLabels(
     const text = names[node.id];
     if (!text) return;
     const box = projected[index];
-    const w = Math.min(maxLabel, Math.max(line, text.length * char + 2));
-    const x = box.x + (box.w - w) / 2;
     // Across the node first, so a label stays on the thing it names; the gaps
     // above and below are the fallback when a neighbour is in the way.
-    for (const y of [
-      box.y + (box.h - line) / 2,
-      box.y - line - 2,
-      box.y + box.h + 2,
-    ]) {
+    const heights = [box.y + (box.h - line) / 2, box.y - line - 2, box.y + box.h + 2];
+    const tries = [text, counts[node.id]].flatMap((said, short) => said ? heights.map((y) => ({ said, y, short: short === 1 })) : []);
+    for (const { said, y, short } of tries) {
+      const w = Math.min(maxLabel, Math.max(line, said.length * char + 2));
+      const x = box.x + (box.w - w) / 2;
       const label = { x, y, w, h: line };
       if (!free(label, index)) continue;
       occupied.push(label);
-      ops.set(node.id, { w: w / scale, dy: (y - box.y) / scale });
+      ops.set(node.id, { w: w / scale, dy: (y - box.y) / scale, ...(short ? { short } : {}) });
       return;
     }
   });
