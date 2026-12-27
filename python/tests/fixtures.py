@@ -72,6 +72,27 @@ def slices(x, w):
     return nn.functional.linear(x[...][:, :, 1:3][..., ::2], w).flatten(0, 1).unsqueeze(1).squeeze(1)
 
 
+class Normalized(nn.Module):
+    """Layer norm over the last two axes, RMS norm over the last, softmax over the middle one."""
+
+    def __init__(self):
+        super().__init__()
+        self.ln = nn.LayerNorm((3, 5))
+        self.rms = nn.RMSNorm(5)
+
+    def forward(self, x):
+        return self.rms(self.ln(x)).transpose(1, 2).softmax(-1)
+
+
+def written_rms(x, gain):
+    return x * torch.rsqrt(x.float().pow(2).mean(-1, keepdim=True) + 1e-6) * gain
+
+
+def pointwise(x, y):
+    F = nn.functional
+    return torch.exp(-F.silu(x)) + torch.log(torch.sqrt(torch.abs(torch.sigmoid(F.gelu(torch.tanh(x)))))) + 2 ** x ** y
+
+
 def pair(a, b):
     return a @ b.t()
 
@@ -128,6 +149,16 @@ FIXTURES = {
     # Row 2 of the [4, 2, 5] result is x[1, 0]. Its position 1 is row 2, read at columns 0, 2 and 4.
     "slices": (slices, (torch.ones(2, 2, 4, 6), torch.ones(5, 3)),
                {"2:3,1:2,4:5": {"x": ["1:2,0:1,2:3,0:1", "1:2,0:1,2:3,2:3", "1:2,0:1,2:3,4:5"], "w": ["4:5,0:3"]}}),
+    # The result is [2, 5, 3]. The softmax needs every row and the RMS norm every column.
+    "normalized": (Normalized(), (torch.ones(2, 3, 5),),
+                   {"1:2,2:4,0:1": {"x": ["1:2,0:3,0:5"], "ln_weight": ["0:3,0:5"], "ln_bias": ["0:3,0:5"], "rms_weight": ["2:4"]}}),
+    # One batch of a norm over two axes: all of x there, but only the tile's part of the weight.
+    "norm_two_axes": (nn.LayerNorm((3, 5)), (torch.ones(2, 3, 5),),
+                      {"1:2,0:2,2:4": {"input": ["1:2,0:3,0:5"], "weight": ["0:2,2:4"], "bias": ["0:2,2:4"]}}),
+    "written_rms": (written_rms, (torch.ones(3, 5), torch.ones(5)),
+                    {"1:2,2:4": {"x": ["1:2,0:5"], "gain": ["2:4"], "scalar_1": [""], "scalar_2": [""]}}),
+    "pointwise": (pointwise, (torch.ones(3, 5), torch.ones(5)),
+                  {"1:2,2:4": {"x": ["1:2,2:4"], "y": ["2:4"], "scalar_1": [""]}}),
     # a @ b.t(): a column of the result is a row of b.
     "transposed": (pair, (torch.ones(3, 5), torch.ones(4, 5)),
                    {"0:1,2:4": {"a": ["0:1,0:5"], "b": ["2:4,0:5"]}}),

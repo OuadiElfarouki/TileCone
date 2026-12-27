@@ -1,0 +1,118 @@
+{
+  "inputs": [
+    {
+      "name": "x",
+      "role": "input",
+      "shape": [
+        2,
+        3,
+        5
+      ],
+      "dtype": "float32"
+    },
+    {
+      "name": "ln_weight",
+      "role": "parameter",
+      "shape": [
+        3,
+        5
+      ],
+      "dtype": "float32"
+    },
+    {
+      "name": "ln_bias",
+      "role": "parameter",
+      "shape": [
+        3,
+        5
+      ],
+      "dtype": "float32"
+    },
+    {
+      "name": "rms_weight",
+      "role": "parameter",
+      "shape": [
+        5
+      ],
+      "dtype": "float32"
+    }
+  ],
+  "operations": [
+    {
+      "name": "layer_norm_1",
+      "function": "layer_norm",
+      "operands": [
+        "x",
+        "ln_weight",
+        "ln_bias"
+      ],
+      "shape": [
+        2,
+        3,
+        5
+      ],
+      "dtype": "float32",
+      "line": 7
+    },
+    {
+      "name": "rms_norm_1",
+      "function": "rms_norm",
+      "operands": [
+        "layer_norm_1",
+        "rms_weight"
+      ],
+      "shape": [
+        2,
+        3,
+        5
+      ],
+      "dtype": "float32",
+      "line": 8
+    },
+    {
+      "name": "permute_dims_1",
+      "function": "permute_dims",
+      "operands": [
+        "rms_norm_1"
+      ],
+      "shape": [
+        2,
+        5,
+        3
+      ],
+      "dtype": "float32",
+      "line": 9
+    },
+    {
+      "name": "softmax_1",
+      "function": "softmax",
+      "operands": [
+        "permute_dims_1"
+      ],
+      "shape": [
+        2,
+        5,
+        3
+      ],
+      "dtype": "float32",
+      "line": 10
+    }
+  ],
+  "output": "softmax_1",
+  "tiles": {
+    "1:2,2:4,0:1": {
+      "x": [
+        "1:2,0:3,0:5"
+      ],
+      "ln_weight": [
+        "0:3,0:5"
+      ],
+      "ln_bias": [
+        "0:3,0:5"
+      ],
+      "rms_weight": [
+        "2:4"
+      ]
+    }
+  }
+}

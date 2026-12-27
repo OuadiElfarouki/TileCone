@@ -28,6 +28,11 @@ class Call:
     operands: "tuple[torch.fx.Node | Scalar | Call, ...]"
     attribute: str | None
     shape: tuple[int, ...]
+    #: An argument the DSL has no place for, which changes values but no shape, dtype or
+    #: dependency. It is reported and written in a comment.
+    omitted: str | None = None
+    #: What leaving it out does to TileCone's figures.
+    omitted_cost: str = "TileCone counts the same work with it"
 
     def written(self, names: list[str]) -> str:
         """The DSL expression, given the operands' names."""
@@ -85,8 +90,53 @@ def linear(input, weight, bias) -> Call:
     return Call("add", (product, bias), None, shape)
 
 
-def relu(self) -> Call:
-    return Call("relu", (self,), None, shape_of(self))
+def pointwise(function: str, self, omitted: str | None = None) -> Call:
+    return Call(function, (self,), None, shape_of(self), omitted)
+
+
+def gelu(self, approximate) -> Call:
+    return pointwise("gelu", self, None if approximate == "none" else f"approximate={approximate}")
+
+
+def softmax(self, dim, dtype) -> Call:
+    if dtype not in (None, torch.float32):
+        raise Rejection("ARGUMENT_UNSUPPORTED", "softmax with another dtype than its input")
+    shape = shape_of(self)
+    if not shape:
+        raise Rejection("RANK_UNSUPPORTED", "softmax of a tensor of rank 0")
+    # PyTorch fails on another axis when it runs, but captures it.
+    if not -len(shape) <= dim < len(shape):
+        raise Rejection("ARGUMENT_UNSUPPORTED", f"softmax along axis {dim} of a tensor of rank {len(shape)}")
+    return Call("softmax", (self,), f"axis={dim % len(shape)}", shape)
+
+
+def normalization(function: str, input, normalized_shape, weight, bias, eps) -> Call:
+    """Statistics over the last axes. Capture refuses a weight or bias of another shape."""
+    if bias is not None and weight is None:
+        raise Rejection("ARGUMENT_UNSUPPORTED", f"{function} with a bias and no weight", "Add the bias afterwards.")
+    shape = shape_of(input)
+    axes = list(range(len(shape) - len(normalized_shape), len(shape)))
+    # Without an epsilon in either, nothing is left out.
+    omitted = None if eps == 0 else f"eps={eps}" if eps is not None else "eps, at PyTorch's default for the dtype"
+    return Call(function, tuple(x for x in (input, weight, bias) if x is not None),
+                f"axis={axes[0] if len(axes) == 1 else axes}", shape, omitted,
+                "TileCone does not count its addition, one FLOP per normalized group")
+
+
+def returns_its_input(node: torch.fx.Node) -> bool:
+    """`x.float()` where x is float32: PyTorch returns the same tensor, not a copy."""
+    if str(node.target) != "aten.to.dtype":
+        return False
+    a = bind(node)
+    return not a["copy"] and a["memory_format"] is None and a["self"].meta["val"].dtype == a["dtype"]
+
+
+def cast(self, dtype, non_blocking, copy, memory_format) -> Call:
+    """A copy with the same dtype. Any other result dtype is reported by the check on every
+    tensor."""
+    if memory_format is not None:
+        raise Rejection("ARGUMENT_UNSUPPORTED", "a cast with a memory format")
+    return Call("identity", (self,), None, shape_of(self))
 
 
 def binary(function: str, x1, x2, alpha=1) -> Call:
@@ -198,7 +248,27 @@ MAPPINGS: dict[str, Callable[..., Call]] = {
     "aten.matmul.default": lambda node, **a: matmul(**a),
     "aten.linear.default": lambda node, **a: linear(**a),
     "aten.mm.default": lambda node, self, mat2: matmul(self, mat2),
-    "aten.relu.default": lambda node, **a: relu(**a),
+    "aten.relu.default": lambda node, self: pointwise("relu", self),
+    "aten.abs.default": lambda node, self: pointwise("abs", self),
+    "aten.neg.default": lambda node, self: pointwise("negative", self),
+    "aten.exp.default": lambda node, self: pointwise("exp", self),
+    "aten.log.default": lambda node, self: pointwise("log", self),
+    "aten.sqrt.default": lambda node, self: pointwise("sqrt", self),
+    "aten.rsqrt.default": lambda node, self: pointwise("rsqrt", self),
+    "aten.sigmoid.default": lambda node, self: pointwise("sigmoid", self),
+    "aten.tanh.default": lambda node, self: pointwise("tanh", self),
+    "aten.silu.default": lambda node, self: pointwise("silu", self),
+    "aten.gelu.default": lambda node, **a: gelu(**a),
+    "aten.pow.Tensor_Scalar": lambda node, self, exponent: binary("pow", self, exponent),
+    "aten.pow.Tensor_Tensor": lambda node, self, exponent: binary("pow", self, exponent),
+    "aten.pow.Scalar": lambda node, self, exponent: binary("pow", self, exponent),
+    "aten.softmax.int": lambda node, **a: softmax(**a),
+    # cudnn_enable selects a kernel.
+    "aten.layer_norm.default": lambda node, input, normalized_shape, weight, bias, eps, cudnn_enable:
+        normalization("layer_norm", input, normalized_shape, weight, bias, eps),
+    "aten.rms_norm.default": lambda node, input, normalized_shape, weight, eps:
+        normalization("rms_norm", input, normalized_shape, weight, None, eps),
+    "aten.to.dtype": lambda node, **a: cast(**a),
     "aten.add.Tensor": lambda node, self, other, alpha: binary("add", self, other, alpha),
     "aten.sub.Tensor": lambda node, self, other, alpha: binary("subtract", self, other, alpha),
     # `1 - x` is captured as rsub(x, 1).
@@ -242,6 +312,10 @@ MAPPINGS: dict[str, Callable[..., Call]] = {
 
 
 HINTS = {
+    "aten.to.device": "Every tensor here is on the CPU. Use x.to(torch.float32), or leave it out.",
+    "aten.type_as.default": "Every tensor here is float32, so leave it out.",
+    "aten.square.default": "Use x * x.",
+    "aten.log_softmax.int": "Use x - x.logsumexp(dim, keepdim=True).",
     "aten.expand_as.default": "Use x.expand(y.shape).",
     "aten.view_as.default": "Use x.view(y.shape).",
     "aten.reshape_as.default": "Use x.reshape(y.shape).",

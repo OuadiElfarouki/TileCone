@@ -1,0 +1,216 @@
+{
+  "inputs": [
+    {
+      "name": "x",
+      "role": "input",
+      "shape": [
+        3,
+        5
+      ],
+      "dtype": "float32"
+    },
+    {
+      "name": "y",
+      "role": "input",
+      "shape": [
+        5
+      ],
+      "dtype": "float32"
+    },
+    {
+      "name": "scalar_1",
+      "role": "scalar",
+      "shape": [],
+      "dtype": "float32"
+    }
+  ],
+  "operations": [
+    {
+      "name": "silu_1",
+      "function": "silu",
+      "operands": [
+        "x"
+      ],
+      "shape": [
+        3,
+        5
+      ],
+      "dtype": "float32",
+      "line": 5
+    },
+    {
+      "name": "negative_1",
+      "function": "negative",
+      "operands": [
+        "silu_1"
+      ],
+      "shape": [
+        3,
+        5
+      ],
+      "dtype": "float32",
+      "line": 6
+    },
+    {
+      "name": "exp_1",
+      "function": "exp",
+      "operands": [
+        "negative_1"
+      ],
+      "shape": [
+        3,
+        5
+      ],
+      "dtype": "float32",
+      "line": 7
+    },
+    {
+      "name": "tanh_1",
+      "function": "tanh",
+      "operands": [
+        "x"
+      ],
+      "shape": [
+        3,
+        5
+      ],
+      "dtype": "float32",
+      "line": 8
+    },
+    {
+      "name": "gelu_1",
+      "function": "gelu",
+      "operands": [
+        "tanh_1"
+      ],
+      "shape": [
+        3,
+        5
+      ],
+      "dtype": "float32",
+      "line": 9
+    },
+    {
+      "name": "sigmoid_1",
+      "function": "sigmoid",
+      "operands": [
+        "gelu_1"
+      ],
+      "shape": [
+        3,
+        5
+      ],
+      "dtype": "float32",
+      "line": 10
+    },
+    {
+      "name": "abs_1",
+      "function": "abs",
+      "operands": [
+        "sigmoid_1"
+      ],
+      "shape": [
+        3,
+        5
+      ],
+      "dtype": "float32",
+      "line": 11
+    },
+    {
+      "name": "sqrt_1",
+      "function": "sqrt",
+      "operands": [
+        "abs_1"
+      ],
+      "shape": [
+        3,
+        5
+      ],
+      "dtype": "float32",
+      "line": 12
+    },
+    {
+      "name": "log_1",
+      "function": "log",
+      "operands": [
+        "sqrt_1"
+      ],
+      "shape": [
+        3,
+        5
+      ],
+      "dtype": "float32",
+      "line": 13
+    },
+    {
+      "name": "add_1",
+      "function": "add",
+      "operands": [
+        "exp_1",
+        "log_1"
+      ],
+      "shape": [
+        3,
+        5
+      ],
+      "dtype": "float32",
+      "line": 14
+    },
+    {
+      "name": "pow_1",
+      "function": "pow",
+      "operands": [
+        "x",
+        "y"
+      ],
+      "shape": [
+        3,
+        5
+      ],
+      "dtype": "float32",
+      "line": 15
+    },
+    {
+      "name": "pow_2",
+      "function": "pow",
+      "operands": [
+        "scalar_1",
+        "pow_1"
+      ],
+      "shape": [
+        3,
+        5
+      ],
+      "dtype": "float32",
+      "line": 16
+    },
+    {
+      "name": "add_2",
+      "function": "add",
+      "operands": [
+        "add_1",
+        "pow_2"
+      ],
+      "shape": [
+        3,
+        5
+      ],
+      "dtype": "float32",
+      "line": 17
+    }
+  ],
+  "output": "add_2",
+  "tiles": {
+    "1:2,2:4": {
+      "x": [
+        "1:2,2:4"
+      ],
+      "y": [
+        "2:4"
+      ],
+      "scalar_1": [
+        ""
+      ]
+    }
+  }
+}

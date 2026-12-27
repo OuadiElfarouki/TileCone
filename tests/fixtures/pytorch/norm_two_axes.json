@@ -1,0 +1,64 @@
+{
+  "inputs": [
+    {
+      "name": "input",
+      "role": "input",
+      "shape": [
+        2,
+        3,
+        5
+      ],
+      "dtype": "float32"
+    },
+    {
+      "name": "weight",
+      "role": "parameter",
+      "shape": [
+        3,
+        5
+      ],
+      "dtype": "float32"
+    },
+    {
+      "name": "bias",
+      "role": "parameter",
+      "shape": [
+        3,
+        5
+      ],
+      "dtype": "float32"
+    }
+  ],
+  "operations": [
+    {
+      "name": "layer_norm_1",
+      "function": "layer_norm",
+      "operands": [
+        "input",
+        "weight",
+        "bias"
+      ],
+      "shape": [
+        2,
+        3,
+        5
+      ],
+      "dtype": "float32",
+      "line": 6
+    }
+  ],
+  "output": "layer_norm_1",
+  "tiles": {
+    "1:2,0:2,2:4": {
+      "input": [
+        "1:2,0:3,0:5"
+      ],
+      "weight": [
+        "0:2,2:4"
+      ],
+      "bias": [
+        "0:2,2:4"
+      ]
+    }
+  }
+}
