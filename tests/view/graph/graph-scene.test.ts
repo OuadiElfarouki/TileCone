@@ -65,6 +65,7 @@ describe("structural graph layout", () => {
 
 describe("live graph scene projection", () => {
   const base: BaseGraphLayout = {
+    direction: "LR",
     nodes: [
       { id: "X", kind: "tensor", x: 20, y: 30, w: 100, h: 60 },
       { id: "op", kind: "op", x: 200, y: 45, w: 64, h: 30 },
@@ -180,5 +181,44 @@ describe("connectors end on a card's grid", () => {
     const x = scene.nodes.find((node) => node.id === "X")!;
     const [sx] = start(scene.edges.find((e) => e.from === "t:X")!.path);
     expect(sx).toBeCloseTo(x.x + resized.port.x + resized.port.w, 6);
+  });
+});
+
+describe("layout direction", () => {
+  /** X through `length` unary operations: one long row, or one long column. */
+  const chain = (length: number) => resolveGraph(G({ X: [4] },
+    Array.from({ length }, (_, i) => [`n${i}`, "identity", [i ? `T${i - 1}` : "X"], [`T${i}`]])));
+  const size = (w: number, h: number) => () => ({ w, h });
+
+  it("stays left to right while that is readable", () =>
+    expect(buildBaseGraphLayout(chain(2), measure).direction).toBe("LR"));
+
+  it("turns a long row of flat cards downwards", () => {
+    const layout = buildBaseGraphLayout(chain(6), size(200, 30));
+    expect(layout.direction).toBe("TB");
+    expect(layout.height).toBeGreaterThan(layout.width);
+  });
+
+  it("does not turn a graph that gains little by it", () =>
+    // Square cards make the column nearly as long as the row, on a canvas nearly square.
+    expect(buildBaseGraphLayout(chain(6), size(200, 200)).direction).toBe("LR"));
+
+  it("keeps a direction it is given", () => {
+    expect(buildBaseGraphLayout(chain(6), size(200, 30), "LR").direction).toBe("LR");
+    expect(buildBaseGraphLayout(chain(2), measure, "TB").direction).toBe("TB");
+  });
+
+  it("enters every node from above when laid out downwards, however far to the side", () => {
+    const resolved = resolveGraph(G({ A: [4, 4], B: [4, 4], C: [4, 4] },
+      [["s", "elementwise", ["A", "B", "C"], ["Y"], { fn: "add" }]]));
+    const layout = buildBaseGraphLayout(resolved, size(400, 40), "TB");
+    const { nodes, edges } = buildGraphScene(layout, {});
+    const bottom = (id: string) => { const n = nodes.find((node) => node.id === id)!; return n.y + n.h; };
+    const op = nodes.find((node) => node.id === "s")!;
+    for (const edge of edges.filter((e) => e.to === "n:s")) {
+      const ends = edge.path.match(/-?[\d.]+/g)!.map(Number);
+      expect(ends[1]).toBeCloseTo(bottom(edge.tensorId), 0);
+      expect(ends[7]).toBeCloseTo(op.y, 0);
+    }
   });
 });

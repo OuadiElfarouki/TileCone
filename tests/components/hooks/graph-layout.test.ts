@@ -14,7 +14,7 @@ describe("graph layout render", () => {
     vi.stubGlobal("Worker", class {});
     const layout = vi.spyOn(jobs, "layoutArtifact").mockImplementation(() => { throw new Error("layout on UI thread"); });
     function Probe() {
-      const state = useGraphLayout(resolved, artifact.layout, 42, artifact.graphPx, { X: { axes: [0, 1] } });
+      const state = useGraphLayout(resolved, artifact.layout, 42, artifact.graphPx, { X: { axes: [0, 1] } }, null);
       expect(state.layout).toBe(artifact.layout);
       expect(state.pending).toBe(true);
       return null;
@@ -30,7 +30,7 @@ describe("graph layout render", () => {
     vi.stubGlobal("Worker", undefined);
     const seen: ReturnType<typeof useGraphLayout>[] = [];
     function Probe({ layout }: { layout: typeof artifact.layout | null }) {
-      seen.push(useGraphLayout(resolved, layout, null, artifact.graphPx, {}));
+      seen.push(useGraphLayout(resolved, layout, null, artifact.graphPx, {}, null));
       return null;
     }
     renderToStaticMarkup(createElement(Probe, { layout: null }));

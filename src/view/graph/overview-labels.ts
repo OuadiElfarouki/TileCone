@@ -19,6 +19,16 @@ const FONT_PX = 10;
  * at the 10px counter-scaled size both label kinds render at. */
 const CHAR_PX = 10;
 const MAX_LABEL_PX = 180;
+/** The same budget for a name and shape on two lines, close to their real width:
+ * a budget as generous as `CHAR_PX` would leave most shapes out. */
+const TWO_LINE_CHAR_PX = 6.6;
+/** The header's own height on a card, and with the line naming the hidden axes. */
+const HEADER_PX = 24;
+const HEADER_WITH_AXES_PX = 48;
+/** Font size of that line, `--t-micro`. */
+const AXES_FONT_PX = 9.5;
+/** Air between an enlarged label and what is under it. */
+const LABEL_GAP_PX = 3;
 
 /** The scale an overview label is counter-scaled by at view scale `scale`. */
 export const overviewTextScale = (scale: number): number => Math.max(scale, LABEL_FLOOR_SCALE);
@@ -35,16 +45,35 @@ export type OpLabelPlacement = { w: number; dy: number };
 export type OverviewLabels = {
   /** CSS-px width for an enlarged tensor name, keyed by tensor id. */
   tensors: Map<string, number>;
+  /** Tensors whose shape is shown under the name, with the bottom of the pair in
+   * CSS px from the card's top edge. Their width is in `tensors`. */
+  shapes: Map<string, number>;
   /** Placement for an enlarged operation label, keyed by node id. */
   ops: Map<string, OpLabelPlacement>;
 };
+
+/**
+ * Where a name and shape on two lines end, in CSS px from the card's top edge.
+ * They take the place of the line naming the hidden axes once that line is too
+ * small to read, and sit above it, and above any slider, otherwise.
+ */
+function labelBottom({ port }: PlacedGraphNode, scale: number): number {
+  const top = port?.y ?? HEADER_PX;
+  const covers = top === HEADER_WITH_AXES_PX && AXES_FONT_PX * scale < MIN_LEGIBLE_PX;
+  return (covers ? top : HEADER_PX) - LABEL_GAP_PX;
+}
+
+/** Whether a label ending at `bottom` stands where the hidden axes are named. */
+export const coversAxesLine = (bottom: number | undefined): boolean =>
+  bottom !== undefined && bottom > HEADER_PX;
 
 /**
  * Counter-scaled labels for a zoomed-out view, placed so none overlaps a node
  * or another label. Presentation only, with no Dagre relayout.
  *
  * Tensor names borrow the free space above their own header and never exceed
- * their card. Operation labels have no such space: a node box is sized for its
+ * their card. Where there is room for two lines, the shape goes under the name,
+ * and the pair may be wider than the card. Operation labels have no such space: a node box is sized for its
  * label at scale 1, so a label counter-scaled to stay legible at 20% needs
  * roughly five times the width the box reserves. They are therefore allowed to
  * extend past their box into the gaps between ranks, and are dropped when
@@ -59,13 +88,17 @@ export type OverviewLabels = {
 export function overviewLabels(
   nodes: PlacedGraphNode[],
   scale: number,
-  names: Record<string, string>
+  names: Record<string, string>,
+  /** Each tensor's shape, in its longest reading, so that changing the reading
+   * moves no label. A tensor without one shows its name alone. */
+  shapeTexts: Record<string, string> = {}
 ): OverviewLabels {
   const tensors = new Map<string, number>();
+  const shapes = new Map<string, number>();
   const ops = new Map<string, OpLabelPlacement>();
-  if (scale >= OVERVIEW_SCALE) return { tensors, ops };
+  if (scale >= OVERVIEW_SCALE) return { tensors, shapes, ops };
   const shrink = scale / overviewTextScale(scale);
-  if (FONT_PX * shrink < MIN_LEGIBLE_PX) return { tensors, ops };
+  if (FONT_PX * shrink < MIN_LEGIBLE_PX) return { tensors, shapes, ops };
   const line = LINE_PX * shrink;
   const char = CHAR_PX * shrink;
   const maxLabel = MAX_LABEL_PX * shrink;
@@ -83,6 +116,19 @@ export function overviewLabels(
   nodes.forEach((node, index) => {
     if (node.kind !== "tensor") return;
     const card = projected[index];
+    const shape = shapeTexts[node.id];
+    if (shape) {
+      const chars = Math.max(names[node.id]?.length ?? 1, shape.length);
+      const w = Math.min(maxLabel, chars * TWO_LINE_CHAR_PX * shrink + 4);
+      const bottom = labelBottom(node, scale);
+      const label = { x: card.x + (card.w - w) / 2, y: card.y + bottom * scale - 2 * line, w, h: 2 * line };
+      if (free(label, index)) {
+        occupied.push(label);
+        tensors.set(node.id, w / scale);
+        shapes.set(node.id, bottom);
+        return;
+      }
+    }
     const w = Math.min(maxLabel, card.w, Math.max(line, (names[node.id]?.length ?? 1) * char + 2));
     if (w < FONT_PX * shrink) return;
     const label = { x: card.x + (card.w - w) / 2, y: card.y + 17 * scale - line, w, h: line };
@@ -113,5 +159,5 @@ export function overviewLabels(
     }
   });
 
-  return { tensors, ops };
+  return { tensors, shapes, ops };
 }

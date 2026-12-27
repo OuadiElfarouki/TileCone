@@ -2,7 +2,7 @@ import { Box } from "../core/region";
 import { AxisMode } from "../view/tensor/shape-label";
 import { isViewCfg, type ViewCfg } from "../view/tensor/tensor-view";
 import { isGridTile } from "../view/tensor/tiling";
-import { nodeKey, readNodeKey } from "../view/graph/graph-scene";
+import { type LayoutDirection, nodeKey, readNodeKey } from "../view/graph/graph-scene";
 import { Direction, InspectorTab, MAX_NODE_OFFSET } from "../view/workspace";
 import type { DType } from "../core/dtypes";
 import type { StepSpec, TaskRef } from "../core/plan/plan";
@@ -40,6 +40,9 @@ export type WorkspaceLink = {
    * scene node key. Links written before operations could move carry bare
    * tensor ids, which `decodeWorkspace` reads as the `t:` keys they were. */
   pos?: Record<string, [number, number]>;
+  /** The direction the graph is laid out in, which `pos` displaces. Links written
+   * before there was a choice carry none: with moved cards they are left to right. */
+  flow?: LayoutDirection;
   /** Missing entries use the default projected view at index zero. */
   views?: Record<string, ViewCfg>;
   /**
@@ -223,6 +226,8 @@ export function parseWorkspaceLink(value: unknown): WorkspaceLink | null {
       ) as Record<string, [number, number]>;
     }
 
+    if (raw.flow !== undefined && raw.flow !== "LR" && raw.flow !== "TB") return null;
+
     let views: WorkspaceLink["views"];
     if (raw.views !== undefined) {
       if (!raw.views || typeof raw.views !== "object" || Array.isArray(raw.views)) return null;
@@ -290,6 +295,7 @@ export function parseWorkspaceLink(value: unknown): WorkspaceLink | null {
       snap,
       axes,
       ...(pos ? { pos } : {}),
+      ...(raw.flow ? { flow: raw.flow } : {}),
       ...(views ? { views } : {}),
       sel,
       ...(raw.plan ? { plan: raw.plan } : {}),
@@ -417,6 +423,7 @@ export function workspaceToLink(state: State): WorkspaceLink {
     views: Object.fromEntries(Object.entries(state.viewCfgs).filter(([, cfg]) =>
       !cfg.projection || !!cfg.tile || !!cfg.axes || cfg.scale !== undefined || cfg.sliders.some((v) => v !== 0))),
     pos: Object.fromEntries(Object.entries(state.nodeOffsets).map(([id, { dx, dy }]) => [id, [dx, dy]])),
+    ...(state.layoutDirection ? { flow: state.layoutDirection } : {}),
     sel: selectionToLink(state.selection),
     ...planToLink(state),
   };
@@ -428,6 +435,7 @@ export function linkToRestore(link: WorkspaceLink): WorkspaceRestore {
     gridTile: link.grid ?? null, ...(link.gridAxes ? { axisTiles: link.gridAxes } : {}), snapToGrid: link.snap !== false, axisMode: link.axes ?? "numeric",
     viewCfgs: link.views,
     nodeOffsets: Object.fromEntries(Object.entries(link.pos ?? {}).map(([id, [dx, dy]]) => [id, { dx, dy }])),
+    ...(link.flow ? { layoutDirection: link.flow } : Object.keys(link.pos ?? {}).length ? { layoutDirection: "LR" as const } : {}),
     parts: link.sel?.map((p) => ({
       tensorId: p.t,
       box: p.box.map(([lo, hi]) => ({ lo, hi })),

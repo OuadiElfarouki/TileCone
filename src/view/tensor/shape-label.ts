@@ -57,6 +57,12 @@ export function symbolicExtentLabel(tensor: ResolvedTensor): string {
   }).join(" × ")}]`;
 }
 
+/** The longest text a tensor's shape can read as on its card. Room is measured with
+ * it, so that switching readings moves nothing. */
+export const longestShapeLabel = (tensor: ResolvedTensor): string =>
+  [shapeLabel(tensor, "numeric"), shapeLabel(tensor, "symbolic")]
+    .reduce((longest, label) => (label.length > longest.length ? label : longest));
+
 /**
  * The readings worth listing in a tensor's details, most semantic first.
  *

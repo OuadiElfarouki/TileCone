@@ -73,6 +73,7 @@ export const layoutActions = (set: SetState, get: GetState): Pick<
   | "commitNodeMove"
   | "resetNodeLayout"
   | "carryPlacement"
+  | "setLayoutDirection"
   | "setResizingTensor"
   | "setCardScale"
   | "commitCardResize"
@@ -178,6 +179,10 @@ export const layoutActions = (set: SetState, get: GetState): Pick<
   },
 
   carryPlacement: (offsets) => set({ nodeOffsets: idRecord(offsets), placementCarry: false }),
+
+  setLayoutDirection: (direction) => {
+    if (get().layoutDirection !== direction) set({ layoutDirection: direction });
+  },
 
   resetNodeLayout: () => {
     const { nodeOffsets } = get();

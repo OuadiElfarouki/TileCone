@@ -37,7 +37,11 @@ export type RoutedGraphEdge = GraphLink & {
   operandLabel?: { text: string; x: number; y: number };
 };
 
+/** Which way values travel: left to right, or top to bottom. */
+export type LayoutDirection = "LR" | "TB";
+
 export type BaseGraphLayout = {
+  direction: LayoutDirection;
   nodes: PlacedGraphNode[];
   links: GraphLink[];
   width: number;
@@ -114,8 +118,9 @@ export function buildGraphScene(
     // short tensor's connector stopping short of the grid it belongs to.
     const a = anchorRect(from);
     const b = anchorRect(to);
-    const spacing = fanSpacing(a, b, count);
-    const curve = curvedEdge(a, b, (slot - (count - 1) / 2) * spacing);
+    const down = base.direction === "TB";
+    const spacing = fanSpacing(a, b, count, down);
+    const curve = curvedEdge(a, b, (slot - (count - 1) / 2) * spacing, down);
     edges.push({
       ...link,
       key: `${pairKey}#${slot}`,

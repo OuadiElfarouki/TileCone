@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  coversAxesLine,
   LABEL_FLOOR_SCALE,
   operandLabelsLegible,
   overviewLabels,
@@ -98,4 +99,34 @@ describe("bounded label growth", () => {
     expect(operandLabelsLegible(0.6)).toBe(true);
     expect(operandLabelsLegible(0.3)).toBe(false);
   });
+});
+
+describe("shapes under overview names", () => {
+  const withAxes = (id: string, x: number, y: number, port = 48): PlacedGraphNode =>
+    ({ ...card(id, x, y, 120), port: { x: 0, y: port, w: 120, h: 100 } });
+  const label = (nodes: PlacedGraphNode[], scale: number) =>
+    overviewLabels(nodes, scale, { A: "permute_dims_1", B: "B" }, { A: "[2 × 4 × 16 × 16]" });
+
+  it("shows the shape, wider than the card where there is room", () => {
+    const { tensors, shapes } = label([withAxes("A", 0, 0)], 0.34);
+    expect(shapes.has("A")).toBe(true);
+    expect(tensors.get("A")!).toBeGreaterThan(120);
+  });
+
+  it("falls back to the name alone beside a neighbour", () => {
+    const { tensors, shapes } = label([withAxes("A", 0, 0), card("B", 130, 0)], 0.34);
+    expect(shapes.has("A")).toBe(false);
+    expect(tensors.has("A")).toBe(true);
+  });
+
+  it("covers the hidden axes only once they are too small to read", () => {
+    const covers = (scale: number, port?: number) => coversAxesLine(label([withAxes("A", 0, 0, port)], scale).shapes.get("A"));
+    expect(covers(0.4)).toBe(true);
+    expect(covers(0.6)).toBe(false);
+    // A slider row under the line stays reachable at any scale.
+    expect(covers(0.4, 68)).toBe(false);
+  });
+
+  it("leaves both out at a readable scale", () =>
+    expect(label([withAxes("A", 0, 0)], 0.8).shapes.size).toBe(0));
 });

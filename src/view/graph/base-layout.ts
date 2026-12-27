@@ -6,21 +6,57 @@ import type { ResolvedGraph, ResolvedTensor } from "../../core/graph";
 import { opCallLabel } from "../../core/ops/index";
 import { operandPosition } from "../../core/ops/kinds";
 import type { Rect } from "./graph-geometry";
-import type { BaseGraphLayout, GraphLink, PlacedGraphNode } from "./graph-scene";
+import type { BaseGraphLayout, GraphLink, LayoutDirection, PlacedGraphNode } from "./graph-scene";
+import { fittedTransform } from "./viewport";
 
 export type TensorMeasure = (tensor: ResolvedTensor) => Pick<Rect, "w" | "h"> & { port?: Rect };
 
 /**
- * Run structural graph layout exactly once for a resolved graph and a tensor
- * measurement policy. Query results, highlighting, viewport state, and user
- * offsets are deliberately absent from this contract.
+ * The canvas a direction is chosen for: the room between the bars at 1440x900 with
+ * both panels open. It is fixed, so a graph has one layout whatever the window and
+ * the panels do.
+ */
+const REFERENCE_CANVAS = { width: 810, height: 781 };
+/** A graph that fits this well left to right is not laid out the other way. */
+const READABLE_FIT = 0.75;
+/** How much larger a graph has to fit top to bottom to be laid out that way. */
+const DOWN_GAIN = 1.15;
+
+/** Between ranks (`ranksep`) and between neighbours in one (`nodesep`). Top to
+ * bottom, a card's zoomed-out name and shape need room above it and beside it. */
+const SPACING = {
+  LR: { nodesep: 26, ranksep: 46 },
+  TB: { nodesep: 80, ranksep: 40 },
+};
+
+const fit = ({ width, height }: BaseGraphLayout): number =>
+  fittedTransform({ left: 0, top: 0, width, height }, REFERENCE_CANVAS).k;
+
+/**
+ * Run structural graph layout for a resolved graph and a tensor measurement
+ * policy, in `direction` or, without one, in the direction that fits better.
+ * Query results, highlighting, viewport state, and user offsets are deliberately
+ * absent from this contract.
  */
 export function buildBaseGraphLayout(
   resolved: ResolvedGraph,
-  measureTensor: TensorMeasure
+  measureTensor: TensorMeasure,
+  direction?: LayoutDirection
+): BaseGraphLayout {
+  if (direction) return layoutAlong(resolved, measureTensor, direction);
+  const across = layoutAlong(resolved, measureTensor, "LR");
+  if (fit(across) >= READABLE_FIT) return across;
+  const down = layoutAlong(resolved, measureTensor, "TB");
+  return fit(down) >= DOWN_GAIN * fit(across) ? down : across;
+}
+
+function layoutAlong(
+  resolved: ResolvedGraph,
+  measureTensor: TensorMeasure,
+  direction: LayoutDirection
 ): BaseGraphLayout {
   const graph = new dagre.graphlib.Graph();
-  graph.setGraph({ rankdir: "LR", nodesep: 26, ranksep: 46, marginx: 20, marginy: 20 });
+  graph.setGraph({ rankdir: direction, ...SPACING[direction], marginx: 20, marginy: 20 });
   graph.setDefaultEdgeLabel(() => ({}));
 
   const ports = new Map<string, Rect>();
@@ -80,6 +116,7 @@ export function buildBaseGraphLayout(
 
   const bounds = graph.graph();
   return {
+    direction,
     nodes,
     links,
     width: bounds.width ?? 800,

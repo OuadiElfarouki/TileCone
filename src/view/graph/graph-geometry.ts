@@ -92,16 +92,24 @@ export type Cubic = [Point, Point, Point, Point];
 /** Widest a fan will spread its anchors, however much room the sides offer. */
 export const EDGE_FAN_MAX_PX = 14;
 
-/** True when the connector leaves and arrives on vertical (left/right) sides. */
-function edgeIsHorizontal(from: Rect, to: Rect): boolean {
+/** Shortest handle a connector's end keeps, so that it leaves its side squarely. */
+const MIN_BEND = 32;
+/** The same between the ranks of a top-to-bottom layout, which are 40px apart. */
+const MIN_BEND_DOWN = 12;
+
+/** True when the connector leaves and arrives on vertical (left/right) sides. In
+ * a top-to-bottom layout (`down`) a node wholly below the other is entered from
+ * above, however far to the side it is. */
+function edgeIsHorizontal(from: Rect, to: Rect, down: boolean): boolean {
+  if (down && to.y >= from.y + from.h) return false;
   const dx = to.x + to.w / 2 - (from.x + from.w / 2);
   const dy = to.y + to.h / 2 - (from.y + from.h / 2);
   return Math.abs(dx) >= Math.abs(dy) * 0.55;
 }
 
 /** Half the travel an anchor has along its facing side, minus a corner margin. */
-function fanRoom(from: Rect, to: Rect): number {
-  const side = edgeIsHorizontal(from, to)
+function fanRoom(from: Rect, to: Rect, down: boolean): number {
+  const side = edgeIsHorizontal(from, to, down)
     ? Math.min(from.h, to.h)
     : Math.min(from.w, to.w);
   return Math.max(0, side / 2 - 3);
@@ -117,9 +125,9 @@ function fanRoom(from: Rect, to: Rect): number {
  * limit and there is several times more of it. Deriving the spacing lets each
  * bundle be as legible as its own geometry permits.
  */
-export function fanSpacing(from: Rect, to: Rect, count: number): number {
+export function fanSpacing(from: Rect, to: Rect, count: number, down = false): number {
   if (count <= 1) return 0;
-  return Math.min(EDGE_FAN_MAX_PX, (2 * fanRoom(from, to)) / (count - 1));
+  return Math.min(EDGE_FAN_MAX_PX, (2 * fanRoom(from, to, down)) / (count - 1));
 }
 
 /** Keep a fanned anchor on the side it belongs to, never past its corners. */
@@ -139,18 +147,18 @@ function clampLateral(lateral: number, from: number, to: number): number {
  * Fanning is a lateral offset rather than a difference in bend so the lines
  * stay parallel and read as a bundle, in operand order.
  */
-export function curvedEdge(from: Rect, to: Rect, lateral = 0): Cubic {
+export function curvedEdge(from: Rect, to: Rect, lateral = 0, down = false): Cubic {
   const fc = { x: from.x + from.w / 2, y: from.y + from.h / 2 };
   const tc = { x: to.x + to.w / 2, y: to.y + to.h / 2 };
   const dx = tc.x - fc.x;
   const dy = tc.y - fc.y;
 
-  if (Math.abs(dx) >= Math.abs(dy) * 0.55) {
+  if (edgeIsHorizontal(from, to, down)) {
     const sign = dx >= 0 ? 1 : -1;
     const off = clampLateral(lateral, from.h, to.h);
     const start = { x: sign > 0 ? from.x + from.w : from.x, y: fc.y + off };
     const end = { x: sign > 0 ? to.x : to.x + to.w, y: tc.y + off };
-    const bend = Math.max(32, Math.abs(end.x - start.x) * 0.42);
+    const bend = Math.max(MIN_BEND, Math.abs(end.x - start.x) * 0.42);
     return [
       start,
       { x: start.x + sign * bend, y: start.y },
@@ -163,7 +171,7 @@ export function curvedEdge(from: Rect, to: Rect, lateral = 0): Cubic {
   const off = clampLateral(lateral, from.w, to.w);
   const start = { x: fc.x + off, y: sign > 0 ? from.y + from.h : from.y };
   const end = { x: tc.x + off, y: sign > 0 ? to.y : to.y + to.h };
-  const bend = Math.max(32, Math.abs(end.y - start.y) * 0.42);
+  const bend = Math.max(down ? MIN_BEND_DOWN : MIN_BEND, Math.abs(end.y - start.y) * 0.42);
   return [
     start,
     { x: start.x, y: start.y + sign * bend },

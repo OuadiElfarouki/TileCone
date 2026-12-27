@@ -4,7 +4,7 @@ import { ResolvedTensor } from "../../core/graph";
 import { elementCount } from "../../core/shapes";
 import { useStore } from "../../state/store";
 import { formatBytes } from "../../view/format";
-import { OVERVIEW_SCALE, overviewTextScale } from "../../view/graph/overview-labels";
+import { coversAxesLine, OVERVIEW_SCALE, overviewTextScale } from "../../view/graph/overview-labels";
 import type { MenuHandlers } from "../../view/menu";
 import { viewTags } from "../../view/tensor/card-size";
 import { DECK_ROOM_PX, DECK_STEP_PX, deckSheets } from "../../view/tensor/deck";
@@ -40,6 +40,7 @@ function TensorCardView({
   renderScale = 1,
   viewScale = 1,
   overviewWidth,
+  overviewBottom,
   rasterize = true,
   rasterPixels,
   crowded = false,
@@ -51,6 +52,8 @@ function TensorCardView({
   renderScale?: number;
   viewScale?: number;
   overviewWidth?: number;
+  /** Set where the enlarged label includes the shape: where the two lines end. */
+  overviewBottom?: number;
   rasterize?: boolean;
   rasterPixels?: number;
   /** The card overlaps another node, so making room is offered. */
@@ -208,6 +211,34 @@ function TensorCardView({
     ...cardGridMenu(rank > 0, !!ownTile, planView),
     { kind: "separator" as const },
     ...cardDisplayMenu(shape, cfg, graphPx, movable, resizing, crowded, !!onMakeRoom)];
+  /* The shading is scaled to this lens's own largest count, so the
+   card states that count: two tiles' strongest shades can stand for
+   8 uses and for 64. */
+  const lensBadge = lens && (
+    <span
+      className="tc-lens"
+      title={`shaded by how many outputs use each element, 0 to ${lens.max}${lens.exact ? "" : " (upper bounds)"}; the strongest shade is this lens's largest count, so compare the numbers across tiles, not the shades`}
+    >
+      uses {lens.exact ? "" : "≤"}{lens.min === lens.max ? lens.max : `${lens.min}–${lens.max}`}
+      <button
+        type="button"
+        aria-label={`clear the reuse shading on ${tensor.name}`}
+        title="clear the reuse shading (Esc)"
+        onClick={() => setReuseLens(null)}
+      >
+        ×
+      </button>
+    </span>
+  );
+  const approxMark = approximation.approximate && (
+    <span
+      className="tc-approx"
+      title={`over-approximation: ${approximation.reasons.join(", ") || "conservative bound"}`}
+      aria-label="highlight is a conservative over-approximation"
+    >
+      ≈
+    </span>
+  );
   return (
     <div
       className={`tensor-card${isSelected ? " selected" : ""}${settingUp ? " setting-up" : ""}${viewScale < OVERVIEW_SCALE ? " overview" : ""}`}
@@ -230,8 +261,17 @@ function TensorCardView({
           grid below should be read: where the tensor comes from, and whether its
           highlight is exact. */}
       <div className="tc-header">
-        <span className={`tc-name-wrap${overviewWidth ? " overview-name" : ""}`} style={overviewWidth ? { width: overviewWidth } : undefined}>
-          <span className="tc-name" tabIndex={0} title={overviewWidth ? tensor.name : undefined}>{tensor.name}</span>
+        <span
+          className={`tc-name-wrap${overviewWidth ? " overview-name" : ""}${overviewBottom !== undefined ? " with-shape" : lens ? " over-lens" : ""}`}
+          style={overviewWidth ? { width: overviewWidth, top: overviewBottom } : undefined}
+        >
+          <span className="tc-name-line">
+            <span className="tc-name" tabIndex={0} title={overviewWidth ? tensor.name : undefined}>{tensor.name}</span>
+            {/* The enlarged name would cover a mark left at the card's corner. */}
+            {overviewWidth && approxMark}
+          </span>
+          {/* The lens's count takes the second line while its shading is on. */}
+          {overviewBottom !== undefined && (lensBadge || <span className="tc-shape">{shownShape}</span>)}
           <span className="tc-info" role="tooltip">
             {shapeReadings(tensor).map((reading) => (
               <React.Fragment key={reading.label}>
@@ -242,38 +282,12 @@ function TensorCardView({
             <span>size</span><b>{formatBytes(totalBytes)}</b>
           </span>
         </span>
-        <span className="tc-shape">{shownShape}</span>
+        {overviewBottom === undefined && <span className="tc-shape">{shownShape}</span>}
         {roleTag && <span className="tc-role">{roleTag}</span>}
-        {/* The shading is scaled to this lens's own largest count, so the
-            card states that count: two tiles' strongest shades can stand for
-            8 uses and for 64. */}
-        {lens && (
-          <span
-            className="tc-lens"
-            title={`shaded by how many outputs use each element, 0 to ${lens.max}${lens.exact ? "" : " (upper bounds)"}; the strongest shade is this lens's largest count, so compare the numbers across tiles, not the shades`}
-          >
-            uses {lens.exact ? "" : "≤"}{lens.min === lens.max ? lens.max : `${lens.min}–${lens.max}`}
-            <button
-              type="button"
-              aria-label={`clear the reuse shading on ${tensor.name}`}
-              title="clear the reuse shading (Esc)"
-              onClick={() => setReuseLens(null)}
-            >
-              ×
-            </button>
-          </span>
-        )}
-        {approximation.approximate && (
-          <span
-            className="tc-approx"
-            title={`over-approximation: ${approximation.reasons.join(", ") || "conservative bound"}`}
-            aria-label="highlight is a conservative over-approximation"
-          >
-            ≈
-          </span>
-        )}
+        {overviewBottom === undefined && lensBadge}
+        {!overviewWidth && approxMark}
       </div>
-      {(tags.hidden || tags.plane) && (
+      {(tags.hidden || tags.plane) && !coversAxesLine(overviewBottom) && (
         <div className="tc-axes">
           {/* How the card reads the axes it does not draw is always stated,
               so a union, a slice and an unfolded strip cannot be mistaken for

@@ -3,7 +3,7 @@ import type { PlanReport } from "../core/plan/interfaces";
 import type { TaskRef } from "../core/plan/plan";
 import type { FamilyReplay } from "../core/plan/replay";
 import type { Sweep, SweepOptions } from "../core/plan/sweep";
-import type { BaseGraphLayout } from "../view/graph/graph-scene";
+import type { BaseGraphLayout, LayoutDirection } from "../view/graph/graph-scene";
 import type { CardShapeView } from "../view/tensor/card-size";
 import type {
   AnalysisRequest,
@@ -178,11 +178,12 @@ export async function layoutInWorker(args: {
   graph: ResolvedGraph;
   graphPx: number;
   views: Record<string, CardShapeView>;
+  direction?: LayoutDirection;
 }): Promise<BaseGraphLayout> {
   cancelPending(layoutLane, "graph layout");
   const response = await send(layoutLane, {
     kind: "layout", ...graphForLane(layoutLane, args.graphId, args.graph),
-    graphPx: args.graphPx, views: args.views,
+    graphPx: args.graphPx, views: args.views, direction: args.direction,
   });
   if (response.kind !== "layout") throw new Error("analysis worker returned the wrong response");
   return response.result;
@@ -206,9 +207,9 @@ function takeQueryLane(
 
 /** A compile-lane build; the store passes a build it installs to
  * `adoptCompiledGraph`. A later compile supersedes this one. */
-export async function compileInWorker(source: string): Promise<CompileJobResult> {
+export async function compileInWorker(source: string, direction?: LayoutDirection): Promise<CompileJobResult> {
   cancelPending(compileLane, "compilation");
-  const response = await send(compileLane, { kind: "compile", source });
+  const response = await send(compileLane, { kind: "compile", source, direction });
   if (response.kind !== "compile") throw new Error("analysis worker returned the wrong response");
   return response.result;
 }
@@ -216,9 +217,9 @@ export async function compileInWorker(source: string): Promise<CompileJobResult>
 /** A restore is one latest-wins compile-lane transaction, adopted like a
  * compile. Inspector retries remain on the query lane and cannot interrupt its
  * kept-plan measurements. */
-export async function restoreInWorker(source: string, plan: PlanRestoreRequest): Promise<RestoreJobResult> {
+export async function restoreInWorker(source: string, plan: PlanRestoreRequest, direction?: LayoutDirection): Promise<RestoreJobResult> {
   cancelPending(compileLane, "workspace restore");
-  const response = await send(compileLane, { kind: "restore", source, plan });
+  const response = await send(compileLane, { kind: "restore", source, plan, direction });
   if (response.kind !== "restore") throw new Error("analysis worker returned the wrong response");
   return response.result;
 }
