@@ -224,7 +224,9 @@ compares it with the captured graph and with regions derived by hand, without ne
 `random.jsonl` there holds random programs from `python/tests/random_programs.py`, covering the
 forms of each supported operator, with the input elements PyTorch reads for every output element.
 `tests/pytorch/random.test.ts` compares those dependencies with TileCone's, so the unit suite also
-checks a change to the engine against PyTorch. The Python tests compare the values. The
+checks a change to the engine against PyTorch. `tests/pytorch/plan-costs.test.ts` compares what
+plans of an exported MLP and attention cost with the same plans of programs written by hand, and
+with figures derived from the shapes. The Python tests compare the values. The
 `exporter` CI job runs the Python tests and fails when the fixtures differ from a new export.
 
 ## 3. Core intermediate representation

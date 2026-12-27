@@ -34,6 +34,15 @@ class MLP(nn.Module):
         return torch.relu(X @ self.W1) @ self.W2
 
 
+class BiasedMLP(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.up, self.down = nn.Linear(5, 7), nn.Linear(7, 2)
+
+    def forward(self, x):
+        return self.down(torch.relu(self.up(x)))
+
+
 def views(x, y):
     """[2, 3, 5] -> [3, 2, 5] -> [3, 10], then arithmetic that uses y three times."""
     return x.permute(1, 0, 2).reshape(3, -1) + y * y + y
@@ -174,6 +183,9 @@ FIXTURES = {
                        {"1:3,0:2": {"A": ["0:4,0:2", "1:3,0:4"]}}),
     "mlp": (MLP(), (torch.ones(3, 5),),
             {"1:3,0:1": {"X": ["1:3,0:5"], "W1": ["0:5,0:7"], "W2": ["0:7,0:1"]}}),
+    "biased_mlp": (BiasedMLP(), (torch.ones(3, 5),),
+                   {"1:3,0:1": {"x": ["1:3,0:5"], "up_weight": ["0:7,0:5"], "up_bias": ["0:7"],
+                                "down_weight": ["0:1,0:7"], "down_bias": ["0:1"]}}),
     # Row 1, columns 4 to 6 of [3, 10] is x[0, 1, 4] and x[1, 1, 0:2].
     "views": (views, (torch.ones(2, 3, 5), torch.ones(3, 10)),
               {"1:2,4:7": {"x": ["0:1,1:2,4:5", "1:2,1:2,0:2"], "y": ["1:2,4:7"]}}),
