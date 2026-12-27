@@ -1,0 +1,140 @@
+{
+  "inputs": [
+    {
+      "name": "q",
+      "role": "input",
+      "shape": [
+        2,
+        2,
+        3,
+        4
+      ],
+      "dtype": "float32"
+    },
+    {
+      "name": "k",
+      "role": "input",
+      "shape": [
+        2,
+        2,
+        5,
+        4
+      ],
+      "dtype": "float32"
+    },
+    {
+      "name": "v",
+      "role": "input",
+      "shape": [
+        2,
+        2,
+        5,
+        6
+      ],
+      "dtype": "float32"
+    },
+    {
+      "name": "scalar_1",
+      "role": "scalar",
+      "shape": [],
+      "dtype": "float32"
+    }
+  ],
+  "operations": [
+    {
+      "name": "permute_dims_1",
+      "function": "permute_dims",
+      "operands": [
+        "k"
+      ],
+      "shape": [
+        2,
+        2,
+        4,
+        5
+      ],
+      "dtype": "float32",
+      "line": 6
+    },
+    {
+      "name": "matmul_1",
+      "function": "matmul",
+      "operands": [
+        "q",
+        "permute_dims_1"
+      ],
+      "shape": [
+        2,
+        2,
+        3,
+        5
+      ],
+      "dtype": "float32",
+      "line": 7
+    },
+    {
+      "name": "multiply_1",
+      "function": "multiply",
+      "operands": [
+        "matmul_1",
+        "scalar_1"
+      ],
+      "shape": [
+        2,
+        2,
+        3,
+        5
+      ],
+      "dtype": "float32",
+      "line": 8
+    },
+    {
+      "name": "softmax_1",
+      "function": "softmax",
+      "operands": [
+        "multiply_1"
+      ],
+      "shape": [
+        2,
+        2,
+        3,
+        5
+      ],
+      "dtype": "float32",
+      "line": 9
+    },
+    {
+      "name": "matmul_2",
+      "function": "matmul",
+      "operands": [
+        "softmax_1",
+        "v"
+      ],
+      "shape": [
+        2,
+        2,
+        3,
+        6
+      ],
+      "dtype": "float32",
+      "line": 10
+    }
+  ],
+  "output": "matmul_2",
+  "tiles": {
+    "1:2,0:1,1:2,2:4": {
+      "q": [
+        "1:2,0:1,1:2,0:4"
+      ],
+      "k": [
+        "1:2,0:1,0:5,0:4"
+      ],
+      "v": [
+        "1:2,0:1,0:5,2:4"
+      ],
+      "scalar_1": [
+        ""
+      ]
+    }
+  }
+}

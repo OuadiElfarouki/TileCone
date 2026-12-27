@@ -1,0 +1,11 @@
+# Captured from one PyTorch call. Shapes and Python branches are those of that call.
+# Module mode: training.
+x = Tensor(3, 4, dtype=float32)
+gate_weight = Parameter(6, 4, dtype=float32)
+up_weight = Parameter(6, 4, dtype=float32)
+down_weight = Parameter(4, 6, dtype=float32)
+linear_1 = linear(x, gate_weight)
+silu_1 = silu(linear_1)
+linear_2 = linear(x, up_weight)
+multiply_1 = multiply(silu_1, linear_2)
+linear_3 = linear(multiply_1, down_weight)

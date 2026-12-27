@@ -5,7 +5,8 @@ account for all of them. Anything it does not recognise is a rejection. It retur
 result shape implied by the DSL function, which the caller compares with the captured one.
 """
 
-from dataclasses import dataclass
+import math
+from dataclasses import dataclass, replace
 from typing import Any, Callable
 
 import torch
@@ -33,6 +34,8 @@ class Call:
     omitted: str | None = None
     #: What leaving it out does to TileCone's figures.
     omitted_cost: str = "TileCone counts the same work with it"
+    #: What else to say when one captured operation is written as several.
+    split_note: str | None = None
 
     def written(self, names: list[str]) -> str:
         """The DSL expression, given the operands' names."""
@@ -44,8 +47,8 @@ class Call:
         return f"{self.function}({', '.join(parts)})"
 
 
-def shape_of(node: torch.fx.Node) -> tuple[int, ...]:
-    return tuple(node.meta["val"].shape)
+def shape_of(value: torch.fx.Node | Call) -> tuple[int, ...]:
+    return value.shape if isinstance(value, Call) else tuple(value.meta["val"].shape)
 
 
 def bind(node: torch.fx.Node) -> dict[str, Any]:
@@ -61,11 +64,54 @@ def bind(node: torch.fx.Node) -> dict[str, Any]:
     return bound
 
 
+def batch_axes(what: str, *tensors) -> tuple[int, ...]:
+    """The axes before the last two. A tensor may lack the first of them. PyTorch also repeats
+    an extent of 1, which the DSL's products do not."""
+    batches = [shape_of(t)[:-2] for t in tensors]
+    longest = max(batches, key=len)
+    if any(b != longest[len(longest) - len(b):] for b in batches):
+        shapes = ", ".join(str(list(shape_of(t))) for t in tensors)
+        raise Rejection("ARGUMENT_UNSUPPORTED", f"{what} of shapes {shapes}, which repeats a batch axis",
+                        "Expand that tensor to the batch axes of the others first.")
+    return longest
+
+
 def matmul(self, other) -> Call:
+    """The DSL's `matmul` takes equal batch axes up to rank 4. Batch axes that only one
+    operand has, or more of them, are written as the contraction."""
     a, b = shape_of(self), shape_of(other)
-    if len(a) != 2 or len(b) != 2:
-        raise Rejection("RANK_UNSUPPORTED", f"matmul of ranks {len(a)} and {len(b)}; both must be 2")
-    return Call("matmul", (self, other), None, (a[0], b[1]))
+    if min(len(a), len(b)) < 2:
+        raise Rejection("RANK_UNSUPPORTED", f"matmul of ranks {len(a)} and {len(b)}; both must be at least 2",
+                        "Add an axis with unsqueeze, and remove it from the result.")
+    batch = batch_axes("matmul", self, other)
+    shape = (*batch, a[-2], b[-1])
+    if len(a) == len(b) <= 4:
+        return Call("matmul", (self, other), None, shape)
+    labels = "abcdef"[:len(batch)]
+    left, right = (labels[len(shape) - len(x):] for x in (a, b))
+    return Call("einsum", (self, other), f'"{left}mk,{right}kn->{labels}mn"', shape)
+
+
+def attention(query, key, value, attn_mask, dropout_p, is_causal, scale, enable_gqa) -> Call:
+    """softmax(query @ key.mT * scale) @ value, as PyTorch documents it."""
+    if attn_mask is not None or is_causal:
+        # Masked elements are not read. Whole rows would be reported, and as exact.
+        raise Rejection("ARGUMENT_UNSUPPORTED", "scaled_dot_product_attention with a mask. It removes dependencies, and "
+                        "TileCone's softmax would report whole rows", "Leave the mask out to see attention without one.")
+    # A dropout_p other than 0 is random, and rejected before translation.
+    if enable_gqa:
+        raise Rejection("ARGUMENT_UNSUPPORTED", "scaled_dot_product_attention with enable_gqa")
+    batch_axes("query, key and value", query, key, value)
+    # PyTorch may run this without an error, and its result is then no attention at all.
+    if shape_of(key)[-2] != shape_of(value)[-2]:
+        raise Rejection("ARGUMENT_UNSUPPORTED", f"scaled_dot_product_attention with {shape_of(key)[-2]} keys and "
+                        f"{shape_of(value)[-2]} values", "Pass one value for each key.")
+    scores = matmul(query, last_two_swapped(key))
+    # The DSL's `softmax` and `multiply` keep the shape.
+    scaled = Call("multiply", (scores, Scalar(1 / math.sqrt(shape_of(query)[-1]) if scale is None else scale)), None, scores.shape)
+    weights = Call("softmax", (scaled,), f"axis={len(scores.shape) - 1}", scores.shape)
+    return replace(matmul(weights, value), split_note="PyTorch may run scaled_dot_product_attention as one kernel that "
+                   "never writes them")
 
 
 def linear(input, weight, bias) -> Call:
@@ -123,8 +169,19 @@ def normalization(function: str, input, normalized_shape, weight, bias, eps) -> 
                 "TileCone does not count its addition, one FLOP per normalized group")
 
 
+def is_dropout(node: torch.fx.Node) -> bool:
+    """`dropout` and its variants, in place or not. In place, dropout that is off writes nothing."""
+    name = str(node.target).removeprefix("aten.").removesuffix(".default").rstrip("_")
+    return name in ("dropout", "feature_dropout", "alpha_dropout", "feature_alpha_dropout")
+
+
 def returns_its_input(node: torch.fx.Node) -> bool:
-    """`x.float()` where x is float32: PyTorch returns the same tensor, not a copy."""
+    """Dropout that is off, and `x.float()` where x is float32: PyTorch returns the same
+    tensor, not a copy."""
+    if is_dropout(node):
+        a = bind(node)
+        # PyTorch refuses to run another p even when dropout is off, but captures it.
+        return 0 <= a["p"] <= 1 and (not a["train"] or a["p"] == 0)
     if str(node.target) != "aten.to.dtype":
         return False
     a = bind(node)
@@ -198,8 +255,13 @@ def transpose(self, dim0, dim1) -> Call:
     return _permute(self, axes)
 
 
+def last_two_swapped(self) -> Call:
+    rank = len(shape_of(self))
+    return _permute(self, [*range(rank - 2), rank - 1, rank - 2])
+
+
 def matrix_transpose(self) -> Call:
-    """`x.t()`, `x.T` and `x.mT`, which agree on a matrix and differ on other ranks."""
+    """`x.t()` and `x.T`, which agree on a matrix and differ on other ranks."""
     if len(shape_of(self)) != 2:
         raise Rejection("RANK_UNSUPPORTED", f"transpose of rank {len(shape_of(self))} without named axes",
                         "Use permute or transpose(dim0, dim1).")
@@ -248,6 +310,8 @@ MAPPINGS: dict[str, Callable[..., Call]] = {
     "aten.matmul.default": lambda node, **a: matmul(**a),
     "aten.linear.default": lambda node, **a: linear(**a),
     "aten.mm.default": lambda node, self, mat2: matmul(self, mat2),
+    "aten.bmm.default": lambda node, self, mat2: matmul(self, mat2),
+    "aten.scaled_dot_product_attention.default": lambda node, **a: attention(**a),
     "aten.relu.default": lambda node, self: pointwise("relu", self),
     "aten.abs.default": lambda node, self: pointwise("abs", self),
     "aten.neg.default": lambda node, self: pointwise("negative", self),
@@ -295,7 +359,7 @@ MAPPINGS: dict[str, Callable[..., Call]] = {
     "aten.transpose.int": lambda node, **a: transpose(**a),
     "aten.t.default": lambda node, **a: matrix_transpose(**a),
     "aten.numpy_T.default": lambda node, **a: matrix_transpose(**a),
-    "aten.mT.default": lambda node, **a: matrix_transpose(**a),
+    "aten.mT.default": lambda node, **a: last_two_swapped(**a),
     "aten.reshape.default": reshape,
     "aten.view.default": reshape,
     "aten.unsqueeze.default": reshape,

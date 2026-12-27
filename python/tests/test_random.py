@@ -7,7 +7,7 @@ import pytest
 
 import random_programs
 from tilecone import ExportError
-from tilecone._mappings import MAPPINGS, Call, binary, linear, normalization, shape_of, softmax
+from tilecone._mappings import MAPPINGS, Call, attention, binary, linear, normalization, shape_of, softmax
 
 
 def test_every_supported_operation_is_drawn():
@@ -52,10 +52,20 @@ FAULTS = {
                                       attribute=f"axis={list(range(len(shape_of(input))))}")),
     "every axis for amin": ("aten.amin.default", lambda node, self, dim, keepdim: everywhere("min", node, self)),
     "batch axes of linear": ("aten.linear.default", lambda node, **a: swapped_batch(linear(**a))),
+    "wrong axis in attention": ("aten.scaled_dot_product_attention.default",
+                                lambda node, **a: inside(attention(**a), "softmax", attribute="axis=0")),
+    "no scale in attention": ("aten.scaled_dot_product_attention.default",
+                              lambda node, **a: attention(**{**a, "scale": 1.0 if a["scale"] is None else a["scale"]})),
     "unmentioned epsilon": ("aten.rms_norm.default", lambda node, input, normalized_shape, weight, eps:
                             replace(normalization("rms_norm", input, normalized_shape, weight, None, eps),
                                     omitted=None if eps is None else f"eps={eps}")),
 }
+
+
+def inside(call, function, **changes):
+    """Change the nested calls of one function."""
+    operands = tuple(inside(o, function, **changes) if isinstance(o, Call) else o for o in call.operands)
+    return replace(call, operands=operands, **(changes if call.function == function else {}))
 
 
 def swapped_batch(call):

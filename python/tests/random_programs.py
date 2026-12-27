@@ -14,9 +14,12 @@ every form has one. A program is compared in two ways:
 import functools
 import json
 import math
+import multiprocessing
+import os
 import random
 import re
-from dataclasses import dataclass, field
+from concurrent.futures import ProcessPoolExecutor
+from dataclasses import dataclass, field, replace
 from typing import Callable
 
 import torch
@@ -185,19 +188,22 @@ def reduce_all(function):
     return lambda d: Step(function, lambda a: a.sum(), (d.pick(),))
 
 
-def reduced(shape, axes, keepdim) -> str:
+def reduced(shape, axes, keepdim) -> list[str]:
     """Which axes a reduction takes, and whether a wrong choice of them would show."""
     axes = {a % len(shape) for a in axes if -len(shape) <= a < len(shape)}
     of = lambda chosen: math.prod(e for a, e in enumerate(shape) if (a in axes) == chosen)
     some = "no" if not axes else "indistinct" if of(True) == 1 or of(False) == 1 else "single" if len(axes) == 1 else "several"
-    return f"{some} axes{', kept' if keepdim else ''}"
+    forms = [f"{some} axes{', kept' if keepdim else ''}"]
+    if some in ("single", "several"):
+        forms += ["with the first axis" if 0 in axes else "without the first axis", "with the last axis" if len(shape) - 1 in axes else "without the last axis"]
+    return forms
 
 
 def reduce(function, least=0):
     def draw(d):
         a = d.pick()
         axes, keepdim = d.axes(len(d.shape(a)), 0 if d.careless else least), d.r.random() < 0.5
-        return Step(lambda a: function(a, axes, keepdim), lambda a: a.sum(axes, keepdim), (a,), (reduced(d.shape(a), axes, keepdim),))
+        return Step(lambda a: function(a, axes, keepdim), lambda a: a.sum(axes, keepdim), (a,), tuple(reduced(d.shape(a), axes, keepdim)))
     return draw
 
 
@@ -205,7 +211,7 @@ def reduce_one(function):
     def draw(d):
         a = d.pick()
         axis, keepdim = d.axis(len(d.shape(a))), d.r.random() < 0.5
-        return Step(lambda a: function(a, axis, keepdim), lambda a: a.sum(axis, keepdim), (a,), (reduced(d.shape(a), [axis], keepdim),))
+        return Step(lambda a: function(a, axis, keepdim), lambda a: a.sum(axis, keepdim), (a,), tuple(reduced(d.shape(a), [axis], keepdim)))
     return draw
 
 
@@ -217,6 +223,42 @@ def matrix_product(function):
             b = d.new([d.shape(a)[1], d.r.choice([1, 2, 3, 4])])
         return Step(function, function, (a, b))
     return draw
+
+
+def batched_product(d):
+    """Batch axes that both operands have, or only one of them."""
+    batch = [d.r.choice([1, 2, 2, 3]) for _ in range(d.r.randint(0, 3))]
+    rows, inner, columns = (d.r.choice([1, 2, 3]) for _ in range(3))
+    left, right = [batch, batch[d.r.choice([0, d.r.randint(0, len(batch))]):]][::d.r.choice([1, -1])]
+    a = d.new([*left, rows, inner])
+    if d.r.random() < 0.5:
+        a = d.pick(range(2, 6))
+        *left, rows, inner = d.shape(a)
+        right = left[d.r.choice([0, d.r.randint(0, len(left))]):]
+    b = d.new([*right, inner, columns])
+    return Step(torch.matmul, torch.matmul, (a, b), (f"batch axes {len(left)} and {len(right)}",))
+
+
+def attention(d):
+    query = d.pick(range(2, 5))
+    *batch, _, width = d.shape(query)
+    if d.r.random() < 0.3:
+        key = value = query
+        form = "one tensor"
+    else:
+        # Any of the three may lack batch axes that another has.
+        longest = [*(d.r.choice([1, 2]) for _ in range(d.r.randint(0, 2 - len(batch)))), *batch]
+        some = [longest[d.r.choice([0, d.r.randint(0, len(longest))]):] for _ in range(2)]
+        length = d.r.choice([1, 2, 3])
+        key, value = d.new([*some[0], length, width]), d.new([*some[1], length, d.r.choice([1, 2, 3])])
+        form = f"batch axes {len(batch)}, {len(some[0])} and {len(some[1])}"
+    scale = d.r.choice([None, 0.7, 0.0])
+
+    def reads(q, k, v):
+        scores = q @ k.mT
+        return (scores + scores.sum(-1, keepdim=True)) @ v
+
+    return Step(lambda q, k, v: F.scaled_dot_product_attention(q, k, v, scale=scale), reads, (query, key, value), (form, f"scale {scale}"))
 
 
 def linear(d):
@@ -232,7 +274,7 @@ def linear(d):
 def softmax(d):
     a = d.pick(range(1, 5))
     axis = d.axis(len(d.shape(a)))
-    return Step(lambda a: a.softmax(axis), lambda a: a + a.sum(axis, keepdim=True), (a,), (reduced(d.shape(a), [axis], True),))
+    return Step(lambda a: a.softmax(axis), lambda a: a + a.sum(axis, keepdim=True), (a,), tuple(reduced(d.shape(a), [axis], True)))
 
 
 def normalization(function, most_weights, epsilons):
@@ -245,7 +287,7 @@ def normalization(function, most_weights, epsilons):
         def reads(a, weight=1, bias=0):
             return (a + a.sum(axes, keepdim=True)) * weight + bias
 
-        forms = (reduced(d.shape(a), axes, True), f"eps {eps}", f"{len(weights)} weights over {'one axis' if len(shape) == 1 else 'several axes'}")
+        forms = (*reduced(d.shape(a), axes, True), f"eps {eps}", f"{len(weights)} weights over {'one axis' if len(shape) == 1 else 'several axes'}")
         return Step(lambda a, *weights: function(a, shape, *weights, eps=eps), reads, (a, *weights), forms)
     return draw
 
@@ -348,9 +390,11 @@ def sliced(old, new, index):
 
 #: Captured operator: draw one use of it.
 OPERATIONS: dict[str, Callable[[Draw], Step]] = {
-    "aten.matmul.default": matrix_product(torch.matmul),
+    "aten.matmul.default": batched_product,
+    "aten.scaled_dot_product_attention.default": attention,
     "aten.linear.default": linear,
     "aten.mm.default": matrix_product(torch.mm),
+    "aten.bmm.default": lambda d: replace(batched_product(d), run=torch.bmm),
     "aten.relu.default": unary(torch.relu),
     "aten.abs.default": unary(torch.abs),
     "aten.neg.default": unary(torch.neg),
@@ -393,7 +437,7 @@ OPERATIONS: dict[str, Callable[[Draw], Step]] = {
     "aten.transpose.int": view(torch.transpose, lambda d, s: (d.axis(len(s)), d.axis(len(s))), forms=lambda old, new, *axes: moves(old, new, *axes) if old else ()),
     "aten.t.default": view(torch.t, lambda d, s: (), [2]),
     "aten.numpy_T.default": view(lambda a: a.T, lambda d, s: (), [2]),
-    "aten.mT.default": view(lambda a: a.mT, lambda d, s: (), [2]),
+    "aten.mT.default": view(lambda a: a.mT, lambda d, s: (), range(2, 5)),
     "aten.reshape.default": view(torch.reshape, factors, forms=reshaped),
     "aten.view.default": view(lambda a, shape: a.view(shape), factors, forms=reshaped),
     "aten.unsqueeze.default": view(torch.unsqueeze, lambda d, s: (d.axis(len(s) + 1),), forms=reshaped),
@@ -567,9 +611,19 @@ class Example:
     program: tilecone.Program
 
 
+def _exported(operation: str) -> list[tilecone.Program]:
+    torch.set_num_threads(1)
+    return [drawn.capture() for _, drawn in chosen(operation)]
+
+
 @functools.cache
 def examples() -> list[Example]:
-    return [Example(o, seed, d, d.capture()) for o in OPERATIONS for seed, d in chosen(o)]
+    """Capture takes nearly all the time, so it runs in a few processes. They draw the same
+    programs again, since a program holds functions that cannot be sent."""
+    with ProcessPoolExecutor(min(4, os.cpu_count() or 1), multiprocessing.get_context("spawn")) as pool:
+        exported = list(pool.map(_exported, OPERATIONS))
+    return [Example(o, seed, drawn, program) for o, programs in zip(OPERATIONS, exported)
+            for (seed, drawn), program in zip(chosen(o), programs, strict=True)]
 
 
 @functools.cache

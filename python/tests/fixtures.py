@@ -11,6 +11,7 @@ dependencies PyTorch finds.
 """
 
 import json
+import math
 import sys
 from pathlib import Path
 
@@ -95,6 +96,50 @@ def pointwise(x, y):
     return torch.exp(-F.silu(x)) + torch.log(torch.sqrt(torch.abs(torch.sigmoid(F.gelu(torch.tanh(x)))))) + 2 ** x ** y
 
 
+def attention(q, k, v):
+    return nn.functional.scaled_dot_product_attention(q, k, v)
+
+
+class MultiHead(nn.Module):
+    """Self-attention over two heads, written out as in most model code."""
+
+    def __init__(self, width=4, heads=2, dropout=0.1):
+        super().__init__()
+        self.heads = heads
+        self.q, self.k, self.v, self.out = (nn.Linear(width, width) for _ in range(4))
+        self.dropout = nn.Dropout(dropout)
+
+    def split(self, x):
+        return x.view(*x.shape[:2], self.heads, -1).transpose(1, 2)
+
+    def forward(self, x):
+        q, k, v = self.split(self.q(x)), self.split(self.k(x)), self.split(self.v(x))
+        weights = (q @ k.transpose(-2, -1) / math.sqrt(q.size(-1))).softmax(-1)
+        heads = self.dropout(weights) @ v
+        return self.out(heads.transpose(1, 2).reshape(x.shape))
+
+
+class FusedMultiHead(MultiHead):
+    def forward(self, x):
+        q, k, v = self.split(self.q(x)), self.split(self.k(x)), self.split(self.v(x))
+        return self.out(attention(q, k, v).transpose(1, 2).reshape(x.shape))
+
+
+class SwiGLU(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.gate, self.up = (nn.Linear(4, 6, bias=False) for _ in range(2))
+        self.down = nn.Linear(6, 4, bias=False)
+
+    def forward(self, x):
+        return self.down(nn.functional.silu(self.gate(x)) * self.up(x))
+
+
+def shared_batch(x, w):
+    """x is [2, 2, 3, 4] and w is [2, 4, 5], one matrix for each value of x's second axis."""
+    return x @ w
+
+
 def pair(a, b):
     return a @ b.t()
 
@@ -161,6 +206,19 @@ FIXTURES = {
                     {"1:2,2:4": {"x": ["1:2,0:5"], "gain": ["2:4"], "scalar_1": [""], "scalar_2": [""]}}),
     "pointwise": (pointwise, (torch.ones(3, 5), torch.ones(5)),
                   {"1:2,2:4": {"x": ["1:2,2:4"], "y": ["2:4"], "scalar_1": [""]}}),
+    # Batch 1, head 0, query 1, columns 2 and 3: that query, every key of the head, and every
+    # value of the head at those columns.
+    "attention": (attention, (torch.ones(2, 2, 3, 4), torch.ones(2, 2, 5, 4), torch.ones(2, 2, 5, 6)),
+                  {"1:2,0:1,1:2,2:4": {"q": ["1:2,0:1,1:2,0:4"], "k": ["1:2,0:1,0:5,0:4"], "v": ["1:2,0:1,0:5,2:4"],
+                                       "scalar_1": [""]}}),
+    # The output layer mixes the heads, so every weight but its own is read whole.
+    "multi_head": (MultiHead().eval(), (torch.ones(2, 3, 4),),
+                   {"1:2,0:1,1:3": {"x": ["1:2,0:3,0:4"], "scalar_1": [""], "out_weight": ["1:3,0:4"], "out_bias": ["1:3"],
+                                    **{f"{n}_weight": ["0:4,0:4"] for n in "qkv"}, **{f"{n}_bias": ["0:4"] for n in "qkv"}}}),
+    "swiglu": (SwiGLU(), (torch.ones(3, 4),),
+               {"1:2,0:1": {"x": ["1:2,0:4"], "gate_weight": ["0:6,0:4"], "up_weight": ["0:6,0:4"], "down_weight": ["0:1,0:6"]}}),
+    "shared_batch": (shared_batch, (torch.ones(2, 2, 3, 4), torch.ones(2, 4, 5)),
+                     {"0:2,1:2,2:3,0:2": {"x": ["0:2,1:2,2:3,0:4"], "w": ["1:2,0:4,0:2"]}}),
     # a @ b.t(): a column of the result is a row of b.
     "transposed": (pair, (torch.ones(3, 5), torch.ones(4, 5)),
                    {"0:1,2:4": {"a": ["0:1,0:5"], "b": ["2:4,0:5"]}}),
