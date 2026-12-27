@@ -111,10 +111,10 @@ export function closedFormsOf(plan: TilePlan, tensorId: string): ClosedForms {
       return unavailable("epilogue chain has a shared intermediate");
     const { spec, ctx } = nodeContext(plan.graph, op.id);
     const add = op.op === "elementwise" && op.attrs.fn === "add" && op.inputs.length === 2;
-    // A pointwise operation with one input: a copy, a cast, or a unary
-    // function, since no elementwise function takes fewer than its minimum.
-    // Pointwise operations with more inputs, other than the addition, are
-    // refused by the input count below.
+    // A pointwise operation with one input: a copy, a cast, a unary function,
+    // or a function whose other operands are numbers. Pointwise operations
+    // with more inputs, other than the addition, are refused by the input
+    // count below.
     if ((!add && !spec.pointwise) || op.outputs.length !== 1 || op.inputs.filter((id) => id === chain).length !== 1 || (!add && op.inputs.length !== 1))
       return unavailable("unsupported epilogue operation or chain");
     const output = op.outputs[0];

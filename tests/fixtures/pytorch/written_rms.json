@@ -16,18 +16,6 @@
         5
       ],
       "dtype": "float32"
-    },
-    {
-      "name": "scalar_1",
-      "role": "scalar",
-      "shape": [],
-      "dtype": "float32"
-    },
-    {
-      "name": "scalar_2",
-      "role": "scalar",
-      "shape": [],
-      "dtype": "float32"
     }
   ],
   "operations": [
@@ -36,14 +24,14 @@
       "function": "pow",
       "operands": [
         "x",
-        "scalar_1"
+        "2"
       ],
       "shape": [
         3,
         5
       ],
       "dtype": "float32",
-      "line": 6
+      "line": 4
     },
     {
       "name": "mean_1",
@@ -56,21 +44,21 @@
         1
       ],
       "dtype": "float32",
-      "line": 7
+      "line": 5
     },
     {
       "name": "add_1",
       "function": "add",
       "operands": [
         "mean_1",
-        "scalar_2"
+        "1e-06"
       ],
       "shape": [
         3,
         1
       ],
       "dtype": "float32",
-      "line": 8
+      "line": 6
     },
     {
       "name": "rsqrt_1",
@@ -83,7 +71,7 @@
         1
       ],
       "dtype": "float32",
-      "line": 9
+      "line": 7
     },
     {
       "name": "multiply_1",
@@ -97,7 +85,7 @@
         5
       ],
       "dtype": "float32",
-      "line": 10
+      "line": 8
     },
     {
       "name": "multiply_2",
@@ -111,7 +99,7 @@
         5
       ],
       "dtype": "float32",
-      "line": 11
+      "line": 9
     }
   ],
   "output": "multiply_2",
@@ -122,12 +110,6 @@
       ],
       "gain": [
         "2:4"
-      ],
-      "scalar_1": [
-        ""
-      ],
-      "scalar_2": [
-        ""
       ]
     }
   }

@@ -422,6 +422,13 @@ The DSL is line-oriented and intentionally small:
   bound counts from the end and bounds are clipped to the axis, and axes past the last item are
   taken whole. Bounds are dimension expressions. An integer index would drop its axis and is
   refused with the range that keeps it.
+- An elementwise function of two or more operands takes a literal number in place of any operand, as long
+  as one is a tensor: `divide(X, 4)`, `subtract(1, X)`. Only a literal: a bare word there names a tensor,
+  so a size parameter is refused. The node keeps its tensors as `inputs` and the numbers in the
+  `numbers` attribute, one entry per operand position with null for a tensor, so a number has no
+  region, no bytes and no card. `withNumbers` (`ops/kinds.ts`) puts the two together again wherever a
+  call is written out, and `operandPosition` turns an input's slot into the position a reader sees
+  (`arg2`). Engine slots index `inputs`.
 - Values are lists, numbers, booleans, quoted strings and bare words; which of them a parameter
   accepts is its kind's. Numbers accept decimals and scientific notation, so `toDSL` cannot emit
   a literal the parser then rejects.
@@ -479,15 +486,15 @@ Zero inputs is allowed, and is the one place the registry-wide "every op reads s
 
 ### Display names
 
-An operation's registry name is its identity for dispatch and frequently not what the author wrote: `relu` and `gelu` are both `elementwise`, `sum` and `max` are both `reduce`, and a barrier is `opaque` standing in for something with a name of its own. An operation with one function takes that function's name as its registry name (`permute_dims`, `take`), and `conv` and `pool` derive `conv2d` or `max_pool2d` from their canonical spatial rank. `OpSpec.displayName(attrs)` derives the name to show, `opLabel(node)` resolves it once for every surface that names an operation (graph cards, their layout measurement, the operations list), and an explicit `node.label` still wins for a caller that has a better name. Derived rather than stored, on the same principle as resolved shapes: an edit to the attributes cannot leave a stale label behind.
+An operation's registry name is its identity for dispatch and frequently not what the author wrote: `relu` and `gelu` are both `elementwise`, `sum` and `max` are both `reduce`, and a barrier is `opaque` standing in for something with a name of its own. An operation with one function takes that function's name as its registry name (`permute_dims`, `take`), and `conv` and `pool` derive `conv2d` or `max_pool2d` from their canonical spatial rank. `OpSpec.displayName(attrs)` derives the name to show, `opLabel(node)` resolves it once for every surface that names an operation. Graph cards, their layout measurement and the plan panel use `opCallLabel`, which adds the operands written as numbers (`subtract(1, ·)`), because a number has no card or edge, and an explicit `node.label` still wins for a caller that has a better name. Derived rather than stored, on the same principle as resolved shapes: an edit to the attributes cannot leave a stale label behind.
 
 ### Dtypes
 
-Operations that *compute* from several tensors promote (`promotingDTypeOutputs`); operations that *move* data require a match (`uniformDTypeOutputs`). The lattice follows PyTorch rather than NumPy's older value-based rule: category dominates width across families, so `f16` with `i32` is `f16` and not a widening to `f64` that no inference kernel performs. Mixed precision is ordinary inference practice and has an obvious result for an add or a matmul; a `concat` of fp16 and fp32 has none, since the output is one buffer, so it stays an error that names the `astype` to insert. `f16` with `bf16` widens to `f32`: same width, neither contains the other, and picking either would silently discard range or precision.
+Operations that *compute* from several tensors promote (`promotingDTypeOutputs`); operations that *move* data require a match (`uniformDTypeOutputs`). The lattice follows PyTorch rather than NumPy's older value-based rule: category dominates width across families, so `f16` with `i32` is `f16` and not a widening to `f64` that no inference kernel performs. Mixed precision is ordinary inference practice and has an obvious result for an add or a matmul; a `concat` of fp16 and fp32 has none, since the output is one buffer, so it stays an error that names the `astype` to insert. `f16` with `bf16` widens to `f32`: same width, neither contains the other, and picking either would silently discard range or precision. A number written as an operand takes no part in promotion, as in the Array API: `multiply(X, 0.5)` keeps an `f16` tensor `f16`. Where the result would be an integer or a bool, a number that dtype cannot hold is an error that suggests the `astype`: a fraction, an integer outside the range, one too large to be read exactly, and any number beside bools.
 
 `i64` and `u8` are in the lattice because index and quantisation tensors need them, not because the DSL wanted more ways to write an integer. An index, axis or shape tensor is int64 wherever it comes from, and holding one as `i32` would halve its byte count in every footprint that counted it; `u8` is the same argument for a quantised model's `zero_point`. A tensor's byte figure is its element count times its dtype's width, exact whenever its region is.
 
-The elementwise function table in `ops/elementwise.ts` is the definition of what `fn` may be - the `fn` kind enumerates its keys, and the DSL's signatures are generated from the same table. It also carries each function's own arity, so a node with `fn: "relu"` and two inputs is rejected by the registry even when no signature built it. The input count is the node's own: there is no attribute restating it.
+The elementwise function table in `ops/elementwise.ts` is the definition of what `fn` may be - the `fn` kind enumerates its keys, and the DSL's signatures are generated from the same table. It also carries each function's own arity, so a node with `fn: "relu"` and two inputs is rejected by the registry even when no signature built it. The input count is the node's own: there is no attribute restating it. An operand written as a number counts towards the function's arity and its FLOPs as a tensor would.
 
 
 Every operation is described by an `OpSpec` in `src/core/ops/types.ts` and registered in `src/core/ops/index.ts`. An operation owns all semantics specific to that operator:
@@ -862,7 +869,7 @@ reason.
 
 **Supported class.** A staged `einsum`, `matmul` or `linear` with distinct frontier operands, no
 diagonal access and no fused prologue. A shape-preserving epilogue may follow it:
-unary elementwise operations, identity, contiguous and astype, and at most one binary add with a
+elementwise operations whose other operands are numbers, unary ones, identity, contiguous and astype, and at most one binary add with a
 distinct frontier bias or residual operand. Every chain shape must be provably equal to the
 contraction output, and shared chain intermediates are declined. Views, shape expansion, n-ary or
 repeated adds and operands the contraction already reads are not supported.

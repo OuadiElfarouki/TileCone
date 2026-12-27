@@ -79,6 +79,14 @@ const LADDER: Record<Family, DType[]> = {
  */
 export const dtypeFamily = (d: DType): DTypeFamily => FAMILY[d];
 
+/** Least and greatest value of the integer dtypes narrower than a double's 53
+ * bits of integer precision. `i64` is wider, so its bounds cannot be stated here. */
+export const INTEGER_RANGE: Partial<Record<DType, readonly [number, number]>> = {
+  i32: [-(2 ** 31), 2 ** 31 - 1],
+  i8: [-128, 127],
+  u8: [0, 255],
+};
+
 /** The narrowest type that holds both, per the lattice documented above. */
 export function promoteDType(a: DType, b: DType): DType {
   if (a === b) return a;

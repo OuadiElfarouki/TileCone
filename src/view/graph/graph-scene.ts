@@ -26,6 +26,7 @@ export type GraphLink = {
   opId: string;
   /** Zero-based destination input slot. Present only on incoming links of
    * operations with more than one operand. */
+  /** The operand's position in the call as written, numbers included. */
   operandSlot?: number;
 };
 

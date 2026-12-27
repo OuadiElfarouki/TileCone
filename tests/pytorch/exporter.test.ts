@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { executeQuery } from "../../src/core/executor";
 import { graphOutputs } from "../../src/core/graph";
+import { withNumbers } from "../../src/core/ops/kinds";
 import { box, count, fromBox, type Region } from "../../src/core/region";
 import { compileDSL } from "../../src/parse/compiler";
 import { signatureForNode } from "../../src/parse/signatures";
@@ -16,7 +17,7 @@ const files = import.meta.glob("../fixtures/pytorch/*", {
 }) as Record<string, string>;
 
 type Expectation = {
-  inputs: { name: string; role: "input" | "parameter" | "scalar"; shape: number[]; dtype: string }[];
+  inputs: { name: string; role: "input" | "parameter"; shape: number[]; dtype: string }[];
   operations: { name: string; function: string; operands: string[]; shape: number[]; dtype: string; line: number }[];
   output: string;
   /** Output tile to the boxes it needs of each input, written by hand. */
@@ -62,8 +63,7 @@ describe("programs exported from PyTorch", () => {
         shape: t.resolved,
         dtype: DTYPES[t.dtype],
       }))
-      // The DSL has no literal operand, so a Python number is an input of rank 0.
-    ).toEqual(expected.inputs.map((i) => ({ ...i, role: i.role === "scalar" ? "input" : i.role })));
+    ).toEqual(expected.inputs);
     expect(
       // Source order. `topo` may order independent operations differently.
       resolved.nodes.map((node) => {
@@ -72,12 +72,16 @@ describe("programs exported from PyTorch", () => {
           name: result.name,
           function: // A subscript has no function name.
           signatureForNode(node.op, node.attrs)?.name ?? node.op,
-          operands: node.inputs.map(nameOf),
+          // The exporter lists a number as Python writes it, so both are read as numbers.
+          operands: withNumbers(node.attrs.numbers, node.inputs.map(nameOf)),
           shape: result.resolved,
           dtype: DTYPES[result.dtype],
         };
       })
-    ).toEqual(expected.operations.map(({ line: _line, ...operation }) => operation));
+    ).toEqual(expected.operations.map(({ line: _line, operands, ...operation }) => ({
+      ...operation,
+      operands: operands.map((o) => (Number.isNaN(Number(o)) ? o : Number(o))),
+    })));
     expect(graphOutputs(resolved).map((t) => t.name)).toEqual([expected.output]);
     const lines = source.split("\n");
     for (const { name: result, line } of expected.operations) expect(lines[line - 1]).toMatch(`${result} = `);

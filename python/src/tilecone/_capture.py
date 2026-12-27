@@ -351,10 +351,6 @@ def _operands(node) -> list[torch.fx.Node]:
     return slots
 
 
-def _scalars(call) -> list[Scalar]:
-    return [s for o in call.operands for s in (_scalars(o) if isinstance(o, Call) else [o] if isinstance(o, Scalar) else [])]
-
-
 def _emit(declared, calls, output, notices, mode) -> Program:
     comments = ["Captured from one PyTorch call. Shapes and Python branches are those of that call."]
     if mode:
@@ -367,19 +363,9 @@ def _emit(declared, calls, output, notices, mode) -> Program:
         line = source.assign(name, f"{'Tensor' if role == 'input' else 'Parameter'}"
                                    f"({', '.join([*map(str, shape), 'dtype=float32'])})")
         inputs.append(Input(name, role, path, shape, "float32", line))
-    # One declaration per use: two equal numbers in the code are two values.
-    scalars = {}
-    for node, call in calls:
-        for number in _scalars(call):
-            name = scalars[id(number)] = names.number("scalar")
-            value = repr(number.value)
-            line = source.assign(name, "Tensor(dtype=float32)", value)
-            inputs.append(Input(name, "scalar", value, (), "float32", line))
-            notices.append(notice("SCALAR_AS_INPUT", f"the number {value} is declared as the input {name}, "
-                                  "so TileCone counts its 4 bytes", **_where(node)))
 
     def write(node, call) -> str:
-        operands = [write(node, o) if isinstance(o, Call) else scalars[id(o)] if isinstance(o, Scalar) else of[o]
+        operands = [write(node, o) if isinstance(o, Call) else str(o) if isinstance(o, Scalar) else of[o]
                     for o in call.operands]
         name = names.number(call.function)
         line = source.assign(name, call.written(operands), f"without {call.omitted}" if call.omitted else None)

@@ -13,6 +13,7 @@
 
 import type { Graph, Node } from "../core/graph";
 import { DTYPES } from "../core/dtypes";
+import { withNumbers } from "../core/ops/kinds";
 import { DTYPE_TO_DSL } from "./bind";
 import type { GraphErrorSubject } from "../core/shapes";
 import { signatureFor, type Signature } from "./signatures";
@@ -23,7 +24,11 @@ const IR_DTYPE = new RegExp(`\\b(${DTYPES.filter((d) => d !== "bool").join("|")}
 
 /** `x2 (B)`, `arrays[1] (B)`: how each input of `node` was passed. */
 function inputLabels(sig: Signature, node: Node, graph: Graph): string[] {
-  const names = node.inputs.map((id) => graph.tensors[id]?.name ?? id);
+  const names = withNumbers(sig.numbers && node.attrs[sig.numbers], node.inputs.map((id) => graph.tensors[id]?.name ?? id));
+  // A number holds a position but is not one of the node's inputs.
+  const label = (name: string | number, param: string) => {
+    if (typeof name === "string") labels.push(`${param} (${name})`);
+  };
   const labels: string[] = [];
   let next = 0;
   sig.params.forEach((param, i) => {
@@ -34,11 +39,11 @@ function inputLabels(sig: Signature, node: Node, graph: Graph): string[] {
         .slice(i + 1)
         .filter((p) => "role" in p && (p.role === "input" || p.role === "optional-input")).length;
       const taken = names.slice(next, names.length - after);
-      taken.forEach((name, k) => labels.push(`${param.name}[${k}] (${name})`));
+      taken.forEach((name, k) => label(name, `${param.name}[${k}]`));
       next += taken.length;
       return;
     }
-    labels.push(`${param.name} (${names[next++]})`);
+    label(names[next++], param.name);
   });
   return labels;
 }

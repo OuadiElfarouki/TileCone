@@ -16,12 +16,6 @@
         5
       ],
       "dtype": "float32"
-    },
-    {
-      "name": "scalar_1",
-      "role": "scalar",
-      "shape": [],
-      "dtype": "float32"
     }
   ],
   "operations": [
@@ -36,7 +30,7 @@
         5
       ],
       "dtype": "float32",
-      "line": 5
+      "line": 4
     },
     {
       "name": "negative_1",
@@ -49,7 +43,7 @@
         5
       ],
       "dtype": "float32",
-      "line": 6
+      "line": 5
     },
     {
       "name": "exp_1",
@@ -62,7 +56,7 @@
         5
       ],
       "dtype": "float32",
-      "line": 7
+      "line": 6
     },
     {
       "name": "tanh_1",
@@ -75,7 +69,7 @@
         5
       ],
       "dtype": "float32",
-      "line": 8
+      "line": 7
     },
     {
       "name": "gelu_1",
@@ -88,7 +82,7 @@
         5
       ],
       "dtype": "float32",
-      "line": 9
+      "line": 8
     },
     {
       "name": "sigmoid_1",
@@ -101,7 +95,7 @@
         5
       ],
       "dtype": "float32",
-      "line": 10
+      "line": 9
     },
     {
       "name": "abs_1",
@@ -114,7 +108,7 @@
         5
       ],
       "dtype": "float32",
-      "line": 11
+      "line": 10
     },
     {
       "name": "sqrt_1",
@@ -127,7 +121,7 @@
         5
       ],
       "dtype": "float32",
-      "line": 12
+      "line": 11
     },
     {
       "name": "log_1",
@@ -140,7 +134,7 @@
         5
       ],
       "dtype": "float32",
-      "line": 13
+      "line": 12
     },
     {
       "name": "add_1",
@@ -154,7 +148,7 @@
         5
       ],
       "dtype": "float32",
-      "line": 14
+      "line": 13
     },
     {
       "name": "pow_1",
@@ -168,13 +162,13 @@
         5
       ],
       "dtype": "float32",
-      "line": 15
+      "line": 14
     },
     {
       "name": "pow_2",
       "function": "pow",
       "operands": [
-        "scalar_1",
+        "2",
         "pow_1"
       ],
       "shape": [
@@ -182,7 +176,7 @@
         5
       ],
       "dtype": "float32",
-      "line": 16
+      "line": 15
     },
     {
       "name": "add_2",
@@ -196,7 +190,7 @@
         5
       ],
       "dtype": "float32",
-      "line": 17
+      "line": 16
     }
   ],
   "output": "add_2",
@@ -207,9 +201,6 @@
       ],
       "y": [
         "2:4"
-      ],
-      "scalar_1": [
-        ""
       ]
     }
   }

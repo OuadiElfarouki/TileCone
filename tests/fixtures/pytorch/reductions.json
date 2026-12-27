@@ -9,12 +9,6 @@
         5
       ],
       "dtype": "float32"
-    },
-    {
-      "name": "scalar_1",
-      "role": "scalar",
-      "shape": [],
-      "dtype": "float32"
     }
   ],
   "operations": [
@@ -30,7 +24,7 @@
         1
       ],
       "dtype": "float32",
-      "line": 4
+      "line": 3
     },
     {
       "name": "subtract_1",
@@ -45,14 +39,14 @@
         5
       ],
       "dtype": "float32",
-      "line": 5
+      "line": 4
     },
     {
       "name": "multiply_1",
       "function": "multiply",
       "operands": [
         "subtract_1",
-        "scalar_1"
+        "0.5"
       ],
       "shape": [
         2,
@@ -60,7 +54,7 @@
         5
       ],
       "dtype": "float32",
-      "line": 6
+      "line": 5
     },
     {
       "name": "max_1",
@@ -73,7 +67,7 @@
         5
       ],
       "dtype": "float32",
-      "line": 7
+      "line": 6
     }
   ],
   "output": "max_1",
@@ -81,9 +75,6 @@
     "1:2,2:4": {
       "x": [
         "0:2,1:2,0:5"
-      ],
-      "scalar_1": [
-        ""
       ]
     }
   }

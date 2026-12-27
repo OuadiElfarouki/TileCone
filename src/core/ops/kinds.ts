@@ -46,7 +46,7 @@ export class KindIssue extends Error {}
  * the attribute it happens to be used for.
  */
 export type KindType =
-  | "int" | "bool" | "enum" | "text" | "dtype" | "dtypes" | "ints"
+  | "int" | "bool" | "enum" | "text" | "dtype" | "dtypes" | "ints" | "numbers"
   | "shape" | "shapes" | "axis" | "axes" | "permutation"
   | "spatial" | "padding" | "padWidth" | "spatialRank" | "splitSizes" | "sliceBounds";
 
@@ -131,6 +131,32 @@ export const dtypeList = (): Kind =>
 
 export const intList = (opts: { min?: number } = {}): Kind =>
   plain("ints", `a list of ints${bound(opts.min)}`, (v) => isList(v) && v.every((x) => isInt(x) && within(x, opts.min)));
+
+/**
+ * The operands of a call that are written as numbers: one entry per operand
+ * position, null where the operand is a tensor. The tensors stay the node's
+ * inputs, in order, so nothing that reads inputs meets a number.
+ */
+export const operandNumbers = (): Kind =>
+  optional(plain("numbers", "a list of finite numbers, with null for a tensor", (v) =>
+    isList(v) && v.every((x) => x === null || Number.isFinite(x)) && v.some((x) => x !== null)
+  ));
+
+/** The operands of a call in the order written: its inputs, with the numbers
+ * of an `operandNumbers` attribute in their positions. */
+export function withNumbers<T>(numbers: unknown, inputs: readonly T[]): (T | number)[] {
+  if (!Array.isArray(numbers)) return [...inputs];
+  let next = 0;
+  return (numbers as (number | null)[]).map((n) => n ?? inputs[next++]);
+}
+
+/** Where input `slot` stands among the operands as written. In `add(1, X)` the
+ * node's first input is the call's second operand. */
+export function operandPosition(numbers: unknown, slot: number): number {
+  if (!Array.isArray(numbers)) return slot;
+  let tensors = 0;
+  return numbers.findIndex((n) => n === null && tensors++ === slot);
+}
 
 // --------------------------------------------------------------- extents
 

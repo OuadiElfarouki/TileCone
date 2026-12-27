@@ -537,8 +537,9 @@ DSL = {
     "tanh": torch.tanh,
     "silu": lambda x: x / (1 + (-x).exp()),
     "gelu": lambda x, approximate="none": F.gelu(x, approximate=approximate),
-    "pow": torch.pow, "add": torch.add, "subtract": torch.subtract, "multiply": torch.multiply,
-    "divide": torch.divide, "maximum": torch.maximum, "minimum": torch.minimum,
+    # The operators also take a number on either side.
+    "pow": lambda a, b: a ** b, "add": lambda a, b: a + b, "subtract": lambda a, b: a - b,
+    "multiply": lambda a, b: a * b, "divide": lambda a, b: a / b, "maximum": torch.maximum, "minimum": torch.minimum,
     "softmax": lambda x, axis: x.exp() / x.exp().sum(axis, keepdim=True),
     "layer_norm": _layer_norm, "rms_norm": _rms_norm,
     "sum": _reduction(torch.sum), "mean": _reduction(torch.mean), "prod": _reduction(_prod),
@@ -559,7 +560,7 @@ def evaluate(dsl: str, inputs: list[torch.Tensor]) -> torch.Tensor:
         name, expression = statement.split(" = ", 1)
         if expression.startswith("Tensor("):
             shape = tuple(int(n) for n in re.findall(r"\d+(?=, )", expression))
-            value = torch.tensor(float(comment), dtype=torch.float64) if comment else next(given)
+            value = next(given)
             assert value.shape == shape, f"{name} is declared {shape} for an input of shape {tuple(value.shape)}"
             names[name] = value
             continue
@@ -631,7 +632,6 @@ def corpus() -> str:
     """One program a line, so that a change shows which ones it touches."""
     lines = []
     for example in examples():
-        inputs = [i for i in example.program.inputs if i.role != "scalar"]
         lines.append(json.dumps({
             "operation": example.operation,
             "seed": example.seed,
@@ -639,6 +639,6 @@ def corpus() -> str:
             "output": {"name": example.program.output, "shape": list(example.drawn.values[-1].shape)},
             # Row by row, 1 where the output element reads the input element.
             "inputs": [{"name": i.name, "shape": list(x.shape), "needed": ["".join("01"[b] for b in row) for row in needed.tolist()]}
-                       for i, x, needed in zip(inputs, example.drawn.inputs, reference(example.drawn), strict=True)],
+                       for i, x, needed in zip(example.program.inputs, example.drawn.inputs, reference(example.drawn), strict=True)],
         }))
     return "\n".join(lines) + "\n"

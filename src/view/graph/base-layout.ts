@@ -3,7 +3,8 @@
  * finished placement. */
 import dagre from "dagre";
 import type { ResolvedGraph, ResolvedTensor } from "../../core/graph";
-import { opLabel } from "../../core/ops/index";
+import { opCallLabel } from "../../core/ops/index";
+import { operandPosition } from "../../core/ops/kinds";
 import type { Rect } from "./graph-geometry";
 import type { BaseGraphLayout, GraphLink, PlacedGraphNode } from "./graph-scene";
 
@@ -29,7 +30,7 @@ export function buildBaseGraphLayout(
     if (port) ports.set(`t:${tensor.id}`, port);
   }
   for (const node of resolved.nodes) {
-    const label = opLabel(node);
+    const label = opCallLabel(node);
     graph.setNode(`n:${node.id}`, {
       width: Math.max(64, label.length * 8 + 22),
       height: 30,
@@ -59,13 +60,13 @@ export function buildBaseGraphLayout(
   // ordered operand lists: layout needs connectivity, rendering needs arity.
   const links: GraphLink[] = [];
   for (const node of resolved.nodes) {
-    node.inputs.forEach((tensorId, operandSlot) =>
+    node.inputs.forEach((tensorId, slot) =>
       links.push({
         from: `t:${tensorId}`,
         to: `n:${node.id}`,
         tensorId,
         opId: node.id,
-        ...(node.inputs.length > 1 ? { operandSlot } : {}),
+        ...(node.inputs.length > 1 ? { operandSlot: operandPosition(node.attrs.numbers, slot) } : {}),
       })
     );
     for (const tensorId of node.outputs)

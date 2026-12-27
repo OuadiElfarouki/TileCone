@@ -54,8 +54,8 @@ has 31 tensors, too small to read when fitted to the window, so the viewer is pa
 | Capture study and [exporter](../python/README.md) | Implemented: arithmetic, reductions, linear layers, views, softmax, normalization and attention |
 | 1. Random comparison with PyTorch as a maintained test | Implemented |
 | 2. Attention, including `scaled_dot_product_attention` without a mask | Implemented |
-| 3. Number operands and a `linear` bias in the DSL | Next |
-| 4. Fold views and biases until attention is readable at 1440x900 | Planned |
+| 3. Number operands in the DSL | Implemented |
+| 4. Fold views and biases until attention is readable at 1440x900 | Next |
 | 5. Open an export in the browser | Planned |
 
 Physical memory layout analysis remains a proposal. Review first-use findings before choosing it.

@@ -22,7 +22,7 @@
 import React, { useMemo, useState } from "react";
 import { producerNode } from "../../core/graph";
 import { operandReads } from "../../core/multiplicity";
-import { opLabel } from "../../core/ops/index";
+import { opCallLabel } from "../../core/ops/index";
 import type { TaskRef } from "../../core/plan/plan";
 import { stagingOf } from "../../core/plan/steps";
 import { tileBox } from "../../core/plan/tile-family";
@@ -108,7 +108,7 @@ export function PlanPanel({ replay }: { replay: PlanReplayControl }): React.Reac
             <p className="plan-op">
               <code>{`${tensor.name}[${formatBoxIndices(tileBox(family, task.coord))}]`}</code>
               <span className="muted">
-                {" "}computed by {opLabel(node)} ·{" "}
+                {" "}computed by {opCallLabel(node)} ·{" "}
                 <span title={supply.flops.reasons.join("; ") || undefined}>
                   {formatFigure(supply.flops, fmt)} FLOP
                 </span>

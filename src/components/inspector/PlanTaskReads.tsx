@@ -5,6 +5,7 @@
 import React, { useMemo, useState } from "react";
 import { nodeById, type Node } from "../../core/graph";
 import { byteFigure, regionSliceExprs } from "../../core/metrics";
+import { operandPosition } from "../../core/ops/kinds";
 import { producerPage, type Computed, type Demand, type ProducerNeed, type TaskSupply } from "../../core/plan/interfaces";
 import type { TaskRef, TilePlan } from "../../core/plan/plan";
 import { tileBox, tileOrdinal, type TileFamily } from "../../core/plan/tile-family";
@@ -94,9 +95,9 @@ export function DemandGroup({
   const own = demands.every((d) => d.node === node.id);
   const named = demands.length > 1 || !own || node.inputs.length > 1;
   const slotLabel = (d: Demand) => {
-    if (d.node === node.id) return `arg${d.slot}`;
     const reader = nodeById(plan.graph, d.node)!;
-    return `arg${d.slot} of ${plan.graph.tensors[reader.outputs[0]].name}`;
+    const arg = `arg${operandPosition(reader.attrs.numbers, d.slot)}`;
+    return d.node === node.id ? arg : `${arg} of ${plan.graph.tensors[reader.outputs[0]].name}`;
   };
 
   // One element counts once however many slots read it, as the family figures

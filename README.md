@@ -142,7 +142,7 @@ P  = softmax(Sc, axis=-1)
 Names follow the [Python Array API Standard](https://data-apis.org/array-api/), and
 `torch.nn.functional` for network operations the standard does not cover, with one spelling per
 thing (`axis`, not `dim`). Supported: contractions (`einsum`, `matmul`, `linear`), elementwise
-operations with broadcasting, reductions, `softmax`, `layer_norm`, `rms_norm`, reshapes,
+operations with broadcasting and numbers (`divide(X, 2)`), reductions, `softmax`, `layer_norm`, `rms_norm`, reshapes,
 permutations, slicing, `pad`, `concat`, `split`, convolutions, pooling, `cumulative_sum`, `take`
 and `astype`. Anything else can be carried as `opaque(..., op="BatchNormalization", shapes=...)`,
 which is assumed to read every input element and is marked as a bound.
