@@ -1,3 +1,4 @@
+import math
 import random
 
 import pytest
@@ -121,26 +122,30 @@ def test_broadcasting(function, line, a, b, shape):
     assert program.operations[0].shape == shape
 
 
-@pytest.mark.parametrize("function, value, line", [
-    (lambda x: x * 0.5, "0.5", "multiply_1 = multiply(x, scalar_1)"),
-    (lambda x: 2 + x, "2", "add_1 = add(x, scalar_1)"),
-    (lambda x: x - 1, "1", "subtract_1 = subtract(x, scalar_1)"),
-    (lambda x: 1 - x, "1", "subtract_1 = subtract(scalar_1, x)"),
-    (lambda x: x / x.shape[0], "3", "divide_1 = divide(x, scalar_1)"),
+@pytest.mark.parametrize("function, line", [
+    (lambda x: x * 0.5, "multiply_1 = multiply(x, 0.5)"),
+    (lambda x: 2 + x, "add_1 = add(x, 2)"),
+    (lambda x: x - 1, "subtract_1 = subtract(x, 1)"),
+    (lambda x: 1 - x, "subtract_1 = subtract(1, x)"),
+    (lambda x: x * -1e-06, "multiply_1 = multiply(x, -1e-06)"),
+    (lambda x: x / x.shape[0], "divide_1 = divide(x, 3)"),
+    (lambda x: x * True, "multiply_1 = multiply(x, 1)"),
 ])
-def test_a_number_is_a_reported_input(function, value, line):
+def test_a_number_is_an_operand(function, line):
     program = tilecone.capture(function, (t(3, 5),))
-    assert body(program)[1:] == [f"scalar_1 = Tensor(dtype=float32)  # {value}", line]
-    scalar = program.inputs[1]
-    assert (scalar.role, scalar.source, scalar.shape) == ("scalar", value, ())
-    assert program.dsl.splitlines()[scalar.line - 1].startswith("scalar_1 = ")
-    assert [d.code for d in program.diagnostics] == ["SCALAR_AS_INPUT"]
+    assert body(program)[1:] == [line]
+    assert [i.name for i in program.inputs] == ["x"] and program.diagnostics == ()
+    assert program.operations[0].operands == tuple(line.split("(")[1][:-1].split(", "))
 
 
-def test_numbers_are_declared_once_per_use():
-    program = tilecone.capture(lambda x, scalar_1: (x * 0.5 + scalar_1) * 0.5, (t(3), t(3)))
-    assert [i.name for i in program.inputs] == ["x", "scalar_1", "scalar_2", "scalar_3"]
-    assert [o.operands for o in program.operations] == [("x", "scalar_2"), ("multiply_1", "scalar_1"), ("add_1", "scalar_3")]
+@pytest.mark.parametrize("number", [math.inf, -math.inf, math.nan])
+def test_a_number_without_a_literal_is_rejected(number):
+    with pytest.raises(ExportError) as failure:
+        tilecone.capture(lambda x: x * number, (t(3),))
+    [problem] = failure.value.diagnostics
+    assert problem.code == "ARGUMENT_UNSUPPORTED" and "rank 0" in str(problem)
+    given = tilecone.capture(lambda x, y: x * y, (t(3), torch.tensor(number)))
+    assert body(given)[-1] == "multiply_1 = multiply(x, y)"
 
 
 @pytest.mark.parametrize("shape, line", [
@@ -178,10 +183,9 @@ def test_attention_is_written_out():
     args = (t(2, 3, 4), t(2, 5, 4), t(2, 5, 6))
     program = tilecone.capture(lambda q, k, v: nn.functional.scaled_dot_product_attention(q, k, v), args)
     assert body(program)[3:] == [
-        "scalar_1 = Tensor(dtype=float32)  # 0.5",
         "permute_dims_1 = permute_dims(k, [0, 2, 1])",
         "matmul_1 = matmul(q, permute_dims_1)",
-        "multiply_1 = multiply(matmul_1, scalar_1)",
+        "multiply_1 = multiply(matmul_1, 0.5)",
         "softmax_1 = softmax(multiply_1, axis=2)",
         "matmul_2 = matmul(softmax_1, v)",
     ]
@@ -194,7 +198,7 @@ def test_attention_is_written_out():
 def test_attention_as_one_call_has_the_tensors_of_the_written_one():
     x = (t(2, 16, 64),)
     programs = [tilecone.capture(m(64, 4).eval(), x) for m in (fixtures.MultiHead, fixtures.FusedMultiHead)]
-    assert [len(p.inputs) + len(p.operations) for p in programs] == [31, 31]
+    assert [len(p.inputs) + len(p.operations) for p in programs] == [30, 30]
 
 
 def test_dropout_that_is_off_is_left_out():

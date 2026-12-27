@@ -573,6 +573,11 @@ their screen size, and disappear once they are too small to read; zooming back i
 cue which operand is which. Where a tensor fills two slots the distinction is invisible without it -
 and that is exactly the graph where the two answers differ.
 
+An operand written as a number has no link, so the operation's own label shows it in its position:
+`subtract(1, ·)` and `subtract(·, 1)`. A long number is cut to four digits and an ellipsis; the tooltip has
+all of it. Zoomed out, where labels are enlarged and `arg0` disappears, the label is the name alone. The number keeps its position in the count: in `add(X, 0.5, Y)` the links are `arg0` and `arg2`,
+on the canvas and in the plan panel.
+
 ### E10 · An entangled card lights without joining the path
 **Do.** Select a tile, press `e`, and watch a card that is entangled with it but not in either cone.
 **Expect.** The card returns to full opacity so its stipple is legible. Its connectors stay dim, and

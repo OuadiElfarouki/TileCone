@@ -46,6 +46,14 @@ describe("structural graph layout", () => {
     expect(layout.links.find((link) => link.from === "n:mul")?.operandSlot).toBeUndefined();
   });
 
+  it.each([[[null, 0.5, null], [0, 2]], [[1, null, null], [1, 2]], [[null, null, 3], [0, 1]]])(
+    "labels operands by their position in the call, with numbers %j", (numbers, positions) => {
+      const resolved = resolveGraph(G({ A: [4], B: [4] }, [["n", "elementwise", ["A", "B"], ["Y"], { fn: "add", numbers }]]));
+      const layout = buildBaseGraphLayout(resolved, measure);
+      expect(layout.links.filter((link) => link.to === "n:n").map((link) => link.operandSlot)).toEqual(positions);
+      expect(buildGraphScene(layout, {}).edges.flatMap((e) => e.operandLabel?.text ?? [])).toEqual(positions.map((p) => `arg${p}`));
+    });
+
   it("uses the supplied tensor measurement policy verbatim", () => {
     const resolved = resolveGraph(G({ X: [4] }, []));
     const layout = buildBaseGraphLayout(resolved, () => ({ w: 173, h: 91 }));

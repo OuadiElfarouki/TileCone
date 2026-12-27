@@ -180,11 +180,11 @@ FIXTURES = {
     # y has one column and no first axis, z only the last axis.
     "broadcasting": (broadcasting, (torch.ones(2, 3, 5), torch.ones(3, 1), torch.ones(5)),
                      {"1:2,0:2,3:5": {"x": ["1:2,0:2,3:5"], "y": ["0:2,0:1"], "z": ["3:5"]}}),
-    # The mean needs whole rows and the maximum both of them. The number is one element of rank 0.
+    # The mean needs whole rows and the maximum both of them.
     "reductions": (reductions, (torch.ones(2, 3, 5),),
-                   {"1:2,2:4": {"x": ["0:2,1:2,0:5"], "scalar_1": [""]}}),
+                   {"1:2,2:4": {"x": ["0:2,1:2,0:5"]}}),
     "arithmetic": (arithmetic, (torch.ones(2, 3), torch.ones(3)),
-                   {"1:2,0:2": {"x": ["1:2,0:2"], "y": ["0:2"], "scalar_1": [""], "scalar_2": [""]}}),
+                   {"1:2,0:2": {"x": ["1:2,0:2"], "y": ["0:2"]}}),
     # Column 1 of the [1, 3] result. d and e reach every column.
     "every_reduction": (every_reduction, (torch.ones(2, 3, 5), torch.ones(3, 4), torch.ones(4, 3),
                                           torch.ones(1, 6), torch.ones(2)),
@@ -203,17 +203,16 @@ FIXTURES = {
     "norm_two_axes": (nn.LayerNorm((3, 5)), (torch.ones(2, 3, 5),),
                       {"1:2,0:2,2:4": {"input": ["1:2,0:3,0:5"], "weight": ["0:2,2:4"], "bias": ["0:2,2:4"]}}),
     "written_rms": (written_rms, (torch.ones(3, 5), torch.ones(5)),
-                    {"1:2,2:4": {"x": ["1:2,0:5"], "gain": ["2:4"], "scalar_1": [""], "scalar_2": [""]}}),
+                    {"1:2,2:4": {"x": ["1:2,0:5"], "gain": ["2:4"]}}),
     "pointwise": (pointwise, (torch.ones(3, 5), torch.ones(5)),
-                  {"1:2,2:4": {"x": ["1:2,2:4"], "y": ["2:4"], "scalar_1": [""]}}),
+                  {"1:2,2:4": {"x": ["1:2,2:4"], "y": ["2:4"]}}),
     # Batch 1, head 0, query 1, columns 2 and 3: that query, every key of the head, and every
     # value of the head at those columns.
     "attention": (attention, (torch.ones(2, 2, 3, 4), torch.ones(2, 2, 5, 4), torch.ones(2, 2, 5, 6)),
-                  {"1:2,0:1,1:2,2:4": {"q": ["1:2,0:1,1:2,0:4"], "k": ["1:2,0:1,0:5,0:4"], "v": ["1:2,0:1,0:5,2:4"],
-                                       "scalar_1": [""]}}),
+                  {"1:2,0:1,1:2,2:4": {"q": ["1:2,0:1,1:2,0:4"], "k": ["1:2,0:1,0:5,0:4"], "v": ["1:2,0:1,0:5,2:4"]}}),
     # The output layer mixes the heads, so every weight but its own is read whole.
     "multi_head": (MultiHead().eval(), (torch.ones(2, 3, 4),),
-                   {"1:2,0:1,1:3": {"x": ["1:2,0:3,0:4"], "scalar_1": [""], "out_weight": ["1:3,0:4"], "out_bias": ["1:3"],
+                   {"1:2,0:1,1:3": {"x": ["1:2,0:3,0:4"], "out_weight": ["1:3,0:4"], "out_bias": ["1:3"],
                                     **{f"{n}_weight": ["0:4,0:4"] for n in "qkv"}, **{f"{n}_bias": ["0:4"] for n in "qkv"}}}),
     "swiglu": (SwiGLU(), (torch.ones(3, 4),),
                {"1:2,0:1": {"x": ["1:2,0:4"], "gate_weight": ["0:6,0:4"], "up_weight": ["0:6,0:4"], "down_weight": ["0:1,0:6"]}}),

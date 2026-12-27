@@ -16,10 +16,9 @@ RESERVED = frozenset({"Tensor", "Parameter", "true", "false"})
 @dataclass(frozen=True)
 class Input:
     name: str
-    #: "input", "parameter", or "scalar" for a Python number in the code, which the DSL
-    #: can only declare as an input of rank 0.
+    #: "input" or "parameter".
     role: str
-    #: The argument's name, the parameter's path in the module, or the number.
+    #: The argument's name, or the parameter's path in the module.
     source: str
     shape: tuple[int, ...]
     dtype: str
@@ -30,7 +29,7 @@ class Input:
 class Operation:
     name: str
     function: str
-    #: Tensor names by operand position. A tensor read twice appears twice.
+    #: Tensor names by operand position, and a number as written. A tensor read twice appears twice.
     operands: tuple[str, ...]
     shape: tuple[int, ...]
     dtype: str

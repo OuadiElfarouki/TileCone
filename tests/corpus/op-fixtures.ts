@@ -101,6 +101,15 @@ export const OP_FIXTURES: OpFixture[] = [
     { fn: "add" },
     "unequal ranks and a broadcast axis, so the trailing alignment is exercised"
   ),
+  one("elementwise", { X: f([3, 4]) }, ["X"], ["Y"], { fn: "subtract", numbers: [1, null] }, "a number before the tensor"),
+  one(
+    "elementwise",
+    { A: f([2, 3]), B: f([3]) },
+    ["A", "B"],
+    ["C"],
+    { fn: "add", numbers: [null, 0.5, null] },
+    "a number between two tensors, so an input's slot is not its operand position"
+  ),
   one(
     "reduce",
     { X: f([2, 3, 4]) },

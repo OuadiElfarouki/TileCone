@@ -45,6 +45,15 @@ describe("inactive compiled graph", () => {
     expect(source).toContain('class="operation-row');
   });
 
+  it.each([
+    ["subtract(1, X)", "subtract(1, ·)"], ["subtract(X, 1)", "subtract(·, 1)"], ["divide(X, 1.4142135623730951)", "divide(·, 1.414…)"],
+  ])("shows the number of %s on its card and in the operation list", (call, label) => {
+    applyPlaced(`X = Tensor(8)\nY = ${call}\n`);
+    expect(render(GraphView)).toContain(`aria-label="${label} operation"`);
+    expect(render(GraphView)).toContain(`>${label}</span>`);
+    expect(render(SidePanel)).toContain(`<code>Y = ${call}</code>`);
+  });
+
   it.each(["empty", "example", "building", "failed"])(
     "keeps navigation and disables inspection for %s source", (kind) => {
       const { resolved, selection, nodeOffsets } = useStore.getState();

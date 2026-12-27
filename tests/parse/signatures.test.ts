@@ -234,6 +234,60 @@ describe("binding", () => {
   });
 });
 
+describe("numbers as operands", () => {
+  const written = (call: string, inputs = XY) => toDSL(parseDSL(`${inputs}Z = ${call}\n`)).trimEnd().split("\n").pop();
+
+  it.each([
+    "subtract(1, X)", "subtract(X, 1)", "pow(2, X)", "divide(X, 1.4142135623730951)", "multiply(X, -1)",
+    "multiply(X, 1e-7)", "add(X, 1e+21)", "add(X, 0.5, Y)", "add(1, X, Y, 2)", "maximum(X, 0)", "divide(X, -0)",
+  ])("writes %s back in the same positions", (call) => {
+    expect(written(call)).toBe(`Z = ${call}`);
+    const source = `${XY}Z = ${call}\n`;
+    expect(resolvedAttrs(toDSL(parseDSL(source)))).toEqual(resolvedAttrs(source));
+    expect(toDSL(compileDSL(source).resolved)).toBe(toDSL(parseDSL(source)));
+  });
+
+  it("reads Python's spelling of a small number, and an operand given by name", () => {
+    expect(written("multiply(X, 1e-06)")).toBe("Z = multiply(X, 0.000001)");
+    expect(written("divide(X, x2=4.0)")).toBe("Z = divide(X, 4)");
+  });
+
+  it("keeps the numbers out of the graph's tensors", () => {
+    const { resolved } = compileDSL(`${X}Z = divide(X, 4)\n`);
+    expect(Object.keys(resolved.tensors)).toEqual(["X", "Z"]);
+    expect(resolved.topo[0]).toMatchObject({ inputs: ["X"], attrs: { fn: "divide", numbers: [null, 4] } });
+  });
+
+  it("leaves a call without numbers as it was", () => {
+    expect(resolvedAttrs(`${XY}Z = add(X, Y)\n`)).toEqual([{ fn: "add" }]);
+  });
+
+  it.each([
+    ["add(1, 2)", "add() needs at least one tensor"],
+    ["relu(4)", "x: expected a tensor name"],
+    ["matmul(X, 4)", "x2: expected a tensor name"],
+    ["divide(X, [4])", "x2: expected a tensor name or a number"],
+    ["divide(X, true)", "x2: expected a tensor name or a number"],
+    ["divide(X, 1e999)", "x2: the number is too large"],
+    ["divide(X)", "divide() is missing x2: divide(x1, x2)"],
+    ["divide(X, 4, 2)", "divide() takes 2 positional arguments (x1, x2), got 3"],
+  ])("refuses %s", (call, message) => {
+    expect(first(`${X}Z = ${call}\n`).message).toBe(message);
+  });
+
+  it("reads a size parameter as a tensor name, which it is not", () => {
+    expect(first(`K = 4\n${X}Z = divide(X, K)\n`).message).toBe('unknown tensor "K"');
+  });
+
+  it("names the parameter of a tensor that follows a number", () => {
+    const d = first("X = Tensor(4)\nY = Tensor(5)\nZ = add(1, X, Y)\n");
+    expect(d.code).toBe("SEM_SHAPE");
+    const symbolic = tryCompileDSL("M = 4\nN = 4\nX = Tensor(M)\nY = Tensor(N)\nZ = add(1, X, Y)\n");
+    expect(symbolic.diagnostics.map((w) => w.message).join()).toContain("x2 (X) axis 0");
+    expect(symbolic.diagnostics.map((w) => w.message).join()).toContain("more[0] (Y) axis 0");
+  });
+});
+
 describe("subscripts", () => {
   const shapeOf = (source: string) => compileDSL(source).resolved.tensors.Z.resolved;
 

@@ -37,6 +37,23 @@ export function opLabel(node: { op: string; attrs?: Attrs; label?: string }): st
   return node.label ?? registry.get(node.op)?.displayName?.(node.attrs ?? {}) ?? node.op;
 }
 
+/** A number short enough for a card. One that is cut ends in an ellipsis. */
+const shortNumber = (n: number): string => {
+  const text = Object.is(n, -0) ? "-0" : String(n);
+  return text.length <= 8 ? text : `${Number(n.toPrecision(4))}…`;
+};
+
+/**
+ * `opLabel` with the operands written as numbers in their positions:
+ * `subtract(1, ·)`. A number has no card or edge of its own, so without this
+ * `1 - X` and `X - 1` would be drawn alike. The tensors are left to the edges.
+ */
+export function opCallLabel(node: { op: string; attrs?: Attrs; label?: string }): string {
+  const numbers = node.attrs?.numbers;
+  if (!Array.isArray(numbers)) return opLabel(node);
+  return `${opLabel(node)}(${(numbers as (number | null)[]).map((n) => (n === null ? "·" : shortNumber(n))).join(", ")})`;
+}
+
 /**
  * Every registered operation, in registration order.
  *

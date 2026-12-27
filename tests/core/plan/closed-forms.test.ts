@@ -134,6 +134,21 @@ describe("closed forms", () => {
     }
   });
 
+  it.each(["multiply(P, 0.5)", "divide(1, P)", "pow(P, 2)", "add(P, 1)"])("matches a result combined with a number, %s", (call) => {
+    const build = (m: number, n: number, k: number) => tilePlan(compileDSL(
+      `M = ${m}\nN = ${n}\nK = ${k}\nA = Tensor(M, K)\nB = Tensor(K, N)\nP = matmul(A, B)\nC = ${call}`).resolved, { C: [3, 4] }, { C: { chunk: { k: 2 } } });
+    const f = available(closedFormsOf(build(5, 7, 5), "C"));
+    for (const [m, n, k] of [[5, 7, 5], [8, 3, 3], [4, 6, 1]]) {
+      const report = familyReport(build(m, n, k), "C");
+      if (report.status !== "evaluated") throw new Error("family not evaluated");
+      const at = (expr: Parameters<typeof evaluateClosedForm>[1]) =>
+        evaluateClosedForm(f, expr, { ...f.defaults, params: { M: m, N: n, K: k }, ...(k < 2 ? { chunk: { k: 1 } } : {}) });
+      expect(at(f.family.flops)).toBe(report.work.flops.value);
+      expect(at(f.family.readBytes)).toBe(report.work.read.value);
+      expect(at(f.family.writtenBytes)).toBe(report.work.written.value);
+    }
+  });
+
   it("declines unsupported epilogue operands and views", () => {
     const prefix = `M = 4\nN = 1\nK = 4\nQ = 1\nA = Tensor(M, K)\nB = Tensor(K, N)\nBias = Tensor(Q)\nP = matmul(A, B)\n`;
     const examples = [

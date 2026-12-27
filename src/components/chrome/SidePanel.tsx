@@ -8,6 +8,7 @@ import { serializeWorkspace } from "../../state/workspace-document";
 import { copyText } from "./clipboard";
 import { download, WorkspaceFiles } from "./WorkspaceFiles";
 import { opLabel } from "../../core/ops/index";
+import { withNumbers } from "../../core/ops/kinds";
 import { SUBSCRIPT_OP } from "../../parse/signatures";
 import { useStore } from "../../state/store";
 import { matchesShortcut, SHORTCUTS } from "../../view/shortcuts";
@@ -334,7 +335,7 @@ function Operations(): React.ReactElement {
         const hot = [...node.inputs, ...node.outputs].some((id) => involved.has(id));
         const inputs = node.inputs.map((id) => resolved.tensors[id].name);
         // A slice is written as a subscript, so it is listed as one.
-        const call = node.op === SUBSCRIPT_OP ? `${inputs[0]}[…]` : `${opLabel(node)}(${inputs.join(", ")})`;
+        const call = node.op === SUBSCRIPT_OP ? `${inputs[0]}[…]` : `${opLabel(node)}(${withNumbers(node.attrs.numbers, inputs).join(", ")})`;
         const signature = `${outputs.map((t) => t.name).join(", ")} = ${call}`;
         const meta = outputs
           .map((t) => `[${t.resolved.join(" × ")}] ${t.dtype}`)

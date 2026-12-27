@@ -59,9 +59,9 @@ Python 3.12 and PyTorch 2.16, on CPU, with float32 tensors and one returned tens
 | `x[...]`, `contiguous` | `identity`, `contiguous` | No memory format |
 | `nn.Linear`, `linear` | `linear`, then `add` for a bias | Weight of rank 2, and a bias that broadcasts to the result |
 
-Arithmetic broadcasts as in PyTorch. A Python number, as in `x * 0.5`, is declared as an input of rank 0
-with its value in a comment, because the DSL has no number operand. TileCone therefore lists it among
-the inputs and counts its 4 bytes. A `SCALAR_AS_INPUT` notice says so.
+Arithmetic broadcasts as in PyTorch. A Python number, as in `x * 0.5`, is written as a number:
+`multiply(x, 0.5)`. `True` and `False` are written as 1 and 0. Infinity and NaN are rejected, because the DSL
+has no literal for them.
 
 The DSL has no place for a normalization's epsilon or for `gelu`'s approximation. They change values, but
 no shape or dependency, so the line carries a comment such as `# without eps=1e-05` and an

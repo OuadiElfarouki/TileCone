@@ -6,6 +6,7 @@ result shape implied by the DSL function, which the caller compares with the cap
 """
 
 import math
+import sys
 from dataclasses import dataclass, replace
 from typing import Any, Callable
 
@@ -16,10 +17,19 @@ from ._diagnostics import Rejection
 
 @dataclass(frozen=True)
 class Scalar:
-    """A Python number in an operand slot. The DSL has no literal operand, so it is
-    declared as a rank 0 tensor."""
+    """A Python number in an operand slot."""
 
     value: bool | int | float
+
+    def __post_init__(self):
+        # The DSL has no literal for infinity or NaN, and reads a larger integer as infinity.
+        if not abs(self.value) <= sys.float_info.max:
+            raise Rejection("ARGUMENT_UNSUPPORTED", "a number that is infinite, NaN or beyond the range of a float",
+                            "Pass it as a tensor of rank 0.")
+
+    def __str__(self):
+        # True and False are 1 and 0 in arithmetic, and the DSL has only numbers there.
+        return repr(int(self.value) if isinstance(self.value, bool) else self.value)
 
 
 @dataclass(frozen=True)
@@ -38,7 +48,7 @@ class Call:
     split_note: str | None = None
 
     def written(self, names: list[str]) -> str:
-        """The DSL expression, given the operands' names."""
+        """The DSL expression, given the operands' names and numbers."""
         if self.function == "slice":
             return f"{names[0]}[{self.attribute}]"
         parts = [*names, self.attribute] if self.attribute else [*names]

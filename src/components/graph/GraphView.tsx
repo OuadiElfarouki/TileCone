@@ -1,6 +1,6 @@
 import React, { useCallback, useMemo, useRef } from "react";
 import { isExpandable } from "../../core/expand";
-import { opLabel } from "../../core/ops/index";
+import { opCallLabel, opLabel } from "../../core/ops/index";
 import { compareText } from "../../core/order";
 import { useStore } from "../../state/store";
 import { rectsOverlap } from "../../view/graph/graph-geometry";
@@ -257,7 +257,7 @@ export function GraphView(): React.ReactElement {
   const operandsShown = operandLabelsLegible(tf.k);
   const focused = focusOp !== null ? nodeById.get(focusOp) : undefined;
   const focusLabel = focused
-    ? `${focused.outputs.map((id) => resolved.tensors[id]?.name ?? id).join(", ")} = ${opLabel(focused)}`
+    ? `${focused.outputs.map((id) => resolved.tensors[id]?.name ?? id).join(", ")} = ${opCallLabel(focused)}`
     : "the operation";
   const renderEdges = (layer: EdgePresentation["layer"]) => (
     <svg className={`edges ${layer}`} width={scene.width} height={scene.height} aria-hidden>
@@ -341,7 +341,7 @@ export function GraphView(): React.ReactElement {
                 tabIndex={0}
                 role="group"
                 data-node-move={moveTool ? "" : undefined}
-                aria-label={`${opLabel(node)} operation${selectedOp === p.id ? ", selected" : ""}`}
+                aria-label={`${opCallLabel(node)} operation${selectedOp === p.id ? ", selected" : ""}`}
                 aria-keyshortcuts={moveTool ? "Enter Space ArrowUp ArrowDown ArrowLeft ArrowRight" : "Enter Space"}
                 onKeyDown={(e) => {
                   if (!graphIsInteractive(useStore.getState())) return;
@@ -380,7 +380,8 @@ export function GraphView(): React.ReactElement {
                     aria label. */}
                 {(label || !zoomedOut) && (
                   <span style={label ? { width: label.w, top: label.dy } : undefined}>
-                    {opLabel(node)}
+                    {/* Enlarged labels have room for the name only. */}
+                    {zoomedOut ? opLabel(node) : opCallLabel(node)}
                   </span>
                 )}
                 {isExpandable(node.op) && (

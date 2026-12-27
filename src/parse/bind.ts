@@ -137,8 +137,8 @@ function writtenValue(e: Expr, kind: Kind, name: string): unknown {
 }
 
 /** A tensor named by a bare word. */
-function tensorRef(e: Expr, name: string): Spanned<string> {
-  if (!isWord(e)) throw new DSLError(`${name}: expected a tensor name`, e.span, "DSL_EXPECTED_TENSOR");
+function tensorRef(e: Expr, name: string, orNumber = false): Spanned<string> {
+  if (!isWord(e)) throw new DSLError(`${name}: expected a tensor name${orNumber ? " or a number" : ""}`, e.span, "DSL_EXPECTED_TENSOR");
   return { value: e.text, span: e.span };
 }
 
@@ -228,6 +228,9 @@ export function bindCall(
   }
 
   const inputs: Spanned<string>[] = [];
+  /** One entry per operand, null for a tensor, where the function takes numbers. */
+  const numbers: (number | null)[] = [];
+  let firstNumber: SourceSpan | undefined;
   const present = new Set<string>();
   const attrs: Attrs = {};
   const attrSpans: Record<string, SourceSpan> = {};
@@ -247,7 +250,17 @@ export function bindCall(
             throw new DSLError(`${param.name}: expected a list of tensors, as in [A, B]`, list.span, "DSL_EXPECTED_TENSOR");
           inputs.push(...list.items.map((item) => tensorRef(item, param.name)));
         } else {
-          inputs.push(...slot.values.map((value) => tensorRef(value, param.name)));
+          for (const value of slot.values) {
+            if (sig.numbers && value.kind === "number") {
+              if (!Number.isFinite(value.value))
+                throw new DSLError(`${param.name}: the number is too large`, value.span, "DSL_INVALID_ARGUMENT");
+              numbers.push(value.value);
+              firstNumber ??= value.span;
+              continue;
+            }
+            inputs.push(tensorRef(value, param.name, sig.numbers !== undefined));
+            numbers.push(null);
+          }
         }
         present.add(param.name);
       } catch (e) {
@@ -273,6 +286,12 @@ export function bindCall(
       if (!(e instanceof DSLError)) throw e;
       errors.push(e);
     }
+  }
+
+  if (sig.numbers && firstNumber && !errors.length) {
+    if (!inputs.length) fail(`${sig.name}() needs at least one tensor`, statement, "DSL_EXPECTED_TENSOR");
+    attrs[sig.numbers] = numbers;
+    attrSpans[sig.numbers] = firstNumber;
   }
 
   if (errors.length) return { errors };

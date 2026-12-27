@@ -1,7 +1,7 @@
-import { oneOf } from "./kinds";
+import { oneOf, operandNumbers } from "./kinds";
 import { Box, empty, fromBox, iv } from "../region";
-import { OpCtx, OpSpec } from "./types";
-import { DType, dtypeFamily, promoteDTypes } from "../dtypes";
+import { Attrs, OpCtx, OpSpec } from "./types";
+import { DType, dtypeFamily, INTEGER_RANGE, promoteDTypes } from "../dtypes";
 import { broadcastAxisNames } from "./axis-names";
 import { broadcastSymEqualities, broadcastSymShape } from "./sym-shape";
 import { uniformTally } from "../tally";
@@ -16,7 +16,7 @@ import { uniformTally } from "../tally";
  * sugar reads the same table, so the two cannot drift.
  *
  * `unitCost` is the cost of applying the function once per output element,
- * beyond the `inputs - 1` combining operations. Transcendentals are charged 4,
+ * beyond the `operands - 1` combining operations, numbers included. Transcendentals are charged 4,
  * a conventional stand-in for a polynomial approximation rather than a measured
  * figure; what matters is that they are not charged as one add.
  *
@@ -55,6 +55,21 @@ export const ELEMENTWISE_FNS: Record<string, ElementwiseFnSpec> = {
   gelu: { minInputs: 1, maxInputs: 1, unitCost: 4, dtype: "real" },
   silu: { minInputs: 1, maxInputs: 1, unitCost: 4, dtype: "real" },
 };
+
+/** The operands written as numbers, by position; null is a tensor. */
+const numbersOf = (attrs: Attrs) => attrs.numbers as (number | null)[] | undefined;
+
+/** Why a number cannot stand beside tensors of this dtype, or null. Every float
+ * dtype takes any number, rounded as the arithmetic itself is. */
+function numberIssue(n: number, dtype: DType): string | null {
+  const family = dtypeFamily(dtype);
+  if (family === "float") return null;
+  const range = INTEGER_RANGE[dtype];
+  if (family === "bool" || !Number.isInteger(n) || (range && (n < range[0] || n > range[1])))
+    return `is not a value ${dtype} can hold`;
+  // The source's digits are read as a double, which has already lost the value.
+  return Number.isSafeInteger(n) ? null : "is too large to be read exactly";
+}
 
 const ELEMENTWISE_FN_NAMES = Object.keys(ELEMENTWISE_FNS) as [string, ...string[]];
 
@@ -109,7 +124,7 @@ export const elementwiseOp: OpSpec = {
   name: "elementwise",
   pointwise: true,
   displayName: (attrs) => attrs.fn as string,
-  attrs: { fn: oneOf(ELEMENTWISE_FN_NAMES) },
+  attrs: { fn: oneOf(ELEMENTWISE_FN_NAMES), numbers: operandNumbers() },
   arity: { inputs: { min: 1 }, outputs: 1 },
   inferAxisNames: (inNames, ctx) => [
     broadcastAxisNames(inNames, ctx.inShapes, ctx.outShapes[0]),
@@ -123,7 +138,12 @@ export const elementwiseOp: OpSpec = {
     const fn = attrs.fn as string;
     const shape = ELEMENTWISE_FNS[fn];
     if (!shape) return; // unknown fn is already an attribute error
-    if (inputCount < shape.minInputs || (shape.maxInputs !== null && inputCount > shape.maxInputs))
+    const numbers = numbersOf(attrs);
+    const places = numbers?.filter((n) => n === null).length ?? inputCount;
+    if (places !== inputCount)
+      throw new Error(`numbers leaves ${places} operand${places === 1 ? "" : "s"} for tensors, got ${inputCount}`);
+    const operandCount = numbers?.length ?? inputCount;
+    if (operandCount < shape.minInputs || (shape.maxInputs !== null && operandCount > shape.maxInputs))
       throw new Error(
         `${fn} takes ${
           shape.maxInputs === null
@@ -131,7 +151,7 @@ export const elementwiseOp: OpSpec = {
             : shape.minInputs === shape.maxInputs
               ? `exactly ${shape.minInputs} input${shape.minInputs === 1 ? "" : "s"}`
               : `${shape.minInputs} to ${shape.maxInputs} inputs`
-        }, got ${inputCount}`
+        }, got ${operandCount}`
       );
   },
   inferDTypes: (inDTypes, attrs, outShapes) => {
@@ -142,6 +162,12 @@ export const elementwiseOp: OpSpec = {
     // the accepted names and their dtype semantics from drifting apart.
     if (ELEMENTWISE_FNS[fn]?.dtype === "real" && dtypeFamily(dtype) !== "float")
       dtype = "f32";
+    // A number takes the tensors' dtype, as in the Array API, so it widens
+    // nothing. Beside integers or bools it must be a value of that dtype.
+    else for (const n of numbersOf(attrs) ?? []) {
+      const issue = n === null ? null : numberIssue(n, dtype);
+      if (issue) throw new Error(`the number ${n} ${issue} - insert an astype(...) to choose the result's dtype`);
+    }
     return outShapes.map(() => dtype);
   },
   inferShapes: (inShapes) => [broadcastShapes(inShapes)],
@@ -169,7 +195,7 @@ export const elementwiseOp: OpSpec = {
 
 function elementwiseFlopsPerElement(ctx: OpCtx): number {
   const spec = ELEMENTWISE_FNS[ctx.attrs.fn as string];
-  // `inputs - 1` combining operations plus the function's own cost, and never
+  // `operands - 1` combining operations plus the function's own cost, and never
   // zero: a unary `relu` still touches every element it produces.
-  return Math.max(1, ctx.inShapes.length - 1 + (spec?.unitCost ?? 0));
+  return Math.max(1, (numbersOf(ctx.attrs)?.length ?? ctx.inShapes.length) - 1 + (spec?.unitCost ?? 0));
 }

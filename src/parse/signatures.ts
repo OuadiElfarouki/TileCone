@@ -58,6 +58,9 @@ export type Signature = {
   fromInputs?: (bound: { count: number; present: ReadonlySet<string> }) => Attrs;
   /** The keys `fromInputs` produces, which a printer leaves out like `implied`. */
   inputAttrs?: string[];
+  /** The attribute holding the operands written as numbers (`divide(x, 4)`), for
+   * a function whose tensor parameters also take one. */
+  numbers?: string;
 };
 
 type ParamSpec = Param | "*";
@@ -72,7 +75,7 @@ function define(
   name: string,
   op: string,
   specs: ParamSpec[],
-  extra: Partial<Pick<Signature, "implied" | "fromInputs" | "inputAttrs">> = {}
+  extra: Partial<Pick<Signature, "implied" | "fromInputs" | "inputAttrs" | "numbers">> = {}
 ): Signature {
   const star = specs.indexOf("*");
   const params = specs.filter((p): p is Param => p !== "*");
@@ -95,7 +98,8 @@ const elementwise = Object.entries(ELEMENTWISE_FNS).map(([fn, spec]) =>
         ? [input("x1"), input("x2")]
         : // Associative: more operands than two mean the same as a chain.
           [input("x1"), input("x2"), variadic("more")],
-    { implied: { fn } }
+    // A number needs a tensor beside it to take a shape and a dtype from.
+    { implied: { fn }, ...(spec.maxInputs === 1 ? {} : { numbers: "numbers" }) }
   )
 );
 

@@ -148,3 +148,15 @@ describe("following producers and stepping back", () => {
     expect(html).toMatch(/<nav class="plan-trail" aria-label="followed from"><button[^>]*>Z \(0, 0\)<\/button>/);
   });
 });
+
+describe("a call with a number", () => {
+  it("names each operand by its position in the call, and shows the number", () => {
+    S().applyDSL("X = Tensor(4)\nY = Tensor(4)\nZ = add(X, 0.5, Y)\n");
+    S().setInspectorTab("plan");
+    S().setPlanTileAt("Z", [2], [0]);
+    const html = render();
+    expect(html).toContain("computed by add(·, 0.5, ·)");
+    expect(html).toMatch(/<code>X<\/code>.*?arg0 · .*?<code>Y<\/code>.*?arg2 · /s);
+    expect(html).not.toContain("arg1");
+  });
+});

@@ -16,7 +16,7 @@
 
 import { Graph, Node, resolveGraphCollecting } from "../core/graph";
 import { DType } from "../core/dtypes";
-import type { Kind } from "../core/ops/kinds";
+import { withNumbers, type Kind } from "../core/ops/kinds";
 import type { Attrs } from "../core/ops/types";
 import { DTYPE_TO_DSL } from "./bind";
 import { kindOf, signatureForNode, SUBSCRIPT_OP, type Signature } from "./signatures";
@@ -67,6 +67,10 @@ function subscriptText(target: string, attrs: Attrs): string {
 function callText(sig: Signature, node: Node, inNames: string[]): string {
   const hidden = new Set([...Object.keys(sig.implied), ...(sig.inputAttrs ?? [])]);
   const covered = new Set(hidden);
+  const operands = withNumbers(sig.numbers && node.attrs[sig.numbers], inNames)
+    // String(-0) is "0", which is another number to divide by.
+    .map((operand) => (Object.is(operand, -0) ? "-0" : String(operand)));
+  if (sig.numbers) covered.add(sig.numbers);
   const parts: string[] = [];
   let positional = true;
   let next = 0;
@@ -80,13 +84,13 @@ function callText(sig: Signature, node: Node, inNames: string[]): string {
         return;
       }
       if (param.role === "inputs" || param.role === "variadic") {
-        const taken = inNames.slice(next, inNames.length - later(i));
+        const taken = operands.slice(next, operands.length - later(i));
         next += taken.length;
         if (param.role === "inputs") parts.push(`[${taken.join(", ")}]`);
         else parts.push(...taken);
         return;
       }
-      const name = inNames[next++];
+      const name = operands[next++];
       parts.push(inOrder ? name : `${param.name}=${name}`);
       return;
     }
