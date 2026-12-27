@@ -1,0 +1,6 @@
+# Captured from one PyTorch call. Shapes and Python branches are those of that call.
+x = Tensor(2, 3, 5, dtype=float32)
+y = Tensor(3, 1, dtype=float32)
+z = Tensor(5, dtype=float32)
+add_1 = add(x, y)
+multiply_1 = multiply(add_1, z)

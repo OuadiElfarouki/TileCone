@@ -16,7 +16,7 @@ const files = import.meta.glob("../fixtures/pytorch/*", {
 }) as Record<string, string>;
 
 type Expectation = {
-  inputs: { name: string; role: "input" | "parameter"; shape: number[]; dtype: string }[];
+  inputs: { name: string; role: "input" | "parameter" | "scalar"; shape: number[]; dtype: string }[];
   operations: { name: string; function: string; operands: string[]; shape: number[]; dtype: string; line: number }[];
   output: string;
   /** Output tile to the boxes it needs of each input, written by hand. */
@@ -48,7 +48,7 @@ function demand(source: string, tile: string) {
 }
 
 describe("programs exported from PyTorch", () => {
-  it("has the fixtures", () => expect(names).toEqual(["gemm", "mlp", "names", "shared_operand", "transposed", "views"]));
+  it("has the fixtures", () => expect(names).toEqual(["arithmetic", "broadcasting", "every_reduction", "gemm", "mlp", "names", "reductions", "shared_operand", "transposed", "views"]));
 
   it.each(names)("%s compiles to the captured graph", (name) => {
     const { source, expected } = load(name);
@@ -62,7 +62,8 @@ describe("programs exported from PyTorch", () => {
         shape: t.resolved,
         dtype: DTYPES[t.dtype],
       }))
-    ).toEqual(expected.inputs);
+      // The DSL has no literal operand, so a Python number is an input of rank 0.
+    ).toEqual(expected.inputs.map((i) => ({ ...i, role: i.role === "scalar" ? "input" : i.role })));
     expect(
       // Source order. `topo` may order independent operations differently.
       resolved.nodes.map((node) => {

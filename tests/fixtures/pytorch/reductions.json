@@ -1,0 +1,90 @@
+{
+  "inputs": [
+    {
+      "name": "x",
+      "role": "input",
+      "shape": [
+        2,
+        3,
+        5
+      ],
+      "dtype": "float32"
+    },
+    {
+      "name": "scalar_1",
+      "role": "scalar",
+      "shape": [],
+      "dtype": "float32"
+    }
+  ],
+  "operations": [
+    {
+      "name": "mean_1",
+      "function": "mean",
+      "operands": [
+        "x"
+      ],
+      "shape": [
+        2,
+        3,
+        1
+      ],
+      "dtype": "float32",
+      "line": 4
+    },
+    {
+      "name": "subtract_1",
+      "function": "subtract",
+      "operands": [
+        "x",
+        "mean_1"
+      ],
+      "shape": [
+        2,
+        3,
+        5
+      ],
+      "dtype": "float32",
+      "line": 5
+    },
+    {
+      "name": "multiply_1",
+      "function": "multiply",
+      "operands": [
+        "subtract_1",
+        "scalar_1"
+      ],
+      "shape": [
+        2,
+        3,
+        5
+      ],
+      "dtype": "float32",
+      "line": 6
+    },
+    {
+      "name": "max_1",
+      "function": "max",
+      "operands": [
+        "multiply_1"
+      ],
+      "shape": [
+        3,
+        5
+      ],
+      "dtype": "float32",
+      "line": 7
+    }
+  ],
+  "output": "max_1",
+  "tiles": {
+    "1:2,2:4": {
+      "x": [
+        "0:2,1:2,0:5"
+      ],
+      "scalar_1": [
+        ""
+      ]
+    }
+  }
+}

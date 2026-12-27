@@ -36,6 +36,26 @@ def views(x, y):
     return x.permute(1, 0, 2).reshape(3, -1) + y * y + y
 
 
+def broadcasting(x, y, z):
+    """x is [2, 3, 5], y is [3, 1] and z is [5]."""
+    return (x + y) * z
+
+
+def reductions(x):
+    """Each row less its mean, halved, then the largest over the first axis."""
+    return ((x - x.mean(-1, keepdim=True)) * 0.5).amax(0)
+
+
+def arithmetic(x, y):
+    """x is [2, 3] and y is [3]."""
+    return torch.minimum(torch.maximum(1 - x, y) / 2, y.expand(2, 3))
+
+
+def every_reduction(a, b, c, d, e):
+    """[3], plus [3] times [3], plus [1, 1], plus rank 0."""
+    return a.sum((0, 2)) + b.logsumexp(-1) * c.prod(0) + d.amin(-1, keepdim=True) + e.sum().sum()
+
+
 def pair(a, b):
     return a @ b.t()
 
@@ -73,6 +93,19 @@ FIXTURES = {
     # Row 1, columns 4 to 6 of [3, 10] is x[0, 1, 4] and x[1, 1, 0:2].
     "views": (views, (torch.ones(2, 3, 5), torch.ones(3, 10)),
               {"1:2,4:7": {"x": ["0:1,1:2,4:5", "1:2,1:2,0:2"], "y": ["1:2,4:7"]}}),
+    # y has one column and no first axis, z only the last axis.
+    "broadcasting": (broadcasting, (torch.ones(2, 3, 5), torch.ones(3, 1), torch.ones(5)),
+                     {"1:2,0:2,3:5": {"x": ["1:2,0:2,3:5"], "y": ["0:2,0:1"], "z": ["3:5"]}}),
+    # The mean needs whole rows and the maximum both of them. The number is one element of rank 0.
+    "reductions": (reductions, (torch.ones(2, 3, 5),),
+                   {"1:2,2:4": {"x": ["0:2,1:2,0:5"], "scalar_1": [""]}}),
+    "arithmetic": (arithmetic, (torch.ones(2, 3), torch.ones(3)),
+                   {"1:2,0:2": {"x": ["1:2,0:2"], "y": ["0:2"], "scalar_1": [""], "scalar_2": [""]}}),
+    # Column 1 of the [1, 3] result. d and e reach every column.
+    "every_reduction": (every_reduction, (torch.ones(2, 3, 5), torch.ones(3, 4), torch.ones(4, 3),
+                                          torch.ones(1, 6), torch.ones(2)),
+                        {"0:1,1:2": {"a": ["0:2,1:2,0:5"], "b": ["1:2,0:4"], "c": ["0:4,1:2"],
+                                     "d": ["0:1,0:6"], "e": ["0:2"]}}),
     # a @ b.t(): a column of the result is a row of b.
     "transposed": (pair, (torch.ones(3, 5), torch.ones(4, 5)),
                    {"0:1,2:4": {"a": ["0:1,0:5"], "b": ["2:4,0:5"]}}),

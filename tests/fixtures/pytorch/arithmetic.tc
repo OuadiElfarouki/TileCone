@@ -1,0 +1,10 @@
+# Captured from one PyTorch call. Shapes and Python branches are those of that call.
+x = Tensor(2, 3, dtype=float32)
+y = Tensor(3, dtype=float32)
+scalar_1 = Tensor(dtype=float32)  # 1
+scalar_2 = Tensor(dtype=float32)  # 2
+subtract_1 = subtract(scalar_1, x)
+maximum_1 = maximum(subtract_1, y)
+divide_1 = divide(maximum_1, scalar_2)
+broadcast_to_1 = broadcast_to(y, [2, 3])
+minimum_1 = minimum(divide_1, broadcast_to_1)

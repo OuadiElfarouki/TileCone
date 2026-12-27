@@ -1,0 +1,121 @@
+{
+  "inputs": [
+    {
+      "name": "x",
+      "role": "input",
+      "shape": [
+        2,
+        3
+      ],
+      "dtype": "float32"
+    },
+    {
+      "name": "y",
+      "role": "input",
+      "shape": [
+        3
+      ],
+      "dtype": "float32"
+    },
+    {
+      "name": "scalar_1",
+      "role": "scalar",
+      "shape": [],
+      "dtype": "float32"
+    },
+    {
+      "name": "scalar_2",
+      "role": "scalar",
+      "shape": [],
+      "dtype": "float32"
+    }
+  ],
+  "operations": [
+    {
+      "name": "subtract_1",
+      "function": "subtract",
+      "operands": [
+        "scalar_1",
+        "x"
+      ],
+      "shape": [
+        2,
+        3
+      ],
+      "dtype": "float32",
+      "line": 6
+    },
+    {
+      "name": "maximum_1",
+      "function": "maximum",
+      "operands": [
+        "subtract_1",
+        "y"
+      ],
+      "shape": [
+        2,
+        3
+      ],
+      "dtype": "float32",
+      "line": 7
+    },
+    {
+      "name": "divide_1",
+      "function": "divide",
+      "operands": [
+        "maximum_1",
+        "scalar_2"
+      ],
+      "shape": [
+        2,
+        3
+      ],
+      "dtype": "float32",
+      "line": 8
+    },
+    {
+      "name": "broadcast_to_1",
+      "function": "broadcast_to",
+      "operands": [
+        "y"
+      ],
+      "shape": [
+        2,
+        3
+      ],
+      "dtype": "float32",
+      "line": 9
+    },
+    {
+      "name": "minimum_1",
+      "function": "minimum",
+      "operands": [
+        "divide_1",
+        "broadcast_to_1"
+      ],
+      "shape": [
+        2,
+        3
+      ],
+      "dtype": "float32",
+      "line": 10
+    }
+  ],
+  "output": "minimum_1",
+  "tiles": {
+    "1:2,0:2": {
+      "x": [
+        "1:2,0:2"
+      ],
+      "y": [
+        "0:2"
+      ],
+      "scalar_1": [
+        ""
+      ],
+      "scalar_2": [
+        ""
+      ]
+    }
+  }
+}

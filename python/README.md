@@ -40,16 +40,23 @@ Python 3.12 and PyTorch 2.16, on CPU, with float32 tensors and one returned tens
 | --- | --- | --- |
 | `@`, `matmul`, `mm` | `matmul` | Both operands of rank 2 |
 | `relu` | `relu` | |
-| `+`, `add` | `add` | Two tensors of one shape, `alpha` 1 |
-| `*`, `mul` | `multiply` | Two tensors of one shape |
+| `+`, `-`, `*`, `/` | `add`, `subtract`, `multiply`, `divide` | `alpha` 1, no `rounding_mode`. A number divided by a tensor, `1 / x`, is rejected |
+| `maximum`, `minimum` | `maximum`, `minimum` | |
+| `expand`, `broadcast_to` | `broadcast_to` | The resulting shape is written, not -1 |
+| `sum`, `mean`, `prod`, `logsumexp` | the same names | No `dtype` other than float32 |
+| `amax`, `amin`, `max()`, `min()` | `max`, `min` | `max(dim)` also returns indices and is rejected |
 | `permute`, `transpose` | `permute_dims` | |
 | `t`, `.T`, `.mT` | `permute_dims` | Rank 2 |
 | `reshape`, `view` | `reshape` | The resulting shape is written, not -1 |
 
+Arithmetic broadcasts as in PyTorch. A Python number, as in `x * 0.5`, is declared as an input of rank 0
+with its value in a comment, because the DSL has no number operand. TileCone therefore lists it among
+the inputs and counts its 4 bytes. A `SCALAR_AS_INPUT` notice says so.
+
 Limits: 64 operations, 128 operands, rank 8 and 4,096 bytes of DSL.
 
 Anything else raises `ExportError`, whose `diagnostics` list each problem with a stable `code`. There is
-no partial program. Broadcasting, `nn.Linear`, softmax, normalization and scalar operands are not
+no partial program. `nn.Linear`, slicing, softmax, normalization and batched `matmul` are not
 supported yet.
 
 A function that writes Python state outliving the call, such as a counter, is rejected. One that only

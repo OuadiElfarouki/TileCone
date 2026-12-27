@@ -50,7 +50,7 @@ PyTorch computation into TileCone DSL and rejects what it cannot represent.
 | --- | --- |
 | P2.0 Capture feasibility | Complete: capture with strict `torch.export` |
 | P2.1 Small exporter | Implemented in [`python/`](../python/README.md): float32 GEMM, ReLU, same-shape arithmetic, permutation and reshape |
-| P2.2 Broadcasting, linear layers, normalization, attention | Next. Epsilon and scalar operands need a decision |
+| P2.2 Broadcasting, linear layers, normalization, attention | In progress: broadcasting, reductions and number operands implemented. Linear layers and views next |
 | P2.3 and P2.4 | Waiting |
 
 Physical memory layout analysis remains a proposal. Review first-use findings before choosing it.
