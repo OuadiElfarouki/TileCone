@@ -1,0 +1,122 @@
+{
+  "inputs": [
+    {
+      "name": "x",
+      "role": "input",
+      "shape": [
+        2,
+        4,
+        5
+      ],
+      "dtype": "float32"
+    },
+    {
+      "name": "proj_weight",
+      "role": "parameter",
+      "shape": [
+        6,
+        5
+      ],
+      "dtype": "float32"
+    },
+    {
+      "name": "proj_bias",
+      "role": "parameter",
+      "shape": [
+        6
+      ],
+      "dtype": "float32"
+    }
+  ],
+  "operations": [
+    {
+      "name": "linear_1",
+      "function": "linear",
+      "operands": [
+        "x",
+        "proj_weight"
+      ],
+      "shape": [
+        2,
+        4,
+        6
+      ],
+      "dtype": "float32",
+      "line": 6
+    },
+    {
+      "name": "add_1",
+      "function": "add",
+      "operands": [
+        "linear_1",
+        "proj_bias"
+      ],
+      "shape": [
+        2,
+        4,
+        6
+      ],
+      "dtype": "float32",
+      "line": 7
+    },
+    {
+      "name": "reshape_1",
+      "function": "reshape",
+      "operands": [
+        "add_1"
+      ],
+      "shape": [
+        2,
+        4,
+        2,
+        3
+      ],
+      "dtype": "float32",
+      "line": 8
+    },
+    {
+      "name": "permute_dims_1",
+      "function": "permute_dims",
+      "operands": [
+        "reshape_1"
+      ],
+      "shape": [
+        2,
+        2,
+        4,
+        3
+      ],
+      "dtype": "float32",
+      "line": 9
+    },
+    {
+      "name": "contiguous_1",
+      "function": "contiguous",
+      "operands": [
+        "permute_dims_1"
+      ],
+      "shape": [
+        2,
+        2,
+        4,
+        3
+      ],
+      "dtype": "float32",
+      "line": 10
+    }
+  ],
+  "output": "contiguous_1",
+  "tiles": {
+    "1:2,1:2,2:3,0:1": {
+      "x": [
+        "1:2,2:3,0:5"
+      ],
+      "proj_weight": [
+        "3:4,0:5"
+      ],
+      "proj_bias": [
+        "3:4"
+      ]
+    }
+  }
+}

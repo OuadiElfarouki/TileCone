@@ -1,0 +1,10 @@
+# Captured from one PyTorch call. Shapes and Python branches are those of that call.
+# Module mode: training.
+x = Tensor(2, 4, 5, dtype=float32)
+proj_weight = Parameter(6, 5, dtype=float32)
+proj_bias = Parameter(6, dtype=float32)
+linear_1 = linear(x, proj_weight)
+add_1 = add(linear_1, proj_bias)
+reshape_1 = reshape(add_1, [2, 4, 2, 3])
+permute_dims_1 = permute_dims(reshape_1, [0, 2, 1, 3])
+contiguous_1 = contiguous(permute_dims_1)

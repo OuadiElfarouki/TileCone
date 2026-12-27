@@ -55,6 +55,19 @@ def test_mlp_source():
     (lambda x: x.reshape(-1, 3), (2, 3, 5), "reshape_1 = reshape(x, [10, 3])"),
     (lambda x: x.view(30), (2, 3, 5), "reshape_1 = reshape(x, [30])"),
     (lambda x: x.reshape(()), (1,), "reshape_1 = reshape(x, [])"),
+    (lambda x: x.unsqueeze(-1), (3, 5), "reshape_1 = reshape(x, [3, 5, 1])"),
+    (lambda x: x[:, None], (3, 5), "reshape_1 = reshape(x, [3, 1, 5])"),
+    (lambda x: x.squeeze(), (1, 3, 1), "reshape_1 = reshape(x, [3])"),
+    (lambda x: x.squeeze(-1), (1, 3, 1), "reshape_1 = reshape(x, [1, 3])"),
+    (lambda x: x.squeeze((0, 2)), (1, 3, 1), "reshape_1 = reshape(x, [3])"),
+    (lambda x: x.flatten(1), (2, 3, 5), "reshape_1 = reshape(x, [2, 15])"),
+    (lambda x: x.unflatten(-1, (2, -1)), (3, 4), "reshape_1 = reshape(x, [3, 2, 2])"),
+    (lambda x: x[1:3], (4, 5), "slice_1 = x[1:3, :]"),
+    (lambda x: x[..., -2:], (4, 5), "slice_1 = x[:, 3:5]"),
+    (lambda x: x[:, 1:99], (4, 5), "slice_1 = x[:, 1:5]"),
+    (lambda x: x[:, ::2], (4, 5), "slice_1 = x[:, 0:5:2]"),
+    (lambda x: x[:], (4, 5), "slice_1 = x[:, :]"),
+    (lambda x: x[:, :], (4, 5), "identity_1 = identity(x)"),
     (lambda x: x.expand(2, -1, 5), (3, 1), "broadcast_to_1 = broadcast_to(x, [2, 3, 5])"),
     (lambda x: torch.broadcast_to(x, (2, 3)), (), "broadcast_to_1 = broadcast_to(x, [2, 3])"),
     (lambda x: x.sum(), (3, 5), "sum_1 = sum(x)"),
@@ -118,6 +131,40 @@ def test_numbers_are_declared_once_per_use():
     program = tilecone.capture(lambda x, scalar_1: (x * 0.5 + scalar_1) * 0.5, (t(3), t(3)))
     assert [i.name for i in program.inputs] == ["x", "scalar_1", "scalar_2", "scalar_3"]
     assert [o.operands for o in program.operations] == [("x", "scalar_2"), ("multiply_1", "scalar_1"), ("add_1", "scalar_3")]
+
+
+@pytest.mark.parametrize("shape, line", [
+    ((3, 5), "linear_1 = linear(input, weight)"),
+    ((2, 3, 5), "linear_1 = linear(input, weight)"),
+    ((5,), 'einsum_1 = einsum("k,nk->n", input, weight)'),
+    ((2, 2, 3, 5), 'einsum_1 = einsum("abck,nk->abcn", input, weight)'),
+])
+def test_linear(shape, line):
+    program = tilecone.capture(nn.Linear(5, 7, bias=False), (t(*shape),))
+    assert body(program)[1:] == ["weight = Parameter(7, 5, dtype=float32)", line]
+    assert program.operations[0].shape == (*shape[:-1], 7) and program.diagnostics == ()
+
+    biased = tilecone.capture(nn.Linear(5, 7), (t(*shape),))
+    assert body(biased)[3:] == [line, f"add_1 = add({line.split(' ')[0]}, bias)"]
+    assert biased.output == "add_1"
+    assert {(o.target, o.node) for o in biased.operations} == {("aten.linear.default", "linear")}
+    assert [d.code for d in biased.diagnostics] == ["OPERATION_SPLIT"]
+
+
+def test_a_bias_must_fit_the_result():
+    linear = lambda x, w, b: nn.functional.linear(x, w, b)
+    assert tilecone.capture(linear, (t(3, 5), t(7, 5), t(3, 7))).operations[-1].shape == (3, 7)
+    # PyTorch does not run the first two. It runs the third, whose result has rank 1.
+    assert codes(linear, t(1, 1, 5), t(7, 5), t(3, 7)) == ["ARGUMENT_UNSUPPORTED"]
+    assert codes(linear, t(5), t(7, 5), t(3, 7)) == ["ARGUMENT_UNSUPPORTED"]
+    assert codes(linear, t(5), t(7, 5), t(1, 7)) == ["ARGUMENT_UNSUPPORTED"]
+
+
+def test_contiguous_copies_only_what_is_not():
+    program = tilecone.capture(lambda x: x.t().contiguous(), (t(3, 5),))
+    assert body(program)[1:] == ["permute_dims_1 = permute_dims(x, [1, 0])", "contiguous_1 = contiguous(permute_dims_1)"]
+    # PyTorch returns the same tensor here and captures nothing.
+    assert codes(lambda x: x.contiguous(), t(3, 5)) == ["OUTPUT_IS_INPUT"]
 
 
 def test_operand_order():
@@ -230,6 +277,12 @@ def write_unused(x):
     (lambda x: x.sum(0), (t(3, dtype=torch.int64),), "DTYPE_UNSUPPORTED"),
     (lambda x: x.sum(0), (t(0, 3),), "SHAPE_EMPTY"),
     (lambda x: x.var(1), (t(3, 5),), "OPERATION_UNSUPPORTED"),
+    (lambda x: x[0], (t(3, 5),), "OPERATION_UNSUPPORTED"),
+    (lambda x: x[3:1], (t(4, 5),), "SHAPE_EMPTY"),
+    (lambda x: x.squeeze((0, -3)), (t(1, 3, 5),), "ARGUMENT_UNSUPPORTED"),
+    (lambda x: x.contiguous(memory_format=torch.channels_last), (t(2, 3, 4, 5),), "ARGUMENT_UNSUPPORTED"),
+    (lambda x, y: x.view_as(y), (t(2, 6), t(3, 4)), "OPERATION_UNSUPPORTED"),
+    (lambda x, w: nn.functional.linear(x, w), (t(3, 5), t(5)), "RANK_UNSUPPORTED"),
     (lambda x: torch.max(x, x), (t(3),), "OPERATION_UNSUPPORTED"),
     (lambda x: x.logsumexp([]), (t(3, 5),), "ARGUMENT_UNSUPPORTED"),
     (lambda x: x * torch.tensor(2.0), (t(3),), "CONSTANT_UNSUPPORTED"),
@@ -414,6 +467,12 @@ def test_limits_accept_the_limit_and_reject_one_more(monkeypatch):
     assert codes(chain(65), t(3)) == ["LIMIT_OPERATIONS"]
     assert tilecone.capture(lambda x: x + x, (t(*[1] * 8),))
     assert codes(lambda x: x + x, t(*[1] * 9)) == ["LIMIT_RANK"]
+    # 33 layers are 33 captured operations and 66 in the DSL.
+    layers = lambda n: nn.Sequential(*[nn.Linear(2, 2) for _ in range(n)])
+    with monkeypatch.context() as patch:
+        patch.setattr(_capture, "MAX_SOURCE_BYTES", 10_000)
+        assert len(tilecone.capture(layers(32), (t(1, 2),)).operations) == 64
+        assert codes(layers(33), t(1, 2)) == ["LIMIT_OPERATIONS"]
     monkeypatch.setattr(_capture, "MAX_EDGES", 4)
     assert tilecone.capture(lambda x: x + x + x, (t(3),))
     assert codes(lambda x: x + x + x + x, t(3)) == ["LIMIT_EDGES"]

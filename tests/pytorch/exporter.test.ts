@@ -48,7 +48,7 @@ function demand(source: string, tile: string) {
 }
 
 describe("programs exported from PyTorch", () => {
-  it("has the fixtures", () => expect(names).toEqual(["arithmetic", "broadcasting", "every_reduction", "gemm", "mlp", "names", "reductions", "shared_operand", "transposed", "views"]));
+  it("has the fixtures", () => expect(names).toEqual(["arithmetic", "broadcasting", "every_reduction", "gemm", "mlp", "names", "projection", "reductions", "shared_operand", "slices", "transposed", "views"]));
 
   it.each(names)("%s compiles to the captured graph", (name) => {
     const { source, expected } = load(name);
@@ -70,7 +70,8 @@ describe("programs exported from PyTorch", () => {
         const result = resolved.tensors[node.outputs[0]];
         return {
           name: result.name,
-          function: signatureForNode(node.op, node.attrs)?.name,
+          function: // A subscript has no function name.
+          signatureForNode(node.op, node.attrs)?.name ?? node.op,
           operands: node.inputs.map(nameOf),
           shape: result.resolved,
           dtype: DTYPES[result.dtype],

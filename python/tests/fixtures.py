@@ -56,6 +56,22 @@ def every_reduction(a, b, c, d, e):
     return a.sum((0, 2)) + b.logsumexp(-1) * c.prod(0) + d.amin(-1, keepdim=True) + e.sum().sum()
 
 
+class Projection(nn.Module):
+    """nn.Linear with a bias, on a batch, then its output split into two heads."""
+
+    def __init__(self):
+        super().__init__()
+        self.proj = nn.Linear(5, 6)
+
+    def forward(self, x):
+        return self.proj(x).unflatten(-1, (2, 3)).transpose(1, 2).contiguous()
+
+
+def slices(x, w):
+    """x is [2, 2, 4, 6]. Rows 1 and 2, every other column, by w [5, 3]."""
+    return nn.functional.linear(x[...][:, :, 1:3][..., ::2], w).flatten(0, 1).unsqueeze(1).squeeze(1)
+
+
 def pair(a, b):
     return a @ b.t()
 
@@ -106,6 +122,12 @@ FIXTURES = {
                                           torch.ones(1, 6), torch.ones(2)),
                         {"0:1,1:2": {"a": ["0:2,1:2,0:5"], "b": ["1:2,0:4"], "c": ["0:4,1:2"],
                                      "d": ["0:1,0:6"], "e": ["0:2"]}}),
+    # Batch 1, head 1, position 2, element 0 is output 3 of the layer at x[1, 2].
+    "projection": (Projection(), (torch.ones(2, 4, 5),),
+                   {"1:2,1:2,2:3,0:1": {"x": ["1:2,2:3,0:5"], "proj_weight": ["3:4,0:5"], "proj_bias": ["3:4"]}}),
+    # Row 2 of the [4, 2, 5] result is x[1, 0]. Its position 1 is row 2, read at columns 0, 2 and 4.
+    "slices": (slices, (torch.ones(2, 2, 4, 6), torch.ones(5, 3)),
+               {"2:3,1:2,4:5": {"x": ["1:2,0:1,2:3,0:1", "1:2,0:1,2:3,2:3", "1:2,0:1,2:3,4:5"], "w": ["4:5,0:3"]}}),
     # a @ b.t(): a column of the result is a row of b.
     "transposed": (pair, (torch.ones(3, 5), torch.ones(4, 5)),
                    {"0:1,2:4": {"a": ["0:1,0:5"], "b": ["2:4,0:5"]}}),

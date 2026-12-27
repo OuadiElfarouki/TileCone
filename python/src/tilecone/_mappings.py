@@ -24,9 +24,19 @@ class Scalar:
 @dataclass(frozen=True)
 class Call:
     function: str
-    operands: tuple[torch.fx.Node | Scalar, ...]
-    attribute: str | None  # written after the operands
+    #: A `Call` here is an operation the DSL needs and PyTorch did not capture on its own.
+    operands: "tuple[torch.fx.Node | Scalar | Call, ...]"
+    attribute: str | None
     shape: tuple[int, ...]
+
+    def written(self, names: list[str]) -> str:
+        """The DSL expression, given the operands' names."""
+        if self.function == "slice":
+            return f"{names[0]}[{self.attribute}]"
+        parts = [*names, self.attribute] if self.attribute else [*names]
+        if self.function == "einsum":
+            parts = [self.attribute, *names]
+        return f"{self.function}({', '.join(parts)})"
 
 
 def shape_of(node: torch.fx.Node) -> tuple[int, ...]:
@@ -51,6 +61,28 @@ def matmul(self, other) -> Call:
     if len(a) != 2 or len(b) != 2:
         raise Rejection("RANK_UNSUPPORTED", f"matmul of ranks {len(a)} and {len(b)}; both must be 2")
     return Call("matmul", (self, other), None, (a[0], b[1]))
+
+
+def linear(input, weight, bias) -> Call:
+    """The weight is [out, in] in both. The DSL's `linear` takes an input of rank 2 or 3 and
+    no bias, so other ranks are written as the contraction and the bias as an addition."""
+    x, w = shape_of(input), shape_of(weight)
+    if len(w) != 2:
+        raise Rejection("RANK_UNSUPPORTED", f"linear with a weight of rank {len(w)}; it must be 2")
+    shape = (*x[:-1], w[0])
+    if len(x) in (2, 3):
+        product = Call("linear", (input, weight), None, shape)
+    else:
+        batch = "abcdefg"[:len(x) - 1]
+        product = Call("einsum", (input, weight), f'"{batch}k,nk->{batch}n"', shape)
+    if bias is None:
+        return product
+    # PyTorch fails when it runs a bias that enlarges the result, but may capture it.
+    b = shape_of(bias)
+    if len(b) > len(shape) or any(e not in (1, s) for e, s in zip(reversed(b), reversed(shape))):
+        raise Rejection("ARGUMENT_UNSUPPORTED", f"linear with a bias of shape {list(b)} for a result of shape {list(shape)}",
+                        "Use a bias with one element per output.")
+    return Call("add", (product, bias), None, shape)
 
 
 def relu(self) -> Call:
@@ -124,17 +156,47 @@ def matrix_transpose(self) -> Call:
     return _permute(self, [1, 0])
 
 
+def slicing(self, dim, start, end, step) -> Call:
+    """One axis, as PyTorch captures it. Bounds are written as the elements they select."""
+    shape = list(shape_of(self))
+    dim %= len(shape)
+    start, end, step = slice(start, end, step).indices(shape[dim])
+    items = [":"] * len(shape)
+    if (start, end, step) != (0, shape[dim], 1):
+        items[dim] = f"{start}:{end}" + (f":{step}" if step != 1 else "")
+    shape[dim] = len(range(start, end, step))
+    return Call("slice", (self,), ", ".join(items), tuple(shape))
+
+
+def contiguous(self, memory_format) -> Call:
+    # The schema gives its default as the number of the format, which is 0.
+    if memory_format not in (0, torch.contiguous_format):
+        raise Rejection("ARGUMENT_UNSUPPORTED", "contiguous with a memory format")
+    return Call("contiguous", (self,), None, shape_of(self))
+
+
 def reshape(node, self, **_) -> Call:
-    """Reshape and view keep row-major logical order whatever the storage order is, which
-    is the DSL's rule. The captured shape is written, so a -1 is already resolved."""
+    """Reshape, view and the operations that add, remove or merge axes keep row-major
+    logical order whatever the storage order is, which is the DSL's rule. The captured shape
+    is written, so a -1 is already resolved."""
     shape = shape_of(node)
     return Call("reshape", (self,), str(list(shape)), shape)
 
 
-# expand_as is absent on purpose. It reads only the shape of its second operand, so that
-# operand's producer would be left without a consumer, which the DSL takes for a result.
+def squeeze(node, self, dim) -> Call:
+    # PyTorch fails on a repeated axis when it runs, but captures it.
+    rank = max(len(shape_of(self)), 1)
+    if len({d % rank for d in dim}) < len(dim):
+        raise Rejection("ARGUMENT_UNSUPPORTED", "squeeze with a repeated axis")
+    return reshape(node, self)
+
+
+# expand_as, view_as and reshape_as are absent on purpose. They read only the shape of their
+# second operand, so its producer would be left without a consumer, which the DSL takes for a
+# result.
 MAPPINGS: dict[str, Callable[..., Call]] = {
     "aten.matmul.default": lambda node, **a: matmul(**a),
+    "aten.linear.default": lambda node, **a: linear(**a),
     "aten.mm.default": lambda node, self, mat2: matmul(self, mat2),
     "aten.relu.default": lambda node, **a: relu(**a),
     "aten.add.Tensor": lambda node, self, other, alpha: binary("add", self, other, alpha),
@@ -166,11 +228,24 @@ MAPPINGS: dict[str, Callable[..., Call]] = {
     "aten.mT.default": lambda node, **a: matrix_transpose(**a),
     "aten.reshape.default": reshape,
     "aten.view.default": reshape,
+    "aten.unsqueeze.default": reshape,
+    "aten.squeeze.default": reshape,
+    "aten.squeeze.dim": reshape,
+    "aten.squeeze.dims": squeeze,
+    "aten.flatten.using_ints": reshape,
+    "aten.unflatten.int": reshape,
+    "aten.slice.Tensor": lambda node, **a: slicing(**a),
+    # `x[:, :]` and `x[...]`, which select everything.
+    "aten.alias.default": lambda node, self: Call("identity", (self,), None, shape_of(self)),
+    "aten.contiguous.default": lambda node, **a: contiguous(**a),
 }
 
 
 HINTS = {
     "aten.expand_as.default": "Use x.expand(y.shape).",
+    "aten.view_as.default": "Use x.view(y.shape).",
+    "aten.reshape_as.default": "Use x.reshape(y.shape).",
+    "aten.select.int": "An index drops its axis. Use x[i:i + 1], or x[-1:] for the last, then reshape.",
     "aten.max.other": "Use torch.maximum.",
     "aten.min.other": "Use torch.minimum.",
     "aten.reciprocal.default": "PyTorch captures 1 / x and 2 / x this way. Pass the numerator as a tensor argument.",
