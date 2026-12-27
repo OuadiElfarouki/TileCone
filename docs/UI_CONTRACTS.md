@@ -433,6 +433,10 @@ reads as a crossing, not a broken link. This holds *during* the drag as well as 
 **Why.** A connector that vanishes under a plate reads as a graph that changed. The moving card is
 lifted only above its peers, never above the active connector layer.
 
+The one exception is a card's name and shape, which stand in front of connectors on a small plate in the
+canvas colour, except on a card being dragged. Top to bottom, every connector into a card passes through its header, and it would otherwise
+strike out the text.
+
 ### E1a · A connector ends on the grid, not on the card's box
 **Do.** Load **Layernorm + residual**, expand the layernorm node into its definition, and look at
 its mean and variance vectors; then load **Reshape trap** and look at `F [16]`. Move a vector card around its operations with
@@ -585,6 +589,16 @@ no operation node heats.
 **Why.** Dimming is "not part of the answer", and an unreadable card cannot carry a third answer.
 But entanglement is not a graph path: heating the edges would claim a route through the graph that
 the relation does not describe.
+
+### E11 · A long graph uses the height of the canvas
+**Do.** Fit **SwiGLU feed-forward**, then **Plain GEMM**. In the first, right-click a card and change the axes it
+draws, move a card, and open the share link in a new window. Resize the window and collapse the panels.
+**Expect.** SwiGLU runs top to bottom, at 46% instead of 30% at 1440x900, with connectors leaving the bottom of
+one grid and entering the next from above. Plain GEMM stays left to right. Nothing but a new build turns a
+graph: not a card's axes, a size edit, the window or a panel. The link opens with every card where it was, and a link
+made before this rule opens left to right.
+**Why.** With both panels open the canvas is taller than wide, and a layer laid out as one row was too small to
+read. A direction that followed the window would move every card while the reader resizes it.
 
 ---
 
@@ -1179,7 +1193,9 @@ another node. Operator labels get the same enlargement and may extend past their
 the box is sized for the label at 100%; they sit across the node, or in the gap above or below it,
 and are dropped rather than drawn over a neighbour; a dropped operator label leaves the box empty
 rather than showing its 100% text. Tensor names win any contest for the same
-space. Shape/tile/role return at 75%. The canvas and graph layout do not move merely to enlarge
+space. Where there is room for a second line, the
+shape is under the name, and the two may be wider than the card; switching between names and sizes moves
+neither. `≈` follows the enlarged name, and the count of a reuse shading takes the place of the shape. The line naming hidden axes gives way to them once it is too small to read. Tile and role return at 75%. The canvas and graph layout do not move merely to enlarge
 labels.
 **Why.** Readability must not weaken the collision contract or make zoom change graph structure. A
 dense graph at its fitted scale has no free space for operator labels at all - around 20% they are

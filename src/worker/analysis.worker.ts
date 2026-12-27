@@ -21,7 +21,7 @@ host.onmessage = ({ data }) => {
     }
 
     if (data.kind === "compile" || data.kind === "restore") {
-      const compiled = compileArtifact(data.source);
+      const compiled = compileArtifact(data.source, data.direction);
       if (!compiled.ok) {
         host.postMessage({ id: data.id, kind: data.kind, result: compiled });
         return;
@@ -45,7 +45,7 @@ host.onmessage = ({ data }) => {
     }
     if (!graph) throw new Error("the graph is no longer available to the analysis worker");
     if (data.kind === "layout") {
-      host.postMessage({ id: data.id, kind: "layout", result: layoutArtifact(graph, data.graphPx, data.views) });
+      host.postMessage({ id: data.id, kind: "layout", result: layoutArtifact(graph, data.graphPx, data.views, data.direction) });
     } else if (data.kind === "plan") {
       host.postMessage({
         id: data.id,

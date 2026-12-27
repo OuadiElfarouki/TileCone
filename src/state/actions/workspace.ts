@@ -22,6 +22,7 @@ import { derivePlan, validateKeptTilings } from "../plan";
 import { carryHidden, revealActiveTile } from "../selection-edit";
 import { GetState, RestoreOutcome, SetState, State, WorkspaceRestore } from "../types";
 import { sameSavedWorkspace } from "../workspace-document";
+import { sameParameterizedSource } from "../../view/params";
 
 const firstError = ([first]: CompilerDiagnostic[]): string =>
   `line ${first.span.start.line}: ${first.message}`;
@@ -140,7 +141,10 @@ export const workspaceActions = (set: SetState, get: GetState): Pick<
     const epoch = ++compile.epoch;
     set({ compiling: true, draftText: text, loadError: null, diagnostics: [] });
     try {
-      const result = await compileInWorker(text);
+      // A size edit keeps the arrangement, so it is laid out the same way again.
+      const { dslText, layoutDirection } = get();
+      const resized = dslText !== text && sameParameterizedSource(dslText, text);
+      const result = await compileInWorker(text, resized ? layoutDirection ?? undefined : undefined);
       if (epoch !== compile.epoch) return false;
       if (!result.ok) {
         set({
@@ -187,7 +191,7 @@ export const workspaceActions = (set: SetState, get: GetState): Pick<
         kept: workspace.keptTilings ?? [],
         ...(workspace.planSteps ? { steps: workspace.planSteps } : {}),
         ...(workspace.keptSteps ? { keptSteps: workspace.keptSteps } : {}),
-      });
+      }, workspace.layoutDirection);
       if (superseded()) {
         if (epoch === compile.epoch) set({ compiling: false });
         return { status: "cancelled" };
@@ -245,6 +249,7 @@ export const workspaceActions = (set: SetState, get: GetState): Pick<
         loadError: source.loadError,
         exampleIndex: source.exampleIndex,
         nodeOffsets: prev.nodeOffsets,
+        layoutDirection: source.layoutDirection,
         selection: prev.selection,
         workspaceHistory: workspaceHistory.slice(0, -1),
         focusNode: null,
@@ -309,6 +314,7 @@ export const workspaceActions = (set: SetState, get: GetState): Pick<
           graph,
           resolved,
           baseLayout: state.baseLayout,
+          layoutDirection: state.layoutDirection,
           workerGraphId: state.workerGraphId,
           graphPx: state.graphPx,
           exampleIndex: state.exampleIndex,

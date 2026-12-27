@@ -45,6 +45,7 @@ export const useStore = create<State>((set, get) => {
   graph: null,
   resolved: null,
   baseLayout: null,
+  layoutDirection: null,
   workerGraphId: null,
   compiling: false,
     autosaveStatus: null,

@@ -27,7 +27,7 @@ export function loadResolvedGraph(
   worker?: { graphId: number | null; layout: BaseGraphLayout; graphPx: number }
 ): Pick<
   State,
-  | "graph" | "resolved" | "baseLayout" | "workerGraphId" | "loadError" | "diagnostics" | "selection" | "backwardRes" | "forwardRes"
+  | "graph" | "resolved" | "baseLayout" | "layoutDirection" | "workerGraphId" | "loadError" | "diagnostics" | "selection" | "backwardRes" | "forwardRes"
   | "byTensorRes"
   | "entangled"
   | "perBox" | "focusedBox" | "pinnedBox" | "editBox" | "viewCfgs" | "preview" | "graphPx"
@@ -41,6 +41,7 @@ export function loadResolvedGraph(
     graph,
     resolved,
     baseLayout: worker?.layout ?? null,
+    layoutDirection: worker?.layout.direction ?? null,
     workerGraphId: worker?.graphId ?? null,
     loadError: null,
     diagnostics: [],
@@ -148,7 +149,7 @@ export function installedDSLState(
   graph: Graph,
   resolved: ResolvedGraph,
   worker?: { graphId: number; layout: BaseGraphLayout; graphPx: number },
-  previous?: Pick<State, "graph" | "viewCfgs" | "axisTiles" | "dslText">,
+  previous?: Pick<State, "graph" | "viewCfgs" | "axisTiles" | "dslText" | "layoutDirection">,
   warnings: CompilerDiagnostic[] = []
 ): Partial<State> {
   const base = loadResolvedGraph(graph, resolved, worker);
@@ -162,6 +163,8 @@ export function installedDSLState(
       base.viewCfgs[t.id] = carriedViewCfg(t.resolved, previous.viewCfgs[t.id]);
     base.axisTiles = carriedAxisTiles(resolved, previous.axisTiles);
     base.placementCarry = true;
+    // Cards that stay where they are keep the direction they were placed in.
+    base.layoutDirection = previous.layoutDirection ?? base.layoutDirection;
   }
   const exampleIndex = EXAMPLES.findIndex((example) => example.dsl === text);
   const example = exampleIndex >= 0 ? EXAMPLES[exampleIndex] : null;
@@ -253,6 +256,8 @@ export function restoredWorkspaceState(
   restoredPlan?: PlanRestoreArtifact
 ): Partial<State> {
   const base = loadResolvedGraph(graph, resolved, worker);
+  // Without a Worker the canvas places the graph, in the direction named here.
+  base.layoutDirection ??= workspace.layoutDirection ?? null;
   for (const [id, cfg] of Object.entries(workspace.viewCfgs ?? {})) {
     const shape = resolved.tensors[id]?.resolved;
     if (!shape || !viewCfgFits(shape, cfg)) throw new Error(`invalid view for tensor "${id}"`);

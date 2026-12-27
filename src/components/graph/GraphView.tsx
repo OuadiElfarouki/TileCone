@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useRef } from "react";
+import React, { useCallback, useEffect, useMemo, useRef } from "react";
 import { isExpandable } from "../../core/expand";
 import { opCallLabel, opLabel } from "../../core/ops/index";
 import { compareText } from "../../core/order";
@@ -15,6 +15,7 @@ import {
 import { cardShapeView, type CardShapeView } from "../../view/tensor/card-size";
 import { paintScale } from "../../view/tensor/grid";
 import { graphRasterAllocation } from "../../view/tensor/raster";
+import { longestShapeLabel } from "../../view/tensor/shape-label";
 import { displayedCards } from "../../view/tensor/resize";
 import { activeCanvasTool, focusOperation, graphIsInteractive, involvedTensorIds, layoutMovable } from "../../view/workspace";
 import { TensorCard } from "../card/TensorCard";
@@ -146,9 +147,16 @@ export function GraphView(): React.ReactElement {
     () => Object.fromEntries(JSON.parse(footprintKey) as [string, CardShapeView][]),
     [footprintKey]
   );
+  const layoutDirection = useStore((s) => s.layoutDirection);
+  const setLayoutDirection = useStore((s) => s.setLayoutDirection);
   const { layout: baseLayout, pending: layoutPending, error: layoutError } = useGraphLayout(
-    resolved, workerBaseLayout, workerGraphId, graphPx, layoutViews,
+    resolved, workerBaseLayout, workerGraphId, graphPx, layoutViews, layoutDirection,
   );
+  /* Without a Worker the direction is known only here, and a link that carries
+     moved cards has to name it. */
+  useEffect(() => {
+    if (baseLayout && !layoutPending) setLayoutDirection(baseLayout.direction);
+  }, [baseLayout, layoutPending, setLayoutDirection]);
 
   /** Resized cards' stored scales, as a stable key. */
   const cardScaleKey = useStore((s) => JSON.stringify(Object.entries(s.viewCfgs).flatMap(([id, cfg]) =>
@@ -235,7 +243,10 @@ export function GraphView(): React.ReactElement {
       ...Object.fromEntries(
         (resolved?.nodes ?? []).map((node) => [node.id, opLabel(node)])
       ),
-    }
+    },
+    Object.fromEntries(
+      Object.values(resolved?.tensors ?? {}).map((tensor) => [tensor.id, longestShapeLabel(tensor)])
+    )
   ), [scene, labelScale, resolved]);
 
   const makeRoom = useCallback((id: string) => {
@@ -442,6 +453,7 @@ export function GraphView(): React.ReactElement {
                 renderScale={renderScale}
                 viewScale={tf.k}
                 overviewWidth={overview.tensors.get(t.id)}
+                overviewBottom={overview.shapes.get(t.id)}
                 rasterize={raster.visible.has(t.id)}
                 rasterPixels={raster.pixelsPerCard}
                 crowded={crowded.has(t.id)}

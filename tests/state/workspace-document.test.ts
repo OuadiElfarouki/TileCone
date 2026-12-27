@@ -16,6 +16,7 @@ describe("portable workspace documents", () => {
     S().toggleBoxHidden(1);
     S().togglePinBox(0);
     S().setViewCfg("B", { projection: false, tile: [2, 2] });
+    S().setLayoutDirection("TB");
     S().setNodeOffset("t:B", { dx: 27, dy: -16 });
     S().setPlanTile("B", [2, 2]);
     S().selectPlanTask({ tensorId: "B", coord: [1, 1] });
@@ -27,6 +28,7 @@ describe("portable workspace documents", () => {
     S().loadExample(0);
     expect(S().restoreWorkspace(parseWorkspaceDocument(saved))).toBe(true);
     expect(workspaceDocument(S())).toEqual(expected);
+    expect(S().layoutDirection).toBe("TB");
     expect(S().dslText).toBe(SOURCE);
     expect(S().draftText).toBe("unfinished λ = (");
     expect(S().backwardRes).not.toBeNull();

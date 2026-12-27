@@ -1,3 +1,4 @@
+import { EXAMPLES } from "../../src/examples";
 import { describe, expect, it } from "vitest";
 import { shapesOf } from "../../src/core/graph";
 import { planArtifact, planRestoreArtifact, replayArtifact, sweepArtifact } from "../../src/worker/analysis-jobs";
@@ -10,6 +11,21 @@ W = Tensor(256, 128, dtype=float16)
 C = matmul(A, B)
 Y = matmul(C, W)
 `;
+
+it("chooses the direction from the default cards, whatever the views are", () => {
+  const compiled = compileArtifact(EXAMPLES.find((e) => e.name.startsWith("Conv2d"))!.dsl);
+  if (!compiled.ok) throw new Error(compiled.diagnostics[0].message);
+  const { layout, graphPx } = compiled.artifact;
+  expect(layoutArtifact(compiled.resolved, graphPx, { X: { projection: false, unfold: "across" } }).direction).toBe(layout.direction);
+});
+
+it("lays a changed card out in the direction the graph already has", () => {
+  const compiled = compileArtifact("X = Tensor(4, 32, 256)\nY = relu(X)\n", "TB");
+  if (!compiled.ok) throw new Error(compiled.diagnostics[0].message);
+  const { layout, graphPx } = compiled.artifact;
+  expect(layout.direction).toBe("TB");
+  expect(layoutArtifact(compiled.resolved, graphPx, { X: { axes: [0, 1] } }, layout.direction).direction).toBe("TB");
+});
 
 describe("analysis worker jobs", () => {
   it("lays out remapped planes identically from live and serialized graph data", () => {

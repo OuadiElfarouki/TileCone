@@ -1,4 +1,6 @@
 import { decodeWorkspace, encodeWorkspace } from "../src/state/share";
+import { EXAMPLES } from "../src/examples";
+import type { Page } from "@playwright/test";
 import { act, expect, runSource, snapshot, test } from "./fixtures";
 
 const SOURCE = "M = 16\nN = 32\nX = Tensor(M, N, dtype=float16)\nY = relu(X)\nZ = exp(Y)\n";
@@ -123,4 +125,44 @@ test("the same tiling with different chunks survives sharing and restore", async
   } finally {
     await other.close();
   }
+});
+
+test("moved cards return to where they were in a graph laid out downwards, and in a link from before that", async ({ page }) => {
+  const long = "X = Tensor(8, 256, dtype=float32)\n" +
+    Array.from({ length: 6 }, (_, i) => `T${i} = relu(${i ? `T${i - 1}` : "X"})\n`).join("");
+  const places = (target: Page) => target.locator(".card-slot").evaluateAll((cards) =>
+    cards.map((card) => [card.getAttribute("data-tensor-id"), (card as HTMLElement).style.left, (card as HTMLElement).style.top]));
+  const open = async (link: ReturnType<typeof decodeWorkspace>) => {
+    await page.goto("about:blank");
+    await page.goto(`/#s=${encodeWorkspace(link!)}`);
+    await expect.poll(async () => (await snapshot(page)).nodeOffsets, { timeout: 15_000 }).toEqual({ "t:T2": { dx: 300, dy: 10 } });
+    await expect(page.locator(".card-slot")).toHaveCount(7);
+  };
+  await runSource(page, long);
+  await expect(page.locator(".card-slot")).toHaveCount(7);
+  await act(page, "setNodeOffset", "t:T2", { dx: 300, dy: 10 });
+  const link = { dsl: long, dir: "both" as const, sel: null, pos: { "t:T2": [300, 10] as [number, number] } };
+  await expect(page.locator('[data-tensor-id="T2"].card-slot')).toBeVisible();
+  const down = await places(page);
+  const tops = down.map(([, , top]) => parseFloat(top!));
+  expect(Math.max(...tops) - Math.min(...tops)).toBeGreaterThan(400);
+
+  await open({ ...link, flow: "TB" });
+  expect(await places(page)).toEqual(down);
+
+  await open(link);
+  const across = (await places(page)).filter(([id]) => id !== "T2").map(([, , top]) => parseFloat(top!));
+  expect(Math.max(...across) - Math.min(...across)).toBeLessThan(5);
+});
+
+test("a size edit keeps the direction of the cards it leaves in place, and so does reopening", async ({ page }) => {
+  await act(page, "loadExampleAsync", EXAMPLES.findIndex((e) => e.name === "SwiGLU feed-forward"));
+  await expect.poll(async () => (await snapshot(page)).layoutDirection).toBe("TB");
+  const wide = (await snapshot(page)).dslText.replace("S = 128", "S = 512");
+  await runSource(page, wide);
+  expect((await snapshot(page)).layoutDirection).toBe("TB");
+  await expect.poll(async () => (await snapshot(page)).placedDirection).toBe("TB");
+  // Built on its own, the wide graph would be laid out left to right.
+  await act(page, "applyDSLAsync", wide);
+  await expect.poll(async () => (await snapshot(page)).layoutDirection).toBe("LR");
 });

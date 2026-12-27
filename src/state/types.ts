@@ -8,7 +8,7 @@ import type { Budget, Sweep } from "../core/plan/sweep";
 import { PropResult } from "../core/propagate";
 import { Box, Region } from "../core/region";
 import { CompilerDiagnostic } from "../parse/compiler";
-import { BaseGraphLayout } from "../view/graph/graph-scene";
+import { BaseGraphLayout, LayoutDirection } from "../view/graph/graph-scene";
 import { NodeOffset, NodeOffsets } from "../view/graph/node-layout";
 import { AxisMode } from "../view/tensor/shape-label";
 import { ViewCfg } from "../view/tensor/tensor-view";
@@ -105,6 +105,8 @@ export type WorkspaceRestore = {
   /** Whether a compact shape reads as semantic labels or numeric extents. */
   axisMode: AxisMode;
   nodeOffsets?: NodeOffsets;
+  /** The direction the graph was laid out in; absent lets the graph choose. */
+  layoutDirection?: LayoutDirection;
   viewCfgs?: Record<string, ViewCfg>;
   parts: SelPart[] | null;
   /** Tile extents per planned tensor; absent restores nothing tiled. */
@@ -147,6 +149,9 @@ export type State = {
   resolved: ResolvedGraph | null;
   /** Structural layout computed beside compilation in the analysis Worker. */
   baseLayout: BaseGraphLayout | null;
+  /** The direction the graph is laid out in, null until its first placement
+   * chooses one. Offsets are measured from that placement. */
+  layoutDirection: LayoutDirection | null;
   /** Worker-side identity of `resolved`, used by later plan analysis requests. */
   workerGraphId: number | null;
   compiling: boolean;
@@ -600,6 +605,8 @@ export type State = {
   resetNodeLayout: () => void;
   /** Install offsets that keep a size-only run's nodes in place; no undo step. */
   carryPlacement: (offsets: NodeOffsets) => void;
+  /** Record the direction a finished placement was laid out in. */
+  setLayoutDirection: (direction: LayoutDirection) => void;
   /** Preview the cone of the box a click would commit, not of one element:
    * a projection gesture selects whole hidden axes, so a cell-sized preview
    * would understate the cone the same gesture goes on to produce. */

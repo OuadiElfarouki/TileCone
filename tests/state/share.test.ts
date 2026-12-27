@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   decodeWorkspace,
   encodeWorkspace,
+  linkToRestore,
   MAX_HASH_LENGTH,
   planToLink,
   selectionToLink,
@@ -298,5 +299,19 @@ describe("a tile plan in a link", () => {
     ["a view other than Plan", { tab: "execution" }],
   ])("refuses %s", (_name, patch) => {
     expect(decoded({ ...PLANNED, ...patch })).toBeNull();
+  });
+});
+
+describe("the direction moved cards were placed in", () => {
+  it("travels with them, and only a known one is read", () => {
+    const link: WorkspaceLink = { ...LINK, flow: "TB" };
+    expect(decodeWorkspace(`#s=${encodeWorkspace(link)}`)).toEqual(link);
+    expect(linkToRestore(link).layoutDirection).toBe("TB");
+    expect(decodeWorkspace(`#s=${btoa(JSON.stringify({ ...LINK, flow: "up" }))}`)).toBeNull();
+  });
+
+  it("is left to right for a link from before there was a choice, and open without moved cards", () => {
+    expect(linkToRestore(LINK).layoutDirection).toBe("LR");
+    expect(linkToRestore({ ...LINK, pos: {} }).layoutDirection).toBeUndefined();
   });
 });

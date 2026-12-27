@@ -2,7 +2,7 @@
 
 import { Graph, ResolvedGraph } from "../core/graph";
 import { StepSpec, TaskRef } from "../core/plan/plan";
-import { BaseGraphLayout } from "../view/graph/graph-scene";
+import { BaseGraphLayout, LayoutDirection } from "../view/graph/graph-scene";
 import { NodeOffsets } from "../view/graph/node-layout";
 import { idRecord, type Selection } from "../view/workspace";
 import type { ViewCfg } from "../view/tensor/tensor-view";
@@ -48,6 +48,7 @@ export type WorkspaceSnapshot = {
     graph: Graph;
     resolved: ResolvedGraph;
     baseLayout: BaseGraphLayout | null;
+    layoutDirection: LayoutDirection | null;
     /** The graph's identity on the Worker lanes, null where none built it. */
     workerGraphId: number | null;
     graphPx: number;
