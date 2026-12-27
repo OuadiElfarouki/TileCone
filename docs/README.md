@@ -38,8 +38,9 @@ the maintained guides above.
   and the review before 1.0: correctness fixes, `SYSTEM.md` corrections, the structure of the plan
   subsystem, and the first-use sessions. Each item carries its state.
 - `pytorch_py_milestone/` - the plan for exporting small PyTorch computations as DSL.
-  `PYTHON_INTEGRATION.md` holds the contract, phases and their state, `the_idea.md` the intent, and
-  `p2_0/DECISIONS.md` the capture comparison and its decisions.
+  `PYTHON_INTEGRATION.md` holds the contract, the steps and their state, `RECORD.md` what was built and
+  checked, `the_idea.md` the intent, and `p2_0/DECISIONS.md` the capture comparison and its decisions.
+  `PYTHON_INTEGRATION_original.md` is the plan it replaced, kept for its history.
 
 A proposal moves to "Current and maintained" or "Historical" once it is built or dropped.
 

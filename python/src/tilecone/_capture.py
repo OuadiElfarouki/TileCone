@@ -13,7 +13,7 @@ import torch
 from torch.export.graph_signature import InputKind, OutputKind, TensorArgument
 
 from ._diagnostics import ExportError, Rejection, error, notice
-from ._mappings import Call, Scalar, shape_of, translate
+from ._mappings import Call, Scalar, returns_its_input, shape_of, translate
 from ._program import Input, Names, Operation, Program, Source
 
 #: PyTorch releases the exporter has been tested with.
@@ -258,7 +258,18 @@ def _build(exported, writes_state, names, notices, mode) -> Program:
     problems = []
     report = lambda r, **where: problems.append(error(r.code, r.message, r.hint, **where))
     placeholders = {n.name: n for n in exported.graph.nodes if n.op == "placeholder"}
-    nodes = [n for n in exported.graph.nodes if n.op not in ("placeholder", "output")]
+    nodes = []
+    for node in exported.graph.nodes:
+        if node.op in ("placeholder", "output"):
+            continue
+        # `x.float()` also captures an assertion on x. It has no result, and dtypes, devices
+        # and layouts are checked here anyway.
+        if str(node.target) == "aten._assert_tensor_metadata.default":
+            continue
+        if returns_its_input(node):
+            node.replace_all_uses_with(node.args[0])
+        else:
+            nodes.append(node)
 
     # Hazards count even in a branch that is dropped below, as do the limits.
     for node in nodes:
@@ -370,7 +381,10 @@ def _emit(declared, calls, output, notices, mode) -> Program:
             else:
                 operands.append(scalars[id(operand)] if isinstance(operand, Scalar) else of[operand])
         name = names.number(call.function)
-        line = source.assign(name, call.written(operands))
+        line = source.assign(name, call.written(operands), f"without {call.omitted}" if call.omitted else None)
+        if call.omitted:
+            notices.append(notice("ARGUMENT_OMITTED", f"{name} leaves out {call.omitted}. It changes values, but no "
+                                  f"shape or dependency. {call.omitted_cost}", **_where(node)))
         operations.append(Operation(name, call.function, tuple(operands), call.shape, "float32", line, **_where(node)))
         return name
 

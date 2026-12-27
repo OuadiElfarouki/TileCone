@@ -1,0 +1,17 @@
+# Captured from one PyTorch call. Shapes and Python branches are those of that call.
+x = Tensor(3, 5, dtype=float32)
+y = Tensor(5, dtype=float32)
+scalar_1 = Tensor(dtype=float32)  # 2
+silu_1 = silu(x)
+negative_1 = negative(silu_1)
+exp_1 = exp(negative_1)
+tanh_1 = tanh(x)
+gelu_1 = gelu(tanh_1)
+sigmoid_1 = sigmoid(gelu_1)
+abs_1 = abs(sigmoid_1)
+sqrt_1 = sqrt(abs_1)
+log_1 = log(sqrt_1)
+add_1 = add(exp_1, log_1)
+pow_1 = pow(x, y)
+pow_2 = pow(scalar_1, pow_1)
+add_2 = add(add_1, pow_2)

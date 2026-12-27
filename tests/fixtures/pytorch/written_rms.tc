@@ -1,0 +1,11 @@
+# Captured from one PyTorch call. Shapes and Python branches are those of that call.
+x = Tensor(3, 5, dtype=float32)
+gain = Tensor(5, dtype=float32)
+scalar_1 = Tensor(dtype=float32)  # 2
+scalar_2 = Tensor(dtype=float32)  # 1e-06
+pow_1 = pow(x, scalar_1)
+mean_1 = mean(pow_1, axis=1, keepdims=true)
+add_1 = add(mean_1, scalar_2)
+rsqrt_1 = rsqrt(add_1)
+multiply_1 = multiply(x, rsqrt_1)
+multiply_2 = multiply(multiply_1, gain)

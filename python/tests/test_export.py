@@ -68,6 +68,16 @@ def test_mlp_source():
     (lambda x: x[:, ::2], (4, 5), "slice_1 = x[:, 0:5:2]"),
     (lambda x: x[:], (4, 5), "slice_1 = x[:, :]"),
     (lambda x: x[:, :], (4, 5), "identity_1 = identity(x)"),
+    (lambda x: x.to(torch.float32, copy=True), (3, 5), "identity_1 = identity(x)"),
+    (lambda x: -x, (3, 5), "negative_1 = negative(x)"),
+    (lambda x: torch.exp(x), (3, 5), "exp_1 = exp(x)"),
+    (lambda x: torch.rsqrt(x), (3, 5), "rsqrt_1 = rsqrt(x)"),
+    (lambda x: nn.functional.silu(x), (3, 5), "silu_1 = silu(x)"),
+    (lambda x: nn.functional.gelu(x), (3, 5), "gelu_1 = gelu(x)"),
+    (lambda x: x ** x, (3, 5), "pow_1 = pow(x, x)"),
+    (lambda x: x.softmax(-1), (3, 5), "softmax_1 = softmax(x, axis=1)"),
+    (lambda x: torch.softmax(x, 0, dtype=torch.float32), (3, 5), "softmax_1 = softmax(x, axis=0)"),
+    (lambda x: nn.functional.layer_norm(x, (5,), eps=0.0), (3, 5), "layer_norm_1 = layer_norm(x, axis=1)"),
     (lambda x: x.expand(2, -1, 5), (3, 1), "broadcast_to_1 = broadcast_to(x, [2, 3, 5])"),
     (lambda x: torch.broadcast_to(x, (2, 3)), (), "broadcast_to_1 = broadcast_to(x, [2, 3])"),
     (lambda x: x.sum(), (3, 5), "sum_1 = sum(x)"),
@@ -158,6 +168,30 @@ def test_a_bias_must_fit_the_result():
     assert codes(linear, t(1, 1, 5), t(7, 5), t(3, 7)) == ["ARGUMENT_UNSUPPORTED"]
     assert codes(linear, t(5), t(7, 5), t(3, 7)) == ["ARGUMENT_UNSUPPORTED"]
     assert codes(linear, t(5), t(7, 5), t(1, 7)) == ["ARGUMENT_UNSUPPORTED"]
+
+
+@pytest.mark.parametrize("module, shape, line, omitted", [
+    (nn.LayerNorm(5), (3, 5), "layer_norm_1 = layer_norm(input, weight, bias, axis=1)", "eps=1e-05"),
+    (nn.LayerNorm(5, bias=False, eps=1e-6), (3, 5), "layer_norm_1 = layer_norm(input, weight, axis=1)", "eps=1e-06"),
+    (nn.LayerNorm((3, 5), elementwise_affine=False), (2, 3, 5), "layer_norm_1 = layer_norm(input, axis=[1, 2])", "eps=1e-05"),
+    (nn.RMSNorm(5, eps=1e-6), (2, 3, 5), "rms_norm_1 = rms_norm(x, weight, axis=2)", "eps=1e-06"),
+    (nn.RMSNorm(5), (3, 5), "rms_norm_1 = rms_norm(x, weight, axis=1)", "eps, at PyTorch's default for the dtype"),
+    (nn.GELU(approximate="tanh"), (3, 5), "gelu_1 = gelu(input)", "approximate=tanh"),
+])
+def test_an_argument_that_changes_only_values_is_reported(module, shape, line, omitted):
+    program = tilecone.capture(module, (t(*shape),))
+    assert body(program)[-1] == f"{line}  # without {omitted}"
+    [found] = program.diagnostics
+    assert found.code == "ARGUMENT_OMITTED" and omitted in found.message
+    # TileCone charges either gelu alike, but would charge an epsilon's addition.
+    assert ("does not count its addition" in found.message) == omitted.startswith("eps")
+
+
+def test_a_cast_to_the_same_dtype_is_the_same_tensor():
+    program = tilecone.capture(lambda x: (x.float() * x).float(), (t(3, 5),))
+    assert body(program)[1:] == ["multiply_1 = multiply(x, x)"]
+    assert program.output == "multiply_1" and program.diagnostics == ()
+    assert codes(lambda x: x.float(), t(3)) == ["OUTPUT_IS_INPUT"]
 
 
 def test_contiguous_copies_only_what_is_not():
@@ -289,7 +323,16 @@ def write_unused(x):
     (lambda x, y: x @ y, (t(2, 3, 5), t(5, 7)), "RANK_UNSUPPORTED"),
     (lambda x, y: x @ y, (t(3, 5), t(5)), "RANK_UNSUPPORTED"),
     (lambda x: x.mT, (t(2, 3, 5),), "RANK_UNSUPPORTED"),
-    (lambda x: torch.exp(x), (t(3),), "OPERATION_UNSUPPORTED"),
+    (lambda x: torch.sin(x), (t(3),), "OPERATION_UNSUPPORTED"),
+    (lambda x: x.softmax(3), (t(3, 5),), "ARGUMENT_UNSUPPORTED"),
+    (lambda x: x.softmax(0), (t(),), "RANK_UNSUPPORTED"),
+    (lambda x: x.softmax(0, dtype=torch.float64), (t(3),), "DTYPE_UNSUPPORTED"),
+    (lambda x: x.log_softmax(0), (t(3),), "OPERATION_UNSUPPORTED"),
+    (lambda x: x.half(), (t(3),), "DTYPE_UNSUPPORTED"),
+    (lambda x, b: nn.functional.layer_norm(x, (5,), None, b), (t(3, 5), t(5)), "ARGUMENT_UNSUPPORTED"),
+    (lambda x, w: nn.functional.layer_norm(x, (5,), w), (t(3, 5), t(1)), "CAPTURE_REFUSED"),
+    (nn.GroupNorm(2, 4), (t(2, 4, 3),), "OPERATION_UNSUPPORTED"),
+    (nn.BatchNorm1d(5), (t(3, 5),), "MUTATION"),
     (lambda x: x.clone(), (t(3),), "OPERATION_UNSUPPORTED"),
     (lambda x: x * x.sum().item(), (t(3),), "OPERATION_UNSUPPORTED"),
     (lambda x: x + x if x.sum() > 0 else x, (t(3),), "CAPTURE_REFUSED"),
@@ -430,7 +473,7 @@ def test_compiled_module_is_rejected():
 
 def test_every_problem_is_reported_with_its_line():
     def f(x):
-        y = torch.exp(x)
+        y = torch.sin(x)
         return y.clone()
 
     with pytest.raises(ExportError) as failure:

@@ -1,0 +1,134 @@
+{
+  "inputs": [
+    {
+      "name": "x",
+      "role": "input",
+      "shape": [
+        3,
+        5
+      ],
+      "dtype": "float32"
+    },
+    {
+      "name": "gain",
+      "role": "input",
+      "shape": [
+        5
+      ],
+      "dtype": "float32"
+    },
+    {
+      "name": "scalar_1",
+      "role": "scalar",
+      "shape": [],
+      "dtype": "float32"
+    },
+    {
+      "name": "scalar_2",
+      "role": "scalar",
+      "shape": [],
+      "dtype": "float32"
+    }
+  ],
+  "operations": [
+    {
+      "name": "pow_1",
+      "function": "pow",
+      "operands": [
+        "x",
+        "scalar_1"
+      ],
+      "shape": [
+        3,
+        5
+      ],
+      "dtype": "float32",
+      "line": 6
+    },
+    {
+      "name": "mean_1",
+      "function": "mean",
+      "operands": [
+        "pow_1"
+      ],
+      "shape": [
+        3,
+        1
+      ],
+      "dtype": "float32",
+      "line": 7
+    },
+    {
+      "name": "add_1",
+      "function": "add",
+      "operands": [
+        "mean_1",
+        "scalar_2"
+      ],
+      "shape": [
+        3,
+        1
+      ],
+      "dtype": "float32",
+      "line": 8
+    },
+    {
+      "name": "rsqrt_1",
+      "function": "rsqrt",
+      "operands": [
+        "add_1"
+      ],
+      "shape": [
+        3,
+        1
+      ],
+      "dtype": "float32",
+      "line": 9
+    },
+    {
+      "name": "multiply_1",
+      "function": "multiply",
+      "operands": [
+        "x",
+        "rsqrt_1"
+      ],
+      "shape": [
+        3,
+        5
+      ],
+      "dtype": "float32",
+      "line": 10
+    },
+    {
+      "name": "multiply_2",
+      "function": "multiply",
+      "operands": [
+        "multiply_1",
+        "gain"
+      ],
+      "shape": [
+        3,
+        5
+      ],
+      "dtype": "float32",
+      "line": 11
+    }
+  ],
+  "output": "multiply_2",
+  "tiles": {
+    "1:2,2:4": {
+      "x": [
+        "1:2,0:5"
+      ],
+      "gain": [
+        "2:4"
+      ],
+      "scalar_1": [
+        ""
+      ],
+      "scalar_2": [
+        ""
+      ]
+    }
+  }
+}
