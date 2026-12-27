@@ -1,0 +1,10 @@
+# Captured from one PyTorch call. Shapes and Python branches are those of that call.
+x = Tensor(2, 2, 4, 6, dtype=float32)
+w = Tensor(5, 3, dtype=float32)
+identity_1 = identity(x)
+slice_1 = identity_1[:, :, 1:3, :]
+slice_2 = slice_1[:, :, :, 0:6:2]
+einsum_1 = einsum("abck,nk->abcn", slice_2, w)
+reshape_1 = reshape(einsum_1, [4, 2, 5])
+reshape_2 = reshape(reshape_1, [4, 1, 2, 5])
+reshape_3 = reshape(reshape_2, [4, 2, 5])

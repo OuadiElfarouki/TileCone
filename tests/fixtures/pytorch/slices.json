@@ -1,0 +1,143 @@
+{
+  "inputs": [
+    {
+      "name": "x",
+      "role": "input",
+      "shape": [
+        2,
+        2,
+        4,
+        6
+      ],
+      "dtype": "float32"
+    },
+    {
+      "name": "w",
+      "role": "input",
+      "shape": [
+        5,
+        3
+      ],
+      "dtype": "float32"
+    }
+  ],
+  "operations": [
+    {
+      "name": "identity_1",
+      "function": "identity",
+      "operands": [
+        "x"
+      ],
+      "shape": [
+        2,
+        2,
+        4,
+        6
+      ],
+      "dtype": "float32",
+      "line": 4
+    },
+    {
+      "name": "slice_1",
+      "function": "slice",
+      "operands": [
+        "identity_1"
+      ],
+      "shape": [
+        2,
+        2,
+        2,
+        6
+      ],
+      "dtype": "float32",
+      "line": 5
+    },
+    {
+      "name": "slice_2",
+      "function": "slice",
+      "operands": [
+        "slice_1"
+      ],
+      "shape": [
+        2,
+        2,
+        2,
+        3
+      ],
+      "dtype": "float32",
+      "line": 6
+    },
+    {
+      "name": "einsum_1",
+      "function": "einsum",
+      "operands": [
+        "slice_2",
+        "w"
+      ],
+      "shape": [
+        2,
+        2,
+        2,
+        5
+      ],
+      "dtype": "float32",
+      "line": 7
+    },
+    {
+      "name": "reshape_1",
+      "function": "reshape",
+      "operands": [
+        "einsum_1"
+      ],
+      "shape": [
+        4,
+        2,
+        5
+      ],
+      "dtype": "float32",
+      "line": 8
+    },
+    {
+      "name": "reshape_2",
+      "function": "reshape",
+      "operands": [
+        "reshape_1"
+      ],
+      "shape": [
+        4,
+        1,
+        2,
+        5
+      ],
+      "dtype": "float32",
+      "line": 9
+    },
+    {
+      "name": "reshape_3",
+      "function": "reshape",
+      "operands": [
+        "reshape_2"
+      ],
+      "shape": [
+        4,
+        2,
+        5
+      ],
+      "dtype": "float32",
+      "line": 10
+    }
+  ],
+  "output": "reshape_3",
+  "tiles": {
+    "2:3,1:2,4:5": {
+      "x": [
+        "1:2,0:1,2:3,0:1",
+        "1:2,0:1,2:3,2:3",
+        "1:2,0:1,2:3,4:5"
+      ],
+      "w": [
+        "4:5,0:3"
+      ]
+    }
+  }
+}

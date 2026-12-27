@@ -13,7 +13,7 @@ import torch
 from torch.export.graph_signature import InputKind, OutputKind, TensorArgument
 
 from ._diagnostics import ExportError, Rejection, error, notice
-from ._mappings import Scalar, shape_of, translate
+from ._mappings import Call, Scalar, shape_of, translate
 from ._program import Input, Names, Operation, Program, Source
 
 #: PyTorch releases the exporter has been tested with.
@@ -333,6 +333,10 @@ def _operands(node) -> list[torch.fx.Node]:
     return slots
 
 
+def _scalars(call) -> list[Scalar]:
+    return [s for o in call.operands for s in (_scalars(o) if isinstance(o, Call) else [o] if isinstance(o, Scalar) else [])]
+
+
 def _emit(declared, calls, output, notices, mode) -> Program:
     comments = ["Captured from one PyTorch call. Shapes and Python branches are those of that call."]
     if mode:
@@ -346,20 +350,34 @@ def _emit(declared, calls, output, notices, mode) -> Program:
                                    f"({', '.join([*map(str, shape), 'dtype=float32'])})")
         inputs.append(Input(name, role, path, shape, "float32", line))
     # One declaration per use: two equal numbers in the code are two values.
+    scalars = {}
     for node, call in calls:
-        for slot, operand in enumerate(call.operands):
-            if isinstance(operand, Scalar):
-                name = of[node, slot] = names.number("scalar")
-                value = repr(operand.value)
-                line = source.assign(name, "Tensor(dtype=float32)", value)
-                inputs.append(Input(name, "scalar", value, (), "float32", line))
-                notices.append(notice("SCALAR_AS_INPUT", f"the number {value} is declared as the input {name}, "
-                                      "so TileCone counts its 4 bytes", **_where(node)))
+        for number in _scalars(call):
+            name = scalars[id(number)] = names.number("scalar")
+            value = repr(number.value)
+            line = source.assign(name, "Tensor(dtype=float32)", value)
+            inputs.append(Input(name, "scalar", value, (), "float32", line))
+            notices.append(notice("SCALAR_AS_INPUT", f"the number {value} is declared as the input {name}, "
+                                  "so TileCone counts its 4 bytes", **_where(node)))
+
+    def write(node, call) -> str:
+        operands = []
+        for operand in call.operands:
+            if isinstance(operand, Call):
+                operands.append(write(node, operand))
+                notices.append(notice("OPERATION_SPLIT", f"written as {operand.function} and {call.function}, so "
+                                      f"{operands[-1]} is an intermediate that TileCone counts", **_where(node)))
+            else:
+                operands.append(scalars[id(operand)] if isinstance(operand, Scalar) else of[operand])
+        name = names.number(call.function)
+        line = source.assign(name, call.written(operands))
+        operations.append(Operation(name, call.function, tuple(operands), call.shape, "float32", line, **_where(node)))
+        return name
+
     for node, call in calls:
-        operands = tuple(of[node, slot] if isinstance(o, Scalar) else of[o] for slot, o in enumerate(call.operands))
-        name = of[node] = names.number(call.function)
-        line = source.assign(name, f"{call.function}({', '.join([*operands, *([call.attribute] if call.attribute else [])])})")
-        operations.append(Operation(name, call.function, operands, call.shape, "float32", line, **_where(node)))
+        of[node] = write(node, call)
+    if len(operations) > MAX_OPERATIONS:
+        raise ExportError([error("LIMIT_OPERATIONS", f"{len(operations)} DSL operations; the limit is {MAX_OPERATIONS}", _ONE_LAYER)])
     text = source.text()
     if (size := len(text.encode())) > MAX_SOURCE_BYTES:
         raise ExportError([error("LIMIT_SOURCE", f"{size} bytes of DSL; the limit is {MAX_SOURCE_BYTES}", _ONE_LAYER)])

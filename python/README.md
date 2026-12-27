@@ -47,17 +47,23 @@ Python 3.12 and PyTorch 2.16, on CPU, with float32 tensors and one returned tens
 | `amax`, `amin`, `max()`, `min()` | `max`, `min` | `max(dim)` also returns indices and is rejected |
 | `permute`, `transpose` | `permute_dims` | |
 | `t`, `.T`, `.mT` | `permute_dims` | Rank 2 |
-| `reshape`, `view` | `reshape` | The resulting shape is written, not -1 |
+| `reshape`, `view`, `flatten`, `unflatten`, `squeeze`, `unsqueeze`, `x[:, None]` | `reshape` | The resulting shape is written, not -1 |
+| `x[1:3]`, `x[:, ::2]` | a subscript, one per sliced axis | An integer index drops its axis and is rejected |
+| `x[...]`, `contiguous` | `identity`, `contiguous` | No memory format |
+| `nn.Linear`, `linear` | `linear`, then `add` for a bias | Weight of rank 2, and a bias that broadcasts to the result |
 
 Arithmetic broadcasts as in PyTorch. A Python number, as in `x * 0.5`, is declared as an input of rank 0
 with its value in a comment, because the DSL has no number operand. TileCone therefore lists it among
 the inputs and counts its 4 bytes. A `SCALAR_AS_INPUT` notice says so.
 
+A bias makes `nn.Linear` two operations. The result before the bias is then an intermediate tensor that
+TileCone shows and counts, and an `OPERATION_SPLIT` notice names it. The DSL's `linear` takes an input of
+rank 2 or 3, so for other ranks the product is written as an `einsum`.
+
 Limits: 64 operations, 128 operands, rank 8 and 4,096 bytes of DSL.
 
 Anything else raises `ExportError`, whose `diagnostics` list each problem with a stable `code`. There is
-no partial program. `nn.Linear`, slicing, softmax, normalization and batched `matmul` are not
-supported yet.
+no partial program. Softmax, normalization, `split`, `cat` and batched `matmul` are not supported yet.
 
 A function that writes Python state outliving the call, such as a counter, is rejected. One that only
 reads such state, for example a flag, is captured along the branch it took.
