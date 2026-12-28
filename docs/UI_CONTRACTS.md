@@ -601,6 +601,39 @@ made before this rule opens left to right.
 **Why.** With both panels open the canvas is taller than wide, and a layer laid out as one row was too small to
 read. A direction that followed the window would move every card while the reader resizes it.
 
+### E11a · Operation groups organize the sidebar
+
+**Do.** Open **Operations** on Multi-head attention. Click the `Qp` row, then
+Ctrl/Cmd-click `Q4` and `Qh`, and right-click one of them. Press Escape to close the menu and again to clear the selection. Repeat the
+selection with Tab and Ctrl/Cmd+Enter, open the menu with Shift+F10, and choose **Group**.
+Type a name, then collapse, expand, rename and ungroup it. Also try `Qp` with `Scores`,
+`Kp` with `Qp`, and a Shift-click range. Undo the edits, and reopen a saved workspace
+with a collapsed group.
+
+**Expect.** Ctrl/Cmd-click toggles individual rows and Shift-click selects the visible rows
+between the last clicked row and this one, neither moving the active tile. As in file
+managers and layer panels, the first Ctrl/Cmd-click after a plain click also marks the
+plain-clicked row, so clicking `Qp` and Ctrl-clicking `Q4` and `Qh` marks all three; a plain
+click alone marks nothing. **Group** requires
+two or more ungrouped operations connected through tensors among themselves, with no other
+operation between them; otherwise it is disabled and the menu says why, naming the operations
+in between (`Q4, Qh` for `Qp` with `Scores`) or calling the selection independent (`Kp` with
+`Qp`). The new group appears as one block where its first operation was listed, named
+"Group N" with the name ready to edit. **Ungroup** and **Rename group** are available on a
+group header or a selection within one group. Escape closes the menu or the name field and
+returns focus to its trigger. Children are indented and retain the operation-row probe from E7.
+A collapsed group indicates that it contains the selected operation. Undo reverts creating,
+renaming and ungrouping but not expanding or collapsing, and preserves the active probe and
+plan. Saving and reopening restores names, members and disclosure. With fewer than two
+operations no grouping is offered.
+
+**Why.** Readers can find a named stage in a long listing and expand it to inspect the
+individual operations. Seeding the selection from the plain-clicked row matches what readers expect from other
+list selections; marking on every plain click would leave a mark behind each probe. The rule
+follows the graph rather than list position because the
+topological order interleaves independent branches, so a stage such as one projection is
+rarely a run of consecutive rows. Disclosure is how the list is read, so undo leaves it alone.
+
 ### E12 · A graph too long to read is drawn folded, and says so
 **Do.** Load **Multi-head attention**, then **Reshape trap**. In the first, press `+2` on an operation, undo, and
 press **8 folded** twice. Click `Qp` in the operation list, then remove its tile. Tile `Out` in the Plan view and

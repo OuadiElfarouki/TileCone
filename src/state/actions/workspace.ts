@@ -7,10 +7,11 @@ import { EXAMPLES } from "../../examples/index";
 import { carriedAxisTiles } from "../../view/tensor/axis-grid";
 import { BaseGraphLayout } from "../../view/graph/graph-scene";
 import { InspectorTab } from "../../view/workspace";
+import { sameGroupEdits, withDisclosure } from "../../view/operation-groups";
 import { recompute } from "../analysis";
 import { adoptCompiledGraph, analysisWorkerAvailable, compileInWorker, restoreInWorker } from "../analysis-worker-client";
 import { compile } from "../compile-epoch";
-import { cardScalesOf, planEditOf, samePlanEdit, withCardScales, WorkspaceSnapshot } from "../history";
+import { planEditOf, samePlanEdit, withCardScales, workspaceSnapshot, WorkspaceSnapshot } from "../history";
 import {
   experimentWorkspace,
   installedDSLState,
@@ -216,7 +217,7 @@ export const workspaceActions = (set: SetState, get: GetState): Pick<
   },
 
   undoWorkspace: () => {
-    const { workspaceHistory, resolved, selection, perBox, entangled, hiddenBoxes } = get();
+    const { workspaceHistory, resolved, selection, perBox, entangled, hiddenBoxes, operationGroups } = get();
     if (!workspaceHistory.length) return;
     const prev = workspaceHistory[workspaceHistory.length - 1];
     // Only a step that restores tiles or the plan moves the slices to show
@@ -250,6 +251,7 @@ export const workspaceActions = (set: SetState, get: GetState): Pick<
         exampleIndex: source.exampleIndex,
         nodeOffsets: prev.nodeOffsets, offsetsCarried: prev.offsetsCarried,
         arrangement: prev.arrangement,
+        operationGroups: prev.operationGroups,
         selection: prev.selection,
         workspaceHistory: workspaceHistory.slice(0, -1),
         focusNode: null,
@@ -258,6 +260,13 @@ export const workspaceActions = (set: SetState, get: GetState): Pick<
         ...derivePlan(source.resolved, prev.plan.tiles, prev.plan.task, get(), prev.plan.steps),
         planLinks: prev.plan.links,
       });
+      return;
+    }
+    // Group edits only affect the list. Undoing them must leave the active probe
+    // and the plan alone, including their transient focus. Disclosure is not an
+    // undo step, so it neither marks a group edit nor is reverted by one.
+    if (!sameGroupEdits(prev.operationGroups, operationGroups)) {
+      set({ operationGroups: withDisclosure(prev.operationGroups, operationGroups), workspaceHistory: workspaceHistory.slice(0, -1) });
       return;
     }
     set({
@@ -302,11 +311,7 @@ export const workspaceActions = (set: SetState, get: GetState): Pick<
       // survives is the one it cannot invalidate, because it is what to go back
       // *to* — recorded after the clear, for that reason.
       const restore: WorkspaceSnapshot = {
-        cardScales: cardScalesOf(state),
-        selection: state.selection,
-        nodeOffsets: state.nodeOffsets, offsetsCarried: state.offsetsCarried,
-        arrangement: state.arrangement,
-        plan: planEditOf(state),
+        ...workspaceSnapshot(state),
         source: {
           dslText: state.dslText,
           draftText: state.draftText,

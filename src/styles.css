@@ -450,6 +450,31 @@ kbd {
 .operation-row.selected code { color: var(--ink); }
 .operation-row code { display: block; color: var(--ink); font-size: var(--t-small); white-space: normal; overflow-wrap: anywhere; }
 .operation-row small { display: block; margin-top: 2px; color: var(--muted); font-size: var(--t-small); font-variant-numeric: tabular-nums; }
+.operation-group-heading { display: flex; align-items: center; gap: 4px; border-bottom: 1px solid var(--line); }
+.operation-group-toggle { flex: 1; min-width: 0; padding: 7px; border: 0; background: transparent; text-align: left; overflow-wrap: anywhere; }
+.operation-group-toggle small { color: var(--muted); font-weight: normal; }
+/* While a group is renamed, its name is replaced in place by a text field. */
+.operation-group-toggle.editing { display: flex; align-items: center; gap: 4px; padding-top: 4px; padding-bottom: 4px; }
+/* The field sizes to a name rather than filling the row, so the member count
+   stays beside it as it does beside the name when not editing. */
+.operation-group-name { flex: 0 1 auto; width: 14ch; min-width: 0; max-width: calc(100% - 4em); font-weight: bold; }
+.operation-group.selected > .operation-group-heading { box-shadow: inset 2px 0 0 var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.operation-group.dim > .operation-group-heading { opacity: var(--dim-soft); }
+.operation-group.selected > .operation-group-heading { opacity: 1; }
+/* Members sit behind a thin rail at the header's indent, which ties them to the
+   header; margin and padding together keep the indent at 20px. */
+.operation-row.grouped { margin-left: 7px; padding-left: 12px; width: calc(100% - 7px); border-left: 1px solid var(--line); }
+/* A row marked for grouping has a ring and a lighter tint, never the probed
+   row's left bar, so a row that is both probed and marked shows both cues. */
+.operation-row.range-selected {
+  background: color-mix(in srgb, var(--accent) 7%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent);
+}
+.operation-row.selected.range-selected {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  box-shadow: inset 2px 0 0 var(--accent), inset 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent);
+}
+.operation-row.range-selected.dim { opacity: 1; }
 
 /* source editor */
 .source-editor {
@@ -1271,6 +1296,13 @@ textarea.source.error-state { border-color: var(--err); outline-color: var(--err
   margin: 0; padding: 3px; list-style: none;
   background: var(--panel); border: 1px solid var(--card-line);
   border-radius: var(--r-pop); box-shadow: var(--shadow-pop);
+}
+.options-menu[aria-label="operation options"] { max-width: min(320px, calc(100vw - 8px)); }
+/* Here the info line explains why Group is unavailable. It is read as text,
+   so it takes the ink colour rather than the muted one disabled items use. */
+.options-menu[aria-label="operation options"] .options-info {
+  margin-top: 3px; padding-top: 6px; border-top: 1px solid var(--line);
+  color: var(--ink); white-space: normal;
 }
 .options-item {
   display: block; width: 100%; padding: 4px 8px; border: 0; border-radius: var(--r);

@@ -1,0 +1,81 @@
+import { describe, expect, it } from "vitest";
+import type { ResolvedGraph } from "../../src/core/graph";
+import { EXAMPLES } from "../../src/examples/index";
+import { compileDSL } from "../../src/parse/compiler";
+import {
+  fittingOperationGroups, nextGroupName, operationGroupSelection, operationListOrder,
+  type OperationGroup, type OperationListEntry,
+} from "../../src/view/operation-groups";
+
+/** The id of the operation that produces the tensor named `name`. */
+const op = (graph: ResolvedGraph, name: string): string =>
+  graph.topo.find((node) => node.outputs.some((tensor) => graph.tensors[tensor].name === name))!.id;
+
+/** The list as output names, with a group shown as `[members]`. */
+const listed = (graph: ResolvedGraph, entries: OperationListEntry[] | null) =>
+  entries?.map((entry) => {
+    const name = (id: string) => graph.tensors[graph.topo.find((node) => node.id === id)!.outputs[0]].name;
+    return entry.kind === "operation" ? name(entry.node.id) : `[${entry.nodes.map((node) => name(node.id)).join(" ")}]`;
+  }) ?? null;
+
+const group = (name: string, nodeIds: string[]): OperationGroup => ({ name, nodeIds, collapsed: false });
+
+describe("operation group selection", () => {
+  const mha = compileDSL(EXAMPLES.find((example) => example.name === "Multi-head attention")!.dsl).resolved;
+  const [qp, q4, qh] = ["Qp", "Q4", "Qh"].map((name) => op(mha, name));
+
+  it("groups a projection branch that the list interleaves with its siblings", () => {
+    const selection = operationGroupSelection(mha, [], [qh, qp, q4]);
+    expect(selection).toEqual({ nodeIds: [qp, q4, qh], reason: null });
+    const order = listed(mha, operationListOrder(mha, [group("Q", [...selection.nodeIds])]));
+    expect(order).toEqual(["Kp", "[Qp Q4 Qh]", "Vp", "K4", "V4", "Kh", "Vh", "Scores", "P", "Z", "Zt", "Zm", "Out"]);
+  });
+
+  it("names the operations between a selection, by output tensor", () => {
+    expect(operationGroupSelection(mha, [], [qp, op(mha, "Scores")])).toEqual({
+      nodeIds: [], reason: "Q4, Qh lie between the selected operations. Select them too.",
+    });
+  });
+
+  it("refuses operations that only share an input", () => {
+    expect(operationGroupSelection(mha, [], [op(mha, "Kp"), qp]).reason).toBe(
+      "These operations are independent. Select operations connected through their tensors.");
+  });
+
+  it("refuses a selection that touches an existing group", () => {
+    const existing = [group("Q", [qp, q4, qh])];
+    expect(operationGroupSelection(mha, existing, [qh, op(mha, "Scores")]).reason).toBe(
+      'Groups hold operations only. Ungroup "Q" first.');
+  });
+
+  it("refuses a group that would feed an existing group both ways", () => {
+    // P feeds Q and R; S feeds Q and R. {P, Q} and {S, R} are each connected
+    // and have nothing between their members, but each feeds the other.
+    const graph = compileDSL("X = Tensor(8)\nP = relu(X)\nS = abs(X)\nQ = add(P, S)\nR = add(S, P)").resolved;
+    const [p, s, q, r] = ["P", "S", "Q", "R"].map((name) => op(graph, name));
+    expect(operationGroupSelection(graph, [], [p, q]).reason).toBeNull();
+    expect(operationGroupSelection(graph, [], [s, r]).reason).toBeNull();
+    const first = [group("First", [p, q])];
+    expect(operationGroupSelection(graph, first, [s, r]).reason).toBe(
+      "This selection and an existing group feed each other, so the list cannot show each as one block.");
+    expect(operationListOrder(graph, [...first, group("Second", [s, r])])).toBeNull();
+    expect(fittingOperationGroups(graph, [...first, group("Second", [s, r])])).toEqual(first);
+  });
+
+  it("lists a group after an operation that feeds a later member", () => {
+    const graph = compileDSL("X = Tensor(8)\nA = relu(X)\nB = abs(X)\nC = add(A, B)").resolved;
+    const [a, b, c] = ["A", "B", "C"].map((name) => op(graph, name));
+    expect(operationGroupSelection(graph, [], [c, a])).toEqual({ nodeIds: [a, c], reason: null });
+    expect(listed(graph, operationListOrder(graph, [group("AC", [a, c])]))).toEqual(["B", "[A C]"]);
+    expect(listed(graph, operationListOrder(graph, []))).toEqual(["A", "B", "C"]);
+    expect(operationGroupSelection(graph, [], [a, b]).reason).toContain("independent");
+  });
+});
+
+describe("nextGroupName", () => {
+  it("takes the lowest unused number", () => {
+    expect(nextGroupName([])).toBe("Group 1");
+    expect(nextGroupName([group("Group 1", ["a", "b"]), group("Group 3", ["c", "d"])])).toBe("Group 2");
+    expect(nextGroupName([group("Attention", ["a", "b"])])).toBe("Group 1");
+  });
+});

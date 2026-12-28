@@ -87,7 +87,7 @@ export const SHORTCUTS = {
   undo: {
     id: "undo",
     label: "Ctrl/Cmd + Z",
-    action: "undo the last tile, tensor or plan edit",
+    action: "undo the last tile, tensor, plan or operation group edit",
     keys: ["z"],
     primary: true,
   },

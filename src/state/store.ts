@@ -5,6 +5,7 @@ import { ViewCfg } from "../view/tensor/tensor-view";
 import { MAX_ELEM_PX } from "../view/tensor/tiling";
 import { CanvasTool, idRecord, Theme } from "../view/workspace";
 import { layoutActions } from "./actions/layout";
+import { operationGroupActions } from "./actions/operation-groups";
 import { planActions } from "./actions/plan";
 import { selectionActions } from "./actions/selection";
 import { viewActions } from "./actions/view";
@@ -46,6 +47,7 @@ export const useStore = create<State>((set, get) => {
   resolved: null,
   baseLayout: null,
   arrangement: null,
+  operationGroups: [],
   workerGraphId: null,
   compiling: false,
     autosaveStatus: null,
@@ -105,6 +107,7 @@ export const useStore = create<State>((set, get) => {
   canvasTool: initialCanvasTool(),
     resizingTensor: null,
   ...workspaceActions(set, get),
+  ...operationGroupActions(set, get),
   ...selectionActions(set, get),
   ...viewActions(set, get),
   ...planActions(set, get),
