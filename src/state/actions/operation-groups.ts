@@ -4,10 +4,15 @@ import { graphIsInteractive } from "../../view/workspace";
 import { groupNodeId } from "../../view/graph/collapse";
 import { nodeKey } from "../../view/graph/graph-scene";
 import { recordWorkspace } from "../history";
+import {
+  marksWithout, NO_MARKS, rangeMarks, rectangleMarks, seededMarks, toggledMarks,
+} from "../../view/operation-marks";
 import type { GetState, SetState, State } from "../types";
 
 export function operationGroupActions(set: SetState, get: GetState): Pick<
   State, "createOperationGroup" | "renameOperationGroup" | "toggleOperationGroup" | "ungroupOperations"
+  | "seedOperationMarks" | "toggleOperationMarks" | "markOperationRange" | "markOperations"
+  | "clearOperationMarks" | "setRenamingGroup" | "setGroupPlacement"
 > {
   /* Every group edit is an undo step, disclosure included: collapsing a group draws
      it as one node on the canvas, which arranges the graph again, as folding does. */
@@ -39,7 +44,7 @@ export function operationGroupActions(set: SetState, get: GetState): Pick<
       if (!label) return;
       const before = get().operationGroups;
       edit((groups, graph) => {
-        const selection = operationGroupSelection(graph, groups, nodeIds);
+        const selection = operationGroupSelection(graph, groups, nodeIds, get().drawnFolds);
         if (selection.reason) return groups;
         return [...groups, { name: label, nodeIds: selection.nodeIds, collapsed: false }];
       });
@@ -48,6 +53,9 @@ export function operationGroupActions(set: SetState, get: GetState): Pick<
          operation would take over. The new group starts where the layout puts it. */
       const groups = get().operationGroups;
       if (groups === before) return;
+      // The marks became the group, drawn in a frame where its members are.
+      const created = groups[groups.length - 1];
+      set({ operationMarks: NO_MARKS, groupPlacement: { kind: "create", key: created.nodeIds[0], nodeIds: created.nodeIds } });
       const key = nodeKey("op", groupNodeId(groups[groups.length - 1].nodeIds[0]));
       if (key in get().nodeOffsets) {
         const { [key]: _stale, ...rest } = get().nodeOffsets;
@@ -58,10 +66,42 @@ export function operationGroupActions(set: SetState, get: GetState): Pick<
       const label = name.trim();
       if (label) changeGroup(firstNodeId, (group) => label === group.name ? group : { ...group, name: label });
     },
-    toggleOperationGroup: (firstNodeId) =>
-      changeGroup(firstNodeId, (group) => ({ ...group, collapsed: !group.collapsed })),
+    toggleOperationGroup: (firstNodeId) => {
+      const before = get().operationGroups;
+      changeGroup(firstNodeId, (group) => ({ ...group, collapsed: !group.collapsed }));
+      const group = get().operationGroups.find((item) => item.nodeIds[0] === firstNodeId);
+      // Folding hides the members' rows, and a mark the reader cannot see would
+      // still join the next group; the folded node is marked as a whole instead.
+      if (get().operationGroups === before || !group) return;
+      set({ groupPlacement: { kind: group.collapsed ? "fold" : "unfold", key: firstNodeId, nodeIds: group.nodeIds } });
+      if (group.collapsed) set({ operationMarks: marksWithout(get().operationMarks, group.nodeIds) });
+    },
     /* The group node's offset stays: undo brings the group back to where it was
        moved, and restoring a workspace drops an offset whose group is gone. */
-    ungroupOperations: (firstNodeId) => changeGroup(firstNodeId, () => null),
+    ungroupOperations: (firstNodeId) => {
+      const before = get().operationGroups;
+      const gone = before.find((group) => group.nodeIds[0] === firstNodeId);
+      changeGroup(firstNodeId, () => null);
+      if (get().operationGroups !== before && gone) set({
+        operationMarks: NO_MARKS, renamingGroup: null,
+        groupPlacement: { kind: "ungroup", key: firstNodeId, nodeIds: gone.nodeIds },
+      });
+    },
+    seedOperationMarks: (id) => set({ operationMarks: seededMarks(id) }),
+    toggleOperationMarks: (unit) => {
+      const { resolved, operationMarks } = get();
+      if (resolved) set({ operationMarks: toggledMarks(resolved, operationMarks, unit) });
+    },
+    markOperationRange: (unit, add) => {
+      const { resolved, operationGroups, operationMarks } = get();
+      if (resolved) set({ operationMarks: rangeMarks(resolved, operationGroups, operationMarks, unit, add) });
+    },
+    markOperations: (ids, add) =>
+      set({ operationMarks: rectangleMarks(get().operationGroups, get().operationMarks, ids, add) }),
+    clearOperationMarks: () => {
+      if (get().operationMarks.ids.length) set({ operationMarks: { ...get().operationMarks, ids: [] } });
+    },
+    setRenamingGroup: (renamingGroup) => set({ renamingGroup }),
+    setGroupPlacement: (groupPlacement) => set({ groupPlacement }),
   };
 }

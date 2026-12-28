@@ -7,6 +7,7 @@ import {
   type Rect,
   WORLD_MARGIN,
 } from "./graph-geometry";
+import { frameBounds, keepFramesClean, placeFrames, type PlacedFrame } from "./frames";
 import type { NodeOffsets } from "./node-layout";
 import type { CollapsedGroup } from "./collapse";
 
@@ -55,7 +56,18 @@ export type Arrangement = { direction: LayoutDirection; folded: readonly string[
 /** What the canvas asks the layout for: the arrangement, with the folds that stay
  * within groups, and the groups the reader collapsed. It is derived when drawing and
  * never stored, since the groups and their disclosure are kept with the groups. */
-export type DrawnArrangement = Arrangement & { collapsed: readonly CollapsedGroup[] };
+export type DrawnArrangement = Arrangement & {
+  collapsed: readonly CollapsedGroup[];
+  /** Unfolded groups, drawn inside a frame: the layout places each one's members together. */
+  framed?: readonly FramedGroup[];
+};
+
+/** An unfolded group, by key and members, as the layout clusters it. */
+export type FramedGroup = { key: string; nodeIds: readonly string[] };
+
+/** What an unfolded group's frame holds, as scene keys: its drawn operations and
+ * the tensors folding it would hide. Tensors it reads or that are read outside stay out. */
+export type GroupFrame = { key: string; nodes: readonly string[] };
 
 export const sameFolds = (a: readonly string[], b: readonly string[]): boolean =>
   a.length === b.length && a.every((id, i) => id === b[i]);
@@ -66,12 +78,17 @@ export const sameFolds = (a: readonly string[], b: readonly string[]): boolean =
 const sameCollapsed = (a: readonly CollapsedGroup[], b: readonly CollapsedGroup[]): boolean =>
   a.length === b.length && a.every((group, i) => group.key === b[i].key && sameFolds(group.nodeIds, b[i].nodeIds));
 
-/** Whether two layouts draw the same nodes: the same folds and collapsed groups. */
+const sameFramed = (a: readonly FramedGroup[] = [], b: readonly FramedGroup[] = []): boolean =>
+  a.length === b.length && a.every((group, i) => group.key === b[i].key && sameFolds(group.nodeIds, b[i].nodeIds));
+
+/** Whether two layouts draw the same nodes: the same folds, collapsed groups and frames. */
 export const sameDrawing = (a: DrawnArrangement, b: DrawnArrangement): boolean =>
-  sameFolds(a.folded, b.folded) && sameCollapsed(a.collapsed, b.collapsed);
+  sameFolds(a.folded, b.folded) && sameCollapsed(a.collapsed, b.collapsed) && sameFramed(a.framed, b.framed);
 
 export type BaseGraphLayout = DrawnArrangement & {
   nodes: PlacedGraphNode[];
+  /** One per framed group, in `framed` order. */
+  frames?: GroupFrame[];
   links: GraphLink[];
   width: number;
   height: number;
@@ -80,6 +97,8 @@ export type BaseGraphLayout = DrawnArrangement & {
 export type GraphScene = {
   nodes: PlacedGraphNode[];
   edges: RoutedGraphEdge[];
+  /** Frames around unfolded groups, measured from the drawn nodes. */
+  frames: PlacedFrame[];
   /** World-space origin of the full scene bounds. User-moved cards may make
    * either value negative; node coordinates themselves stay unnormalised so a
    * live drag never shifts its peers. */
@@ -117,13 +136,17 @@ export function buildGraphScene(
   nodeOffsets: Readonly<NodeOffsets>,
   nodeSizes: Readonly<Record<string, Pick<Rect, "w" | "h"> & { port?: Rect }>> = {}
 ): GraphScene {
-  const nodes = base.nodes.map((node) => {
-    const offset = nodeOffsets[graphId(node)];
+  const sized = base.nodes.map((node) => {
     const size = nodeSizes[graphId(node)];
-    return offset || size
-      ? { ...node, ...size, x: node.x + (offset?.dx ?? 0), y: node.y + (offset?.dy ?? 0) }
-      : node;
+    return size ? { ...node, ...size } : node;
   });
+  const moved = sized.map((node) => {
+    const offset = nodeOffsets[graphId(node)];
+    return offset ? { ...node, x: node.x + offset.dx, y: node.y + offset.dy } : node;
+  });
+  // No node is drawn inside a frame it does not belong to (`keepFramesClean`).
+  const nodes = base.frames?.length ? keepFramesClean(moved, sized, base.frames) : moved;
+  const frames = base.frames?.length ? placeFrames(nodes, base.frames) : [];
   const nodesByGraphId = new Map(nodes.map((node) => [graphId(node), node]));
 
   // Parallel connectors fan around their shared centre line in operand order.
@@ -166,20 +189,23 @@ export function buildGraphScene(
     });
   }
 
-  const left = Math.min(0, ...nodes.map((node) => node.x - WORLD_MARGIN));
-  const top = Math.min(0, ...nodes.map((node) => node.y - WORLD_MARGIN));
+  // Frames reach past their nodes by the padding and the label tab.
+  const extents = [...nodes, ...frames.map((frame) => frameBounds(frame.rect))];
+  const left = Math.min(0, ...extents.map((node) => node.x - WORLD_MARGIN));
+  const top = Math.min(0, ...extents.map((node) => node.y - WORLD_MARGIN));
   const right = Math.max(
     base.width,
-    ...nodes.map((node) => node.x + node.w + WORLD_MARGIN)
+    ...extents.map((node) => node.x + node.w + WORLD_MARGIN)
   );
   const bottom = Math.max(
     base.height,
-    ...nodes.map((node) => node.y + node.h + WORLD_MARGIN)
+    ...extents.map((node) => node.y + node.h + WORLD_MARGIN)
   );
 
   return {
     nodes,
     edges,
+    frames,
     left,
     top,
     width: right - left,

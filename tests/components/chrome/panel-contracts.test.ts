@@ -85,17 +85,17 @@ describe("panel accessibility contracts", () => {
     S().createOperationGroup(ids(["A", "C"]), "Group 1");
     expect(S().operationGroups).toHaveLength(1);
     const html = renderToStaticMarkup(createElement(SidePanel));
-    expect(html).toContain("Shift-click to select a range");
+    expect(html).toContain("Shift-click to mark the operations between");
     // Rows stay plain buttons: marking is a description, not a pressed state.
     expect(html).not.toContain("aria-pressed");
-    expect(html).toContain('aria-keyshortcuts="Control+Enter Meta+Enter Shift+F10"');
+    expect(html).toContain('aria-keyshortcuts="Control+Enter Meta+Enter Shift+Enter Shift+F10"');
     // C follows A inside the group, ahead of B, which the topological order puts between them.
     const at = (name: string) => html.indexOf(`<code>${name} = relu(`);
     expect(at("A")).toBeGreaterThan(html.indexOf("<strong>Group 1</strong>"));
     expect(at("A")).toBeLessThan(at("C"));
     expect(at("C")).toBeLessThan(at("B"));
     // The arrow discloses the group; the name selects it and says when it is selected.
-    expect(html).toMatch(/class="operation-group-disclosure"[^>]*aria-expanded="true"[^>]*aria-label="collapse Group 1"/);
+    expect(html).toMatch(/class="operation-group-disclosure"[^>]*aria-expanded="true"[^>]*aria-label="fold Group 1"/);
     expect(html).toContain('aria-label="select Group 1"');
     S().setSelectedGroup(ids(["A"])[0]);
     const chosen = renderToStaticMarkup(createElement(SidePanel));
@@ -107,6 +107,48 @@ describe("panel accessibility contracts", () => {
     expect(holding).toContain('class="operation-group contains-selected');
     expect(holding).not.toContain('class="operation-group selected');
     expect(holding).toContain('aria-label="select Group 1, contains selected operation"');
+  });
+
+  it("shows the store's marks on rows and how much of a group they cover on its header", () => {
+    S().applyDSL("X = Tensor(8)\nA = relu(X)\nB = relu(X)\nC = relu(A)\n");
+    const id = (name: string) => S().resolved!.topo.find((node) => S().resolved!.tensors[node.outputs[0]].name === name)!.id;
+    S().createOperationGroup([id("A"), id("C")], "Group 1");
+    const heading = (html: string) => html.match(/<div class="operation-group-heading"[^>]*>/)![0];
+    const markedRows = (html: string) => html.match(/class="operation-row[^"]*range-selected/g)?.length ?? 0;
+    expect(heading(renderToStaticMarkup(createElement(SidePanel)))).not.toContain("data-marked");
+
+    S().toggleOperationMarks([id("A")]);
+    const some = renderToStaticMarkup(createElement(SidePanel));
+    expect(heading(some)).toContain('data-marked="some"');
+    expect(some).toContain('aria-description="partly marked for grouping"');
+    expect(markedRows(some)).toBe(1);
+
+    // Ctrl/Cmd-click on the header's name toggles the members as one unit.
+    S().toggleOperationMarks(S().operationGroups[0].nodeIds);
+    const all = renderToStaticMarkup(createElement(SidePanel));
+    expect(heading(all)).toContain('data-marked="all"');
+    expect(markedRows(all)).toBe(2);
+    S().toggleOperationMarks(S().operationGroups[0].nodeIds);
+    expect(heading(renderToStaticMarkup(createElement(SidePanel)))).not.toContain("data-marked");
+
+    // A folded group is marked whole, and its header says so without any rows.
+    S().toggleOperationGroup(id("A"));
+    S().markOperations([id("C")], false);
+    const folded = renderToStaticMarkup(createElement(SidePanel));
+    expect(heading(folded)).toContain('data-marked="all"');
+    expect(markedRows(folded)).toBe(0);
+  });
+
+  it("opens the name field only for a rename begun in the list", () => {
+    S().applyDSL("X = Tensor(8)\nA = relu(X)\nC = relu(A)\n");
+    const ids = S().resolved!.topo.map((node) => node.id);
+    S().createOperationGroup(ids, "Group 1");
+    S().setRenamingGroup({ key: ids[0], surface: "canvas" });
+    expect(renderToStaticMarkup(createElement(SidePanel))).not.toContain('aria-label="Group name"');
+    S().setRenamingGroup({ key: ids[0], surface: "list" });
+    const html = renderToStaticMarkup(createElement(SidePanel));
+    expect(html).toContain('aria-label="Group name"');
+    expect(html).toContain('value="Group 1"');
   });
 
   it("marks the shortcut sheet as modal", () => {

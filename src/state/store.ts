@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { NO_MARKS } from "../view/operation-marks";
 import { EXAMPLES } from "../examples/index";
 import { NodeOffset } from "../view/graph/node-layout";
 import { ViewCfg } from "../view/tensor/tensor-view";
@@ -47,6 +48,7 @@ export const useStore = create<State>((set, get) => {
   resolved: null,
   baseLayout: null,
   arrangement: null,
+  drawnFolds: [],
   operationGroups: [],
   workerGraphId: null,
   compiling: false,
@@ -100,6 +102,9 @@ export const useStore = create<State>((set, get) => {
   focusNode: null,
   selectedOp: null,
   selectedGroup: null,
+  operationMarks: NO_MARKS,
+  renamingGroup: null,
+  groupPlacement: null,
   panelW: { left: 330, right: 300 },
   panelCollapsed: { left: false, right: false },
   nodeOffsets: idRecord<NodeOffset>(),

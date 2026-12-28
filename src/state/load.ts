@@ -1,5 +1,6 @@
 /** Installing a compiled graph, an example, or a shared workspace. */
 
+import { NO_MARKS } from "../view/operation-marks";
 import type { CompilerDiagnostic } from "../parse/compiler";
 import { validateSelection } from "../core/executor";
 import { Graph, ResolvedGraph } from "../core/graph";
@@ -30,7 +31,7 @@ export function loadResolvedGraph(
   worker?: { graphId: number | null; layout: BaseGraphLayout; graphPx: number }
 ): Pick<
   State,
-  | "graph" | "resolved" | "baseLayout" | "arrangement" | "operationGroups" | "selectedGroup" | "workerGraphId" | "loadError" | "diagnostics" | "selection" | "backwardRes" | "forwardRes"
+  | "graph" | "resolved" | "baseLayout" | "arrangement" | "drawnFolds" | "operationGroups" | "selectedGroup" | "operationMarks" | "renamingGroup" | "groupPlacement" | "workerGraphId" | "loadError" | "diagnostics" | "selection" | "backwardRes" | "forwardRes"
   | "byTensorRes"
   | "entangled"
   | "perBox" | "focusedBox" | "pinnedBox" | "editBox" | "viewCfgs" | "preview" | "graphPx"
@@ -45,8 +46,12 @@ export function loadResolvedGraph(
     resolved,
     baseLayout: worker?.layout ?? null,
     arrangement: worker ? { direction: worker.layout.direction, folded: worker.layout.folded } : null,
+    drawnFolds: worker?.layout.folded ?? [],
     operationGroups: [],
     selectedGroup: null,
+    operationMarks: NO_MARKS,
+    renamingGroup: null,
+    groupPlacement: null,
     workerGraphId: worker?.graphId ?? null,
     loadError: null,
     diagnostics: [],

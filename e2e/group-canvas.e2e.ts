@@ -14,14 +14,17 @@ const groupNode = (page: Page) => page.locator(".group-node");
 test("a collapsed group is one node on the canvas that a tile reaches without opening it", async ({ page }) => {
   await act(page, "loadExampleAsync", EXAMPLES.findIndex((e) => e.name === "Multi-head attention"));
   await expect(page.getByRole("button", { name: "8 folded" })).toBeVisible();
+  // Grouping refuses operations drawn as one fold node: each member is drawn apart first.
+  await act(page, "setFolded", []);
+  await expect(page.locator('.card-slot[data-tensor-id="Qp"]')).toHaveCount(1);
   await act(page, "createOperationGroup", ["einsum_Qp", "reshape_Q4", "permute_dims_Qh"], "Q projection");
   await act(page, "toggleOperationGroup", "einsum_Qp");
 
   await expect(groupNode(page)).toHaveCount(1);
-  await expect(groupNode(page)).toHaveAttribute("aria-label", /^Q projection group, 3 operations, collapsed/);
+  await expect(groupNode(page)).toHaveAttribute("aria-label", /^Q projection group, 3 operations, folded/);
   // Zoomed in, the node holds its name and its operation count.
   await act(page, "setFocusNode", { kind: "op", id: "reshape_Q4" });
-  for (let step = 0; step < 6; step++) await page.getByTitle("zoom in", { exact: true }).click();
+  for (let step = 0; step < 9; step++) await page.getByTitle("zoom in", { exact: true }).click();
   await act(page, "setFocusNode", { kind: "op", id: "reshape_Q4" });
   await expect(groupNode(page)).toContainText("Q projection");
   await expect(groupNode(page)).toContainText("3 ops");
@@ -50,18 +53,14 @@ test("a collapsed group is one node on the canvas that a tile reaches without op
   await expect(groupNode(page)).toHaveAttribute("title", /Qp {2}backward dependency/);
   await expect(card(page, "Qp")).toHaveCount(0);
 
+  // A double-click is not a way to expand: only the arrow and the menus are.
   await groupNode(page).dblclick();
+  await expect(groupNode(page)).toHaveCount(1);
+  await groupNode(page).locator(".expand-btn").click();
   await expect(groupNode(page)).toHaveCount(0);
   await page.keyboard.press("Control+z");
   await expect(groupNode(page)).toHaveCount(1);
   await expect(card(page, "Qp")).toHaveCount(0);
-
-  // Shift+Enter on the focused node is the keyboard's double-click.
-  await groupNode(page).focus();
-  await page.keyboard.press("Shift+Enter");
-  await expect(groupNode(page)).toHaveCount(0);
-  await page.keyboard.press("Control+z");
-  await expect(groupNode(page)).toHaveCount(1);
 });
 
 /** A point on the canvas that no node or control covers, so a press there is a background click. */
@@ -88,6 +87,9 @@ const OUT_TILE = { boxes: [[{ lo: 0, hi: 1 }, { lo: 0, hi: 8 }, { lo: 0, hi: 128
 test("a collapsed group keeps its active hidden count at the fitted zoom, and its arrow expands it", async ({ page }) => {
   await act(page, "loadExampleAsync", EXAMPLES.findIndex((e) => e.name === "Multi-head attention"));
   await expect(page.getByRole("button", { name: "8 folded" })).toBeVisible();
+  // Grouping refuses operations drawn as one fold node: each member is drawn apart first.
+  await act(page, "setFolded", []);
+  await expect(page.locator('.card-slot[data-tensor-id="Qp"]')).toHaveCount(1);
   await act(page, "createOperationGroup", ["einsum_Qp", "reshape_Q4", "permute_dims_Qh"], "Q projection");
   await act(page, "toggleOperationGroup", "einsum_Qp");
   await act(page, "setSelection", "Out", OUT_TILE, "replace");
@@ -107,7 +109,7 @@ test("a collapsed group keeps its active hidden count at the fitted zoom, and it
   expect(await store(page)).toEqual({ selectedOp: null, selectedGroup: null });
 
   // The arrow is the visible way to expand; pressing it does not select the group first.
-  await groupNode(page).getByRole("button", { name: "expand Q projection" }).click();
+  await groupNode(page).getByRole("button", { name: "unfold Q projection" }).click();
   await expect(groupNode(page)).toHaveCount(0);
   expect((await store(page)).selectedGroup).toBeNull();
 });
@@ -131,6 +133,10 @@ test("focus on an expanded group frames all of its members", async ({ page }) =>
 
 test("renaming a collapsed group leaves the other cards where they were", async ({ page }) => {
   await act(page, "loadExampleAsync", EXAMPLES.findIndex((e) => e.name === "Multi-head attention"));
+  await expect(page.getByRole("button", { name: "8 folded" })).toBeVisible();
+  // Grouping refuses operations drawn as one fold node: each member is drawn apart first.
+  await act(page, "setFolded", []);
+  await expect(page.locator('.card-slot[data-tensor-id="Qp"]')).toHaveCount(1);
   await act(page, "createOperationGroup", ["einsum_Qp", "reshape_Q4", "permute_dims_Qh"], "Q");
   await act(page, "toggleOperationGroup", "einsum_Qp");
   await expect(groupNode(page)).toBeVisible();

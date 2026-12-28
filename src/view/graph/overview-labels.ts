@@ -50,7 +50,14 @@ export type OverviewLabels = {
   shapes: Map<string, number>;
   /** Placement for an enlarged operation label, keyed by node id. */
   ops: Map<string, OpLabelPlacement>;
+  /** Where each frame label was placed, keyed by group key, in world px: its
+   * left edge and its width, which may be shorter than asked. */
+  frames: Map<string, { x: number; w: number }>;
 };
+
+/** A frame label to place, in world px: `rect` is its box at the frame's left,
+ * and `right` the x a label aligned to the frame's right would end at. */
+export type FrameLabelRequest = { key: string; rect: Rect; right: number };
 
 /**
  * Where a name and shape on two lines end, in CSS px from the card's top edge.
@@ -93,14 +100,18 @@ export function overviewLabels(
    * moves no label. A tensor without one shows its name alone. */
   shapeTexts: Record<string, string> = {},
   /** What an operation says where its name has no room: how many calls it hides. */
-  counts: Record<string, string> = {}
+  counts: Record<string, string> = {},
+  /** Labels of the frames around unfolded groups. Their height and their place on
+   * the frame's top edge are fixed; only their side and width can give way. */
+  frameLabels: readonly FrameLabelRequest[] = []
 ): OverviewLabels {
   const tensors = new Map<string, number>();
   const shapes = new Map<string, number>();
   const ops = new Map<string, OpLabelPlacement>();
-  if (scale >= OVERVIEW_SCALE) return { tensors, shapes, ops };
+  const frames = new Map<string, { x: number; w: number }>();
+  if (scale >= OVERVIEW_SCALE) return { tensors, shapes, ops, frames };
   const shrink = scale / overviewTextScale(scale);
-  if (FONT_PX * shrink < MIN_LEGIBLE_PX) return { tensors, shapes, ops };
+  if (FONT_PX * shrink < MIN_LEGIBLE_PX) return { tensors, shapes, ops, frames };
   const line = LINE_PX * shrink;
   const char = CHAR_PX * shrink;
   const maxLabel = MAX_LABEL_PX * shrink;
@@ -146,6 +157,30 @@ export function overviewLabels(
     tensors.set(node.id, w / scale);
   });
 
+  /* A frame label comes after the tensor names, which a reader needs more, and
+     before the operation labels, which are free to move and must not cover it.
+     It sits at the frame's left, else at its right; where a tensor name is in
+     the way on both sides, it is cut short on the left before that name. Its
+     box is clear of every node by construction (`frameLabelBox`), so only the
+     labels already placed are checked. */
+  for (const { key, rect, right } of frameLabels) {
+    const at = (x: number, w: number) => ({ x: x * scale, y: rect.y * scale, w: w * scale, h: rect.h * scale });
+    const clear = (label: Rect) => !occupied.some((other) => intersects(label, other));
+    const sides = [rect.x, Math.max(rect.x, right - rect.w)];
+    const side = sides.find((x) => clear(at(x, rect.w)));
+    let placed = { x: rect.x, w: rect.w };
+    if (side !== undefined) placed = { x: side, w: rect.w };
+    else {
+      const left = at(rect.x, rect.w);
+      const limit = occupied
+        .filter((other) => intersects(left, other))
+        .reduce((end, other) => Math.min(end, other.x - 2), left.x + left.w);
+      placed = { x: rect.x, w: Math.max(0, limit - left.x) / scale };
+    }
+    occupied.push(at(placed.x, placed.w));
+    frames.set(key, placed);
+  }
+
   nodes.forEach((node, index) => {
     if (node.kind === "tensor") return;
     const text = names[node.id];
@@ -166,5 +201,5 @@ export function overviewLabels(
     }
   });
 
-  return { tensors, shapes, ops };
+  return { tensors, shapes, ops, frames };
 }

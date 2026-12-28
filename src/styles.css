@@ -486,6 +486,16 @@ kbd {
   box-shadow: inset 2px 0 0 var(--accent), inset 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent);
 }
 .operation-row.range-selected.dim { opacity: 1; }
+/* A header whose members are all marked looks like a marked row; one with some
+   marked has a dashed ring, so a partly marked group is not read as marked. */
+.operation-group-heading[data-marked="all"] {
+  background: color-mix(in srgb, var(--accent) 7%, transparent);
+  outline: 1px solid color-mix(in srgb, var(--accent) 55%, transparent); outline-offset: -1px;
+}
+.operation-group-heading[data-marked="some"] {
+  outline: 1px dashed color-mix(in srgb, var(--accent) 55%, transparent); outline-offset: -1px;
+}
+.operation-group.dim > .operation-group-heading[data-marked] { opacity: 1; }
 
 /* source editor */
 .source-editor {
@@ -843,6 +853,106 @@ textarea.source.error-state { border-color: var(--err); outline-color: var(--err
 .group-node > .expand-btn { position: absolute; right: 2px; top: 50%; transform: translateY(-50%); }
 /* Room on both sides for the arrow, so the centred text is cut before reaching it. */
 .op-node.group-node { padding-inline: 18px; }
+/* A folded group's name, edited in place from the canvas menu. */
+.group-name-field {
+  width: 100%; min-width: 0; padding: 1px 4px; border: 1px solid var(--accent); border-radius: 3px;
+  background: var(--panel); color: var(--ink); font: inherit; text-align: center;
+}
+/* The field keeps the pointer under the move tool, so a press in it places the caret rather than moving the node. */
+.graph-canvas.move-tool .op-node > .group-name-field { pointer-events: auto; }
+
+/* An unfolded group's frame: a muted outline and a faint fill behind its members.
+   The body takes no pointer, so cards, tiles and panning work through it; only
+   the label does. The line is sized against `--label-scale`, as the group stack
+   is, so it stays visible at the opening zoom. The label's font size and box are
+   set in world px by the view (`frameLabelBox`), counter-scaled when zoomed out. */
+.group-frame {
+  --frame-line: max(1.5px, 1.5px / var(--label-scale, 1));
+  --frame-ink: color-mix(in srgb, var(--muted) 60%, transparent);
+  position: absolute; box-sizing: border-box; pointer-events: none;
+  border: var(--frame-line) solid var(--frame-ink); border-radius: 6px;
+  background: color-mix(in srgb, var(--muted) 4%, transparent);
+}
+.group-frame.dim { opacity: var(--dim-soft); }
+/* A folding group's frame, drawn only while it shrinks onto the group's node. */
+.group-ghost {
+  position: absolute; box-sizing: border-box; pointer-events: none; border-radius: 6px;
+  border: 1.5px solid color-mix(in srgb, var(--muted) 60%, transparent);
+  background: color-mix(in srgb, var(--muted) 8%, transparent);
+}
+/* Selected and containing the selected operation stay apart, as on a folded
+   group's node and the sidebar header: the group selected has an accent outline
+   and a filled, barred label; a group holding the selected operation, the bar only. */
+.group-frame.selected { --frame-ink: var(--accent); opacity: 1; }
+.group-frame.contains-selected { opacity: 1; }
+.group-frame-label {
+  position: absolute; display: flex; align-items: center; gap: 0.3em; box-sizing: border-box;
+  padding: 0 0.45em 0 0.15em; overflow: hidden; white-space: nowrap; pointer-events: auto; cursor: pointer;
+  border: var(--frame-line) solid var(--frame-ink); border-radius: 4px;
+  background: var(--panel); color: var(--ink); font-weight: 500; line-height: 1.2;
+}
+.group-frame-label:hover, .group-frame-label:focus-visible { outline: none; border-color: var(--accent); }
+.group-frame.selected > .group-frame-label {
+  background: color-mix(in srgb, var(--accent) 12%, var(--panel));
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+.group-frame.contains-selected > .group-frame-label { box-shadow: inset 3px 0 0 var(--accent); }
+/* The members carry the marks' trail; the label says the whole group is marked. */
+.group-frame.marked > .group-frame-label { border-color: var(--accent); color: var(--accent); }
+.group-frame.marked-some > .group-frame-label { border-style: dashed; border-color: var(--accent); }
+.group-frame-label > .frame-fold { flex: none; padding: 0 0.1em; font: inherit; line-height: 1; opacity: 0.6; }
+.group-frame-label > .frame-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.group-frame-label > .frame-count { flex: none; color: var(--muted); font-weight: 400; }
+.group-frame-label > .group-name-field { flex: 1; text-align: left; }
+
+/* Operations marked for grouping. The mark is drawn on a ring outside the node,
+   a pseudo-element, so it adds to the node's own border and shadow rather than
+   replacing them: a probed node keeps its solid accent border, a folded group its
+   stack. A marked node has a trail of light orbiting the ring; one partly marked
+   (a fold node marked row by row in the list) a still dashed ring; one lying
+   between the marks, so that they cannot form a group, a still warning ring.
+   Tensors that folding the marks would hide carry the trail too, lighter. The
+   ring is sized against `--label-scale`, as the group stack is, so it stays
+   visible at the opening zoom. */
+@property --mark-angle { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
+@keyframes mark-orbit { to { --mark-angle: 360deg; } }
+.op-node, .card-slot { --mark-line: max(2px, 2px / var(--label-scale, 1)); --mark-border: 0px; }
+.op-node { --mark-border: 1px; }
+.op-node.group-node { --mark-border: 2px; }
+.op-node:is(.marked, .marked-some, .in-the-way)::after,
+.card-slot.fold-preview::after {
+  content: ""; position: absolute; pointer-events: none; box-sizing: border-box;
+  inset: calc(-1 * (var(--mark-border) + 2 * var(--mark-line)));
+  border-radius: calc(var(--r) + 2 * var(--mark-line));
+}
+/* A folded group's ring takes in its stack. */
+.op-node.group-node:is(.marked, .marked-some, .in-the-way)::after {
+  right: calc(-1 * (var(--mark-border) + 2 * var(--mark-line) + 2 * var(--stack-step)));
+  bottom: calc(-1 * (var(--mark-border) + 2 * var(--mark-line) + 2 * var(--stack-step)));
+}
+.op-node.marked::after, .card-slot.fold-preview::after {
+  --mark-ink: var(--accent);
+  --mark-base: color-mix(in srgb, var(--accent) 28%, transparent);
+  padding: var(--mark-line);
+  /* The head of the trail leads, fading out behind it over a quarter turn. */
+  background: conic-gradient(from var(--mark-angle), transparent 0deg 270deg, var(--mark-ink) 360deg), var(--mark-base);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  animation: mark-orbit 2.4s linear infinite;
+}
+.card-slot.fold-preview::after {
+  --mark-ink: color-mix(in srgb, var(--accent) 60%, transparent);
+  --mark-base: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+.op-node.marked-some::after { border: var(--mark-line) dashed color-mix(in srgb, var(--accent) 70%, transparent); }
+.op-node.in-the-way::after { border: var(--mark-line) solid var(--warn-ink); }
+@media (prefers-reduced-motion: reduce) {
+  .op-node.marked::after, .card-slot.fold-preview::after {
+    animation: none; padding: 0; background: none; -webkit-mask: none; mask: none;
+    border: var(--mark-line) dashed var(--mark-ink);
+  }
+}
 
 .card-slot { position: absolute; cursor: default; }
 .card-slot.dim { opacity: var(--dim); }

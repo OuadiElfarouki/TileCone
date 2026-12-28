@@ -73,9 +73,9 @@ const arrow = (key: string, shiftKey = false) => ({
   preventDefault: vi.fn(), stopPropagation: vi.fn(),
 }) as unknown as React.KeyboardEvent<HTMLDivElement>;
 
-const pointer = (x: number, held: { ctrlKey?: boolean; metaKey?: boolean } = {}) => ({
+const pointer = (x: number, held: { ctrlKey?: boolean; metaKey?: boolean; shiftKey?: boolean } = {}) => ({
   pointerId: 1, button: 0, clientX: x, clientY: 0, target: null,
-  ctrlKey: false, metaKey: false, ...held,
+  ctrlKey: false, metaKey: false, shiftKey: false, ...held,
   currentTarget: { hasPointerCapture: vi.fn(() => true), releasePointerCapture: vi.fn(), setPointerCapture: vi.fn(), contains: vi.fn(() => true), focus: vi.fn() },
   preventDefault: vi.fn(), stopPropagation: vi.fn(),
 }) as unknown as React.PointerEvent<HTMLDivElement>;
@@ -159,7 +159,9 @@ describe("moving a node by pointer", () => {
     expect(useStore.getState().workspaceHistory).toHaveLength(depth + 1);
     expect(useStore.getState().canvasTool).toBe("select");
     expect(press.currentTarget.focus).not.toHaveBeenCalled();
-    if (node === "operation") expect(useStore.getState().selectedOp).toBe("elementwise_Y");
+    // A borrowed press is a move or a marking click, neither of which probes.
+    if (node === "operation") expect(useStore.getState().selectedOp).toBeNull();
+    expect(useStore.getState().operationMarks.ids).toEqual([]);
   });
 
   it("moves a card from a plain press under the move tool", () => {
@@ -401,4 +403,97 @@ describe("node drag transaction boundaries", () => {
       expect(useStore.getState().dragging).toBe(false);
     }
   );
+});
+
+/* Marking needs two operations; a graph of one offers no grouping. */
+describe("marking operations on the canvas", () => {
+  beforeEach(() => {
+    applyPlaced("X = Tensor(8)\nY = relu(X)\nZ = relu(Y)\n");
+    useStore.getState().setCanvasTool("select");
+    useStore.getState().setSelectedOp(null);
+    useStore.getState().clearOperationMarks();
+  });
+  const click = (held: { ctrlKey?: boolean; metaKey?: boolean; shiftKey?: boolean } = {}) =>
+    ({ ...pointer(0, held), detail: 1 }) as unknown as React.MouseEvent<HTMLDivElement>;
+
+  it.each(["ctrlKey", "metaKey"] as const)("marks on a %s press released inside the click slop, without probing", (key) => {
+    const props = operationProps();
+    props.onPointerDownCapture!(pointer(0, { [key]: true }));
+    expect(useStore.getState().dragging).toBe(true);
+    props.onPointerMove!(pointer(3, { [key]: true }));
+    props.onPointerUp!(pointer(3, { [key]: true }));
+    // The click that follows the release was already decided by it.
+    props.onClick!(click({ [key]: true }));
+    expect(useStore.getState().operationMarks.ids).toEqual(["elementwise_Y"]);
+    expect(useStore.getState().selectedOp).toBeNull();
+    expect(useStore.getState().nodeOffsets).toEqual({});
+  });
+
+  it("moves and marks nothing on a Ctrl press that leaves the click slop", () => {
+    const props = operationProps();
+    props.onPointerDownCapture!(pointer(0, { ctrlKey: true }));
+    props.onPointerMove!(pointer(12, { ctrlKey: true }));
+    props.onPointerUp!(pointer(12, { ctrlKey: true }));
+    props.onClick!(click({ ctrlKey: true }));
+    expect(useStore.getState().operationMarks.ids).toEqual([]);
+    expect(Object.values(useStore.getState().nodeOffsets)[0].dx).toBeGreaterThan(0);
+  });
+
+  it("marks on a Ctrl-click where no move can start, as in the Plan view", () => {
+    useStore.getState().setInspectorTab("plan");
+    try {
+      const props = operationProps();
+      props.onPointerDownCapture!(pointer(0, { ctrlKey: true }));
+      props.onPointerDown!(pointer(0, { ctrlKey: true }));
+      expect(useStore.getState().selectedOp).toBeNull();
+      props.onClick!(click({ ctrlKey: true }));
+      expect(useStore.getState().operationMarks.ids).toEqual(["elementwise_Y"]);
+    } finally {
+      useStore.getState().setInspectorTab("dependencies");
+    }
+  });
+
+  it("probes and seeds on a plain click, and the next Ctrl-click marks both", () => {
+    useStore.getState().markOperations(["elementwise_Z"], false);
+    const props = operationProps();
+    props.onPointerDownCapture!(pointer(0));
+    props.onPointerDown!(pointer(0));
+    props.onClick!(click());
+    expect(useStore.getState().selectedOp).toBe("elementwise_Y");
+    expect(useStore.getState().operationMarks.ids).toEqual([]);
+    useStore.getState().toggleOperationMarks(["elementwise_Z"]);
+    expect([...useStore.getState().operationMarks.ids].sort()).toEqual(["elementwise_Y", "elementwise_Z"]);
+  });
+
+  it("marks the range on a Shift press under the move tool that does not move", () => {
+    useStore.getState().setCanvasTool("move");
+    useStore.getState().seedOperationMarks("elementwise_Z");
+    const props = operationProps();
+    props.onPointerDownCapture!(pointer(0, { shiftKey: true }));
+    props.onPointerUp!(pointer(1, { shiftKey: true }));
+    expect([...useStore.getState().operationMarks.ids].sort()).toEqual(["elementwise_Y", "elementwise_Z"]);
+    expect(useStore.getState().nodeOffsets).toEqual({});
+  });
+
+  it("toggles marks with Ctrl+Enter and leaves a plain Enter to probe", () => {
+    const props = operationProps();
+    const key = (held: { ctrlKey?: boolean; shiftKey?: boolean }) => {
+      const event = { ...arrow("Enter"), ...held };
+      return Object.assign(event, { target: event, currentTarget: event }) as unknown as React.KeyboardEvent<HTMLDivElement>;
+    };
+    props.onKeyDown!(key({ ctrlKey: true }));
+    expect(useStore.getState().operationMarks.ids).toEqual(["elementwise_Y"]);
+    expect(useStore.getState().selectedOp).toBeNull();
+    props.onKeyDown!(key({}));
+    expect(useStore.getState().operationMarks.ids).toEqual([]);
+    expect(useStore.getState().selectedOp).toBe("elementwise_Y");
+  });
+
+  it("lets a background click clear the marks with the probe", () => {
+    useStore.getState().markOperations(["elementwise_Y"], false);
+    const canvas = canvasProps();
+    canvas.onPointerDown!(pointer(100));
+    canvas.onPointerUp!(pointer(101));
+    expect(useStore.getState().operationMarks.ids).toEqual([]);
+  });
 });

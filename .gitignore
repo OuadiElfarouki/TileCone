@@ -34,3 +34,6 @@ docs/*
 !docs/UI_CONTRACTS.md
 !docs/CONCRETE_REGIONS.md
 !docs/OVERLAPPING_BOXES.md
+
+python/tests/__pycache__/*
+python/src/tilecone/__pycache__/*

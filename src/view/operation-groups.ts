@@ -1,4 +1,6 @@
 import type { Node, ResolvedGraph } from "../core/graph";
+import { foldsWithinGroups } from "./graph/collapse";
+import { foldedCalls } from "./graph/folds";
 
 /** A named set of operations, listed together in the sidebar. */
 export type OperationGroup = {
@@ -49,27 +51,52 @@ function reach(byId: Map<string, Node>, start: Iterable<string>, next: (node: No
 const operationName = (graph: ResolvedGraph, node: Node) =>
   node.outputs.map((tensor) => graph.tensors[tensor].name).join(", ");
 
+/** The operations outside `members` that a member feeds and that feed a member, in graph order. */
+function outsideBetween(graph: ResolvedGraph, byId: Map<string, Node>, members: ReadonlySet<string>): Node[] {
+  const below = reach(byId, members, (node) => successors(graph, node));
+  const above = reach(byId, members, (node) => predecessors(graph, node));
+  return graph.topo.filter((node) => !members.has(node.id) && below.has(node.id) && above.has(node.id));
+}
+
+/**
+ * `a`, `b` and every operation on a path between them, in graph order: what a
+ * Shift-click marks. From a stage's first operation to its last this is the
+ * whole stage, which a range of list rows is not, since the list interleaves
+ * independent branches. Two independent operations have nothing between them.
+ */
+export function operationsBetween(graph: ResolvedGraph, a: string, b: string): string[] {
+  const byId = new Map(graph.topo.map((node) => [node.id, node]));
+  if (!byId.has(a) || !byId.has(b)) return byId.has(b) ? [b] : [];
+  const ends = new Set([a, b]);
+  return inTopoOrder(graph, [...ends, ...outsideBetween(graph, byId, ends).map((node) => node.id)]);
+}
+
+type GroupProblem = { message: string; between: string[] };
+
 /**
  * Why `nodeIds` cannot form one group on its own, or null. A group is connected
  * through tensors among its members, and no operation outside it lies on a path
  * between two members, so the list can show it as one block in a valid order.
+ * `between` names those operations, so the canvas can point at them.
  */
-function groupProblem(graph: ResolvedGraph, nodeIds: readonly string[]): string | null {
+function groupProblem(graph: ResolvedGraph, nodeIds: readonly string[]): GroupProblem | null {
   const byId = new Map(graph.topo.map((node) => [node.id, node]));
   const members = new Set(nodeIds);
-  if (members.size < 2) return "Select at least two operations to group.";
-  if (members.size !== nodeIds.length || nodeIds.some((id) => !byId.has(id))) return "Select the operations again.";
+  const plain = (message: string) => ({ message, between: [] });
+  if (members.size < 2) return plain("Select at least two operations to group.");
+  if (members.size !== nodeIds.length || nodeIds.some((id) => !byId.has(id))) return plain("Select the operations again.");
 
   // An outside operation that a member feeds and that feeds a member sits between them.
-  const below = reach(byId, members, (node) => successors(graph, node));
-  const above = reach(byId, members, (node) => predecessors(graph, node));
-  const between = graph.topo.filter((node) => !members.has(node.id) && below.has(node.id) && above.has(node.id));
+  const between = outsideBetween(graph, byId, members);
   if (between.length) {
     const names = between.slice(0, 4).map((node) => operationName(graph, node)).join(", ");
     const more = between.length > 4 ? `, and ${between.length - 4} more` : "";
-    return between.length === 1
-      ? `${names} lies between the selected operations. Select it too.`
-      : `${names}${more} lie between the selected operations. Select them too.`;
+    return {
+      message: between.length === 1
+        ? `${names} lies between the selected operations. Select it too.`
+        : `${names}${more} lie between the selected operations. Select them too.`,
+      between: between.map((node) => node.id),
+    };
   }
 
   // Sharing a graph input does not connect two operations: only a tensor one
@@ -77,7 +104,7 @@ function groupProblem(graph: ResolvedGraph, nodeIds: readonly string[]): string 
   const linked = reach(byId, [nodeIds[0]], (node) =>
     [...successors(graph, node), ...predecessors(graph, node)].filter((id) => members.has(id)));
   if ([...members].some((id) => id !== nodeIds[0] && !linked.has(id)))
-    return "These operations are independent. Select operations connected through their tensors.";
+    return plain("These operations are independent. Select operations connected through their tensors.");
   return null;
 }
 
@@ -145,20 +172,39 @@ export function fittingOperationGroups(graph: ResolvedGraph, groups: readonly Op
 export const operationGroupsFit = (graph: ResolvedGraph, groups: readonly OperationGroup[]): boolean =>
   fittingOperationGroups(graph, groups).length === groups.length;
 
-/** Whether `nodeIds` can become a new group beside `groups`, and why not. */
+/** Whether `nodeIds` can become a new group beside `groups`, and why not;
+ * `between` holds the operations in the way when that is the reason.
+ * `drawnFolds` are the folds the canvas draws: operations they would draw as
+ * one node inside the group's frame do not form a group, wherever they are
+ * selected, so the list and the canvas give the same answer. */
 export function operationGroupSelection(
-  graph: ResolvedGraph, groups: readonly OperationGroup[], nodeIds: readonly string[]
-): { nodeIds: readonly string[]; reason: string | null } {
-  const reject = (reason: string) => ({ nodeIds: [], reason });
+  graph: ResolvedGraph, groups: readonly OperationGroup[], nodeIds: readonly string[],
+  drawnFolds: readonly string[] = []
+): { nodeIds: readonly string[]; reason: string | null; between: readonly string[] } {
+  const reject = (reason: string, between: readonly string[] = []) => ({ nodeIds: [], reason, between });
   const selected = new Set(nodeIds);
   const taken = groups.find((group) => group.nodeIds.some((id) => selected.has(id)));
   if (taken && selected.size >= 2) return reject(`Groups hold operations only. Ungroup "${taken.name}" first.`);
   const problem = groupProblem(graph, nodeIds);
-  if (problem) return reject(problem);
+  if (problem) return reject(problem.message, problem.between);
   const members = inTopoOrder(graph, nodeIds);
+  if (drawnAsOneNode(graph, groups, members, drawnFolds))
+    return reject("These operations are drawn as one node, which a group would only frame. Unfold the layout to group them.");
   if (!operationListOrder(graph, [...groups, { name: "", nodeIds: members, collapsed: false }]))
     return reject("This selection and an existing group feed each other, so the list cannot show each as one block.");
-  return { nodeIds: members, reason: null };
+  return { nodeIds: members, reason: null, between: [] };
+}
+
+/** Whether `members`, made a group, would be drawn as a single node: the folds
+ * kept inside the new group join all of them. */
+function drawnAsOneNode(
+  graph: ResolvedGraph, groups: readonly OperationGroup[], members: readonly string[], drawnFolds: readonly string[]
+): boolean {
+  if (!drawnFolds.length) return false;
+  const folds = foldsWithinGroups(graph, drawnFolds, [...groups, { nodeIds: members }]);
+  const drawnAs = new Map<string, string>();
+  for (const [drawn, calls] of foldedCalls(graph, new Set(folds))) for (const call of calls) drawnAs.set(call.id, drawn);
+  return new Set(members.map((id) => drawnAs.get(id) ?? id)).size === 1;
 }
 
 /** The default name of a new group: the lowest "Group N" not in use. */

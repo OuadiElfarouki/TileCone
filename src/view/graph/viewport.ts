@@ -159,7 +159,7 @@ export function graphZoomBounds(
 
 /** How far a background press may travel, in screen px, and still be a click
  * rather than a pan: enough to absorb a hand's tremor on press. */
-const CLICK_SLOP_PX = 4;
+export const CLICK_SLOP_PX = 4;
 
 /** Whether a background press released at `release` was a
  * click, which deselects, rather than a pan, which does not. */

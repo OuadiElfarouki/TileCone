@@ -71,6 +71,7 @@ export const layoutActions = (set: SetState, get: GetState): Pick<
   | "togglePanel"
   | "setNodeOffset"
   | "commitNodeMove"
+  | "commitNodeMoves"
   | "resetNodeLayout"
   | "carryPlacement"
   | "recordArrangement"
@@ -179,10 +180,28 @@ export const layoutActions = (set: SetState, get: GetState): Pick<
     });
   },
 
+  commitNodeMoves: (before) => {
+    const { nodeOffsets } = get();
+    const changed = Object.keys(before).filter((key) => {
+      const after = nodeOffsets[key] ?? { dx: 0, dy: 0 };
+      return Math.abs(after.dx - before[key].dx) >= 1e-6 || Math.abs(after.dy - before[key].dy) >= 1e-6;
+    });
+    if (!changed.length) return;
+    const previousOffsets = idRecord(nodeOffsets);
+    for (const key of changed) {
+      const was = before[key];
+      if (Math.abs(was.dx) < 1e-6 && Math.abs(was.dy) < 1e-6) delete previousOffsets[key];
+      else previousOffsets[key] = was;
+    }
+    set({ workspaceHistory: recordWorkspace(get(), { nodeOffsets: previousOffsets }) });
+  },
+
   carryPlacement: (offsets) => set({ nodeOffsets: idRecord(offsets), offsetsCarried: true, placementCarry: false }),
 
   recordArrangement: ({ direction, folded }) => {
     if (!get().arrangement) set({ arrangement: { direction, folded } });
+    // Called with each drawn layout, whose folds are the ones on screen.
+    if (!sameFolds(get().drawnFolds, folded)) set({ drawnFolds: folded });
   },
 
   setFolded: (folded) => {

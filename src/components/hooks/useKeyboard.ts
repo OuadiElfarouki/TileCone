@@ -124,6 +124,14 @@ export function useKeyboard({
         // A rubber-band or a node drag cancels itself, and that is the whole of
         // the press - it must not also leave the move tool the drag was made in.
         if (s.dragging || e.defaultPrevented) return;
+        // Marks are the newest thing the reader built on the canvas or in the
+        // list; letting go of them is the whole press, so the tool, the task and
+        // the probe wait for the next one.
+        if (s.operationMarks.ids.length) {
+          // Not consumed: a popover over the canvas still closes on the same press.
+          s.clearOperationMarks();
+          return;
+        }
         if (!graphIsInteractive(s)) return;
         if (activeCanvasTool(s) === "move") {
           // The tool is the mode the canvas is in, so it goes before anything
