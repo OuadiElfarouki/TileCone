@@ -6,8 +6,9 @@ import type { Node, ResolvedGraph, ResolvedTensor } from "../../core/graph";
 import { opCallLabel } from "../../core/ops/index";
 import { operandPosition } from "../../core/ops/kinds";
 import type { Rect } from "./graph-geometry";
-import { foldedCalls, foldTargets, mainCall, wholeFolds } from "./folds";
-import type { Arrangement, BaseGraphLayout, GraphLink, LayoutDirection, PlacedGraphNode } from "./graph-scene";
+import { foldedCalls, foldTargets, mainCall } from "./folds";
+import type { Arrangement, BaseGraphLayout, DrawnArrangement, GraphLink, LayoutDirection, PlacedGraphNode } from "./graph-scene";
+import { type CollapsedGroup, foldsWithinGroups, groupHiddenTensors, groupNodeId } from "./collapse";
 import { referenceFit as fit, READABLE_FIT } from "./viewport";
 
 export type TensorMeasure = (tensor: ResolvedTensor) => Pick<Rect, "w" | "h"> & { port?: Rect };
@@ -35,10 +36,13 @@ const FOLD_BELOW = 0.5;
 export function buildBaseGraphLayout(
   resolved: ResolvedGraph,
   measureTensor: TensorMeasure,
-  arrangement?: Arrangement
+  arrangement?: Arrangement | DrawnArrangement
 ): BaseGraphLayout {
-  if (arrangement)
-    return layoutAlong(resolved, measureTensor, arrangement.direction, wholeFolds(resolved, arrangement.folded));
+  if (arrangement) {
+    const collapsed = "collapsed" in arrangement ? arrangement.collapsed : [];
+    return layoutAlong(resolved, measureTensor, arrangement.direction,
+      foldsWithinGroups(resolved, arrangement.folded, collapsed), collapsed);
+  }
   const foldable = [...foldTargets(resolved).keys()];
   const whole = layoutFitting(resolved, measureTensor, []);
   return fit(whole) >= FOLD_BELOW || !foldable.length ? whole : layoutFitting(resolved, measureTensor, foldable);
@@ -60,18 +64,48 @@ export function operationText(calls: readonly Node[]): string {
   return calls.length > 1 ? `${opCallLabel(mainCall(calls))} +${calls.length - 1}` : opCallLabel(calls[0]);
 }
 
+/** A collapsed group's node holds its name and its operation count on two lines. */
+export const GROUP_NODE_HEIGHT = 44;
+/** Wide enough for the name and for the longest count line the node can show:
+ * at most every tensor it hides is active, so the line fits whatever is selected.
+ * The padding keeps the centred text clear of the expand arrow on the right. */
+export const groupNodeWidth = (group: Pick<CollapsedGroup, "name" | "nodeIds">, hidden: number): number =>
+  Math.min(260, Math.max(96, group.name.length * 8 + 46,
+    `${group.nodeIds.length} ops${hidden ? ` · ${hidden} hidden active` : ""}`.length * 6.5 + 46));
+
 function layoutAlong(
   resolved: ResolvedGraph,
   measureTensor: TensorMeasure,
   direction: LayoutDirection,
-  folded: readonly string[]
+  folded: readonly string[],
+  collapsed: readonly CollapsedGroup[] = []
 ): BaseGraphLayout {
   const graph = new dagre.graphlib.Graph();
   graph.setGraph({ rankdir: direction, ...SPACING[direction], marginx: 20, marginy: 20 });
   graph.setDefaultEdgeLabel(() => ({}));
 
+  /* `folded` keeps the folds whose chain lies within one group or none. A collapsed
+     group then takes all of its members into one node, whatever folds lie inside. */
   const hidden = new Set(folded);
-  const groups = foldedCalls(resolved, hidden);
+  const groupOf = new Map<string, CollapsedGroup>();
+  const hiddenBy = new Map<string, string[]>();
+  const targets = collapsed.length ? foldTargets(resolved) : new Map<string, string>();
+  for (const group of collapsed) {
+    for (const id of group.nodeIds) groupOf.set(id, group);
+    const inside = groupHiddenTensors(resolved, group.nodeIds, targets);
+    hiddenBy.set(group.key, inside);
+    for (const tensor of inside) hidden.add(tensor);
+  }
+  const folds = foldedCalls(resolved, new Set(folded));
+  const drawnAs = new Map<string, string>();
+  for (const [id, calls] of folds) for (const call of calls) drawnAs.set(call.id, id);
+  for (const [id, group] of groupOf) drawnAs.set(id, groupNodeId(group.key));
+  const groups = new Map<string, Node[]>();
+  for (const node of resolved.topo) {
+    const id = drawnAs.get(node.id)!;
+    groups.set(id, [...(groups.get(id) ?? []), node]);
+  }
+
   const ports = new Map<string, Rect>();
   for (const tensor of Object.values(resolved.tensors)) {
     if (hidden.has(tensor.id)) continue;
@@ -79,13 +113,11 @@ function layoutAlong(
     graph.setNode(`t:${tensor.id}`, { width: w, height: h });
     if (port) ports.set(`t:${tensor.id}`, port);
   }
-  const drawnAs = new Map<string, string>();
   for (const [id, calls] of groups) {
-    for (const call of calls) drawnAs.set(call.id, id);
-    graph.setNode(`n:${id}`, {
-      width: Math.max(64, operationText(calls).length * 8 + 22),
-      height: 30,
-    });
+    const group = groupOf.get(calls[0].id);
+    graph.setNode(`n:${id}`, group
+      ? { width: groupNodeWidth(group, hiddenBy.get(group.key)!.length), height: GROUP_NODE_HEIGHT }
+      : { width: Math.max(64, operationText(calls).length * 8 + 22), height: 30 });
   }
 
   /** Which operand of the drawn operation a tensor is. One entering through a
@@ -101,10 +133,22 @@ function layoutAlong(
   // `matmul(X, X)` collapse inside its graph. Render links are kept apart, from the
   // ordered operand lists: layout needs connectivity, rendering needs arity.
   const links: GraphLink[] = [];
+  const linked = new Set<string>();
   for (const node of resolved.nodes) {
     const opId = drawnAs.get(node.id)!, op = `n:${opId}`;
+    const inGroup = groupOf.has(node.id);
     node.inputs.forEach((tensorId, slot) => {
       if (hidden.has(tensorId)) return;
+      if (inGroup) {
+        // A drawn tensor that a member produces and another member reads would be
+        // an edge from the group back into it; one link per tensor enters the group.
+        const producer = resolved.tensors[tensorId].producer?.nodeId;
+        if ((producer && drawnAs.get(producer) === opId) || linked.has(`${tensorId}>${opId}`)) return;
+        linked.add(`${tensorId}>${opId}`);
+        graph.setEdge(`t:${tensorId}`, op);
+        links.push({ from: `t:${tensorId}`, to: op, tensorId, opId });
+        return;
+      }
       const operand = operandSlot(node, slot);
       graph.setEdge(`t:${tensorId}`, op);
       links.push({ from: `t:${tensorId}`, to: op, tensorId, opId,
@@ -132,6 +176,8 @@ function layoutAlong(
       h: placed.height,
       ...(ports.has(id) ? { port: ports.get(id) } : {}),
       ...(id.startsWith("n:") && calls && calls.length > 1 ? { calls: calls.map((call) => call.id) } : {}),
+      ...(id.startsWith("n:") && calls && groupOf.has(calls[0].id)
+        ? { group: groupOf.get(calls[0].id)!.key, hidden: hiddenBy.get(groupOf.get(calls[0].id)!.key)! } : {}),
     });
   }
 
@@ -139,6 +185,7 @@ function layoutAlong(
   return {
     direction,
     folded,
+    collapsed,
     nodes,
     links,
     width: bounds.width ?? 800,

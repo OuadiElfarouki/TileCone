@@ -99,6 +99,7 @@ export const useStore = create<State>((set, get) => {
   axisMode: "symbolic",
   focusNode: null,
   selectedOp: null,
+  selectedGroup: null,
   panelW: { left: 330, right: 300 },
   panelCollapsed: { left: false, right: false },
   nodeOffsets: idRecord<NodeOffset>(),

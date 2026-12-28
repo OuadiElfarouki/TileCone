@@ -8,6 +8,7 @@ import {
   WORLD_MARGIN,
 } from "./graph-geometry";
 import type { NodeOffsets } from "./node-layout";
+import type { CollapsedGroup } from "./collapse";
 
 export type GraphNodeKind = "tensor" | "op";
 
@@ -17,8 +18,14 @@ export type PlacedGraphNode = Rect & {
   /** Where connectors attach, relative to the node: a tensor card's grid. The
    * whole node when absent. */
   port?: Rect;
-  /** The operations a folded node stands for, in order; the node has the id of the last. */
+  /** The operations a folded node stands for, in order; the node has the id of the last.
+   * A collapsed group's node stands for all its members. */
   calls?: string[];
+  /** The key of the collapsed group this node is drawn for. */
+  group?: string;
+  /** The tensors a collapsed group's node hides, in graph order: what it has to
+   * account for, recorded by the layout so nothing downstream recomputes it. */
+  hidden?: string[];
 };
 
 export type GraphLink = {
@@ -45,10 +52,25 @@ export type LayoutDirection = "LR" | "TB";
 /** What a graph is laid out as: its direction, and the tensors whose cards are folded away. */
 export type Arrangement = { direction: LayoutDirection; folded: readonly string[] };
 
+/** What the canvas asks the layout for: the arrangement, with the folds that stay
+ * within groups, and the groups the reader collapsed. It is derived when drawing and
+ * never stored, since the groups and their disclosure are kept with the groups. */
+export type DrawnArrangement = Arrangement & { collapsed: readonly CollapsedGroup[] };
+
 export const sameFolds = (a: readonly string[], b: readonly string[]): boolean =>
   a.length === b.length && a.every((id, i) => id === b[i]);
 
-export type BaseGraphLayout = Arrangement & {
+/* The name is left out: renaming a collapsed group changes its node's width, not
+   which nodes are drawn, so it is carried like any change of size rather than
+   letting a fresh placement move unrelated cards. */
+const sameCollapsed = (a: readonly CollapsedGroup[], b: readonly CollapsedGroup[]): boolean =>
+  a.length === b.length && a.every((group, i) => group.key === b[i].key && sameFolds(group.nodeIds, b[i].nodeIds));
+
+/** Whether two layouts draw the same nodes: the same folds and collapsed groups. */
+export const sameDrawing = (a: DrawnArrangement, b: DrawnArrangement): boolean =>
+  sameFolds(a.folded, b.folded) && sameCollapsed(a.collapsed, b.collapsed);
+
+export type BaseGraphLayout = DrawnArrangement & {
   nodes: PlacedGraphNode[];
   links: GraphLink[];
   width: number;

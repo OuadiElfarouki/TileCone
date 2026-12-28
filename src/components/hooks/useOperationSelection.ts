@@ -1,7 +1,8 @@
 import { useEffect } from "react";
 import { useStore } from "../../state/store";
 
-/** Operation nodes and Ops rows are two surfaces for the same selection, and a
+/** Operation nodes and Ops rows are two surfaces for the same selection, as are a
+ * collapsed group's node (an `.op-node` too) and its header, and a
  * press anywhere else lets it go - except on the graph canvas outside a card.
  * A press on its background may start a pan and one on its controls a zoom,
  * which change where the reader is looking rather than what they chose, so the
@@ -10,15 +11,20 @@ export function dismissOperationOnPointer(event: Pick<PointerEvent, "target">): 
   const target = event.target as Element | null;
   if (target?.closest?.('.op-node, .operation-row, .operation-list, [role="menu"][aria-label="operation options"]')) return;
   if (target?.closest?.(".graph-canvas") && !target.closest(".card-slot")) return;
-  const state = useStore.getState();
-  if (state.selectedOp !== null) state.setSelectedOp(null);
+  dismiss();
 }
 
 export function dismissOperationOnKey(event: Pick<KeyboardEvent, "key"> & Partial<Pick<KeyboardEvent, "target">>): void {
   if (event.key !== "Escape") return;
   if ((event.target as Element | null)?.closest?.('[data-operation-group-edit], [role="menu"][aria-label="operation options"]')) return;
+  dismiss();
+}
+
+/** An operation or a group: whichever the reader chose. */
+function dismiss(): void {
   const state = useStore.getState();
   if (state.selectedOp !== null) state.setSelectedOp(null);
+  if (state.selectedGroup !== null) state.setSelectedGroup(null);
 }
 
 /** Clear the visual selection without consuming another control's cancel or click. */

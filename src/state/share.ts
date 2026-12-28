@@ -4,6 +4,7 @@ import { isViewCfg, type ViewCfg } from "../view/tensor/tensor-view";
 import { isGridTile } from "../view/tensor/tiling";
 import { type LayoutDirection, nodeKey, readNodeKey } from "../view/graph/graph-scene";
 import { Direction, InspectorTab, MAX_NODE_OFFSET } from "../view/workspace";
+import { isOperationGroups, type OperationGroup } from "../view/operation-groups";
 import type { DType } from "../core/dtypes";
 import type { StepSpec, TaskRef } from "../core/plan/plan";
 import { DEFAULT_BUDGET } from "../core/plan/presets";
@@ -45,6 +46,10 @@ export type WorkspaceLink = {
   flow?: LayoutDirection;
   /** The tensors folded away, read with `flow`. An id the graph cannot fold is ignored. */
   fold?: string[];
+  /** Optional: the operation groups, each as `n` its name, `ops` its member
+   * operations and `c` true when collapsed. Whether the members still form a
+   * group of the graph is answered on restore, which leaves out those that do not. */
+  groups?: { n: string; ops: string[]; c?: true }[];
   /** Missing entries use the default projected view at index zero. */
   views?: Record<string, ViewCfg>;
   /**
@@ -144,6 +149,20 @@ function spelledOut(value: unknown, names: Record<string, string>): Record<strin
   return Object.fromEntries(entries.map(([key, field]) => [names[key], field]));
 }
 
+const GROUP_KEYS: Record<string, keyof OperationGroup> = { n: "name", ops: "nodeIds", c: "collapsed" };
+
+/** Link groups as store groups, or null when one is malformed. A group is
+ * written collapsed only as `c: true`, so any other `c` is refused. */
+function readGroups(value: unknown): OperationGroup[] | null {
+  if (!Array.isArray(value)) return null;
+  const groups = value.map((entry) => {
+    const group = spelledOut(entry, GROUP_KEYS);
+    if (!group || (group.collapsed !== undefined && group.collapsed !== true)) return null;
+    return { ...group, collapsed: group.collapsed === true };
+  });
+  return groups.every((group) => group !== null) && isOperationGroups(groups) ? [...groups] : null;
+}
+
 const DIRECTIONS: Direction[] = ["none", "backward", "forward", "both"];
 const AXIS_MODES: AxisMode[] = ["symbolic", "numeric"];
 
@@ -230,6 +249,7 @@ export function parseWorkspaceLink(value: unknown): WorkspaceLink | null {
 
     if (raw.flow !== undefined && raw.flow !== "LR" && raw.flow !== "TB") return null;
     if (raw.fold !== undefined && !(Array.isArray(raw.fold) && raw.fold.every((id) => typeof id === "string"))) return null;
+    if (raw.groups !== undefined && !readGroups(raw.groups)) return null;
 
     let views: WorkspaceLink["views"];
     if (raw.views !== undefined) {
@@ -300,6 +320,7 @@ export function parseWorkspaceLink(value: unknown): WorkspaceLink | null {
       ...(pos ? { pos } : {}),
       ...(raw.flow ? { flow: raw.flow } : {}),
       ...(raw.fold ? { fold: raw.fold as string[] } : {}),
+      ...(raw.groups?.length ? { groups: raw.groups } : {}),
       ...(views ? { views } : {}),
       sel,
       ...(raw.plan ? { plan: raw.plan } : {}),
@@ -429,6 +450,11 @@ export function workspaceToLink(state: State): WorkspaceLink {
     pos: Object.fromEntries(Object.entries(state.nodeOffsets).map(([id, { dx, dy }]) => [id, [dx, dy]])),
     ...(state.arrangement ? { flow: state.arrangement.direction } : {}),
     ...(state.arrangement?.folded.length ? { fold: [...state.arrangement.folded] } : {}),
+    ...(state.operationGroups.length ? {
+      groups: state.operationGroups.map((group) => ({
+        n: group.name, ops: [...group.nodeIds], ...(group.collapsed ? { c: true as const } : {}),
+      })),
+    } : {}),
     sel: selectionToLink(state.selection),
     ...planToLink(state),
   };
@@ -442,6 +468,7 @@ export function linkToRestore(link: WorkspaceLink): WorkspaceRestore {
     nodeOffsets: Object.fromEntries(Object.entries(link.pos ?? {}).map(([id, [dx, dy]]) => [id, { dx, dy }])),
     ...(link.flow || Object.keys(link.pos ?? {}).length
       ? { arrangement: { direction: link.flow ?? "LR" as const, folded: link.fold ?? [] } } : {}),
+    ...(link.groups ? { operationGroups: readGroups(link.groups) ?? [] } : {}),
     parts: link.sel?.map((p) => ({
       tensorId: p.t,
       box: p.box.map(([lo, hi]) => ({ lo, hi })),

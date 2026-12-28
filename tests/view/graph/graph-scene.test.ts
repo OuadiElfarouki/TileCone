@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { resolveGraph } from "../../../src/core/graph";
 import { buildBaseGraphLayout } from "../../../src/view/graph/base-layout";
-import { buildGraphScene, type BaseGraphLayout } from "../../../src/view/graph/graph-scene";
+import { buildGraphScene, sameDrawing, type BaseGraphLayout } from "../../../src/view/graph/graph-scene";
 import { WORLD_MARGIN } from "../../../src/view/graph/graph-geometry";
 import { G } from "../../corpus/harness";
 
@@ -65,7 +65,7 @@ describe("structural graph layout", () => {
 
 describe("live graph scene projection", () => {
   const base: BaseGraphLayout = {
-    direction: "LR", folded: [],
+    direction: "LR", folded: [], collapsed: [],
     nodes: [
       { id: "X", kind: "tensor", x: 20, y: 30, w: 100, h: 60 },
       { id: "op", kind: "op", x: 200, y: 45, w: 64, h: 30 },
@@ -220,5 +220,17 @@ describe("layout direction", () => {
       expect(ends[1]).toBeCloseTo(bottom(edge.tensorId), 0);
       expect(ends[7]).toBeCloseTo(op.y, 0);
     }
+  });
+});
+
+describe("same drawing", () => {
+  const group = { key: "a", name: "A", nodeIds: ["a", "b"] };
+  const drawn = (collapsed: typeof group[]) => ({ direction: "LR" as const, folded: [], collapsed });
+  it("keeps a renamed group the same drawing, so placement is carried", () => {
+    expect(sameDrawing(drawn([group]), drawn([{ ...group, name: "A longer name" }]))).toBe(true);
+  });
+  it("tells collapsing and membership apart", () => {
+    expect(sameDrawing(drawn([group]), drawn([]))).toBe(false);
+    expect(sameDrawing(drawn([group]), drawn([{ ...group, nodeIds: ["a", "b", "c"] }]))).toBe(false);
   });
 });

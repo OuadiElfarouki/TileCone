@@ -33,7 +33,10 @@ import type { PlanLinks, StatedRates } from "./plan";
 /** See `State.focusNode`. */
 export type FocusRequest =
   | { kind: "tensor"; id: string }
-  | { kind: "op"; id: string; frame?: "operands" };
+  | { kind: "op"; id: string; frame?: "operands" }
+  /** A group by its key, its first member: its node when collapsed, its members and
+   * their drawn operands when expanded. */
+  | { kind: "group"; id: string };
 
 export type SweepScope = "current" | "all";
 export type SweepState =
@@ -329,6 +332,11 @@ export type State = {
    * choosing anything else.
    */
   selectedOp: string | null;
+  /** The operation group the reader chose, by its key (first member), on its canvas
+   * node or its Operations header. A group is a selection of its own rather than one
+   * of its operations: its last operation in list order is not what it stands for.
+   * Never set together with `selectedOp`; Escape and a press elsewhere clear it. */
+  selectedGroup: string | null;
   /** Width in px of each side panel when open, and whether it is collapsed to a
    * rail. Collapsing keeps the remembered width so reopening restores it. */
   panelW: { left: number; right: number };
@@ -605,6 +613,7 @@ export type State = {
   setFocusNode: (node: FocusRequest | null) => void;
   /** Light one row of the operations list, or clear it with `null`. */
   setSelectedOp: (nodeId: string | null) => void;
+  setSelectedGroup: (key: string | null) => void;
   /** Preview a panel resize, clamped to the usable open range. */
   setPanelWidth: (side: PanelSide, w: number) => void;
   /** Commit a resize. A raw width under `PANEL_COLLAPSE_AT` collapses here,

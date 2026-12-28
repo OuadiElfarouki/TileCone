@@ -94,6 +94,19 @@ describe("panel accessibility contracts", () => {
     expect(at("A")).toBeGreaterThan(html.indexOf("<strong>Group 1</strong>"));
     expect(at("A")).toBeLessThan(at("C"));
     expect(at("C")).toBeLessThan(at("B"));
+    // The arrow discloses the group; the name selects it and says when it is selected.
+    expect(html).toMatch(/class="operation-group-disclosure"[^>]*aria-expanded="true"[^>]*aria-label="collapse Group 1"/);
+    expect(html).toContain('aria-label="select Group 1"');
+    S().setSelectedGroup(ids(["A"])[0]);
+    const chosen = renderToStaticMarkup(createElement(SidePanel));
+    expect(chosen).toContain('class="operation-group selected');
+    expect(chosen).toContain('aria-label="select Group 1, selected"');
+    // A member selected instead marks the header apart from the group being selected.
+    S().setSelectedOp(ids(["C"])[0]);
+    const holding = renderToStaticMarkup(createElement(SidePanel));
+    expect(holding).toContain('class="operation-group contains-selected');
+    expect(holding).not.toContain('class="operation-group selected');
+    expect(holding).toContain('aria-label="select Group 1, contains selected operation"');
   });
 
   it("marks the shortcut sheet as modal", () => {

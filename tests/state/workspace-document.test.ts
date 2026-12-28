@@ -63,6 +63,22 @@ describe("portable workspace documents", () => {
     expect(S().workspaceHistory).toEqual([]);
   });
 
+  it("carries operation groups inside the embedded link, collapsed state included", () => {
+    S().applyDSL("X = Tensor(8)\nA = relu(X)\nB = abs(A)\nC = exp(B)\n");
+    const ids = S().resolved!.topo.map((node) => node.id);
+    S().createOperationGroup(ids.slice(0, 2), "Front");
+    S().toggleOperationGroup(ids[0]);
+    const doc = workspaceDocument(S());
+    expect(doc).not.toHaveProperty("operationGroups");
+    expect(doc.workspace.groups).toEqual([{ n: "Front", ops: ids.slice(0, 2), c: true }]);
+    const saved = serializeWorkspace(S());
+    S().loadExample(0);
+    expect(S().restoreWorkspace(parseWorkspaceDocument(saved))).toBe(true);
+    expect(S().operationGroups).toEqual([{ name: "Front", nodeIds: ids.slice(0, 2), collapsed: true }]);
+    const bad = { ...doc, workspace: { ...doc.workspace, groups: [{ n: "Front", ops: [ids[0]] }] } };
+    expect(() => parseWorkspaceDocument(JSON.stringify(bad))).toThrow();
+  });
+
   it("accepts raw Share JSON beyond the URL limit", () => {
     const raw = { ...workspaceToLink(S()), dsl: SOURCE + "#" + "x".repeat(12000) };
     expect(S().restoreWorkspace(parseWorkspaceDocument(JSON.stringify(raw)))).toBe(true);

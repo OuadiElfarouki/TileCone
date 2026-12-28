@@ -292,6 +292,8 @@ function Operations(): React.ReactElement {
   const setFocusNode = useStore((s) => s.setFocusNode);
   const setSelectedOp = useStore((s) => s.setSelectedOp);
   const selectedOp = useStore((s) => s.selectedOp);
+  const selectedGroupKey = useStore((s) => s.selectedGroup);
+  const setSelectedGroup = useStore((s) => s.setSelectedGroup);
   const backwardRes = useStore((s) => s.backwardRes);
   const forwardRes = useStore((s) => s.forwardRes);
   const direction = useStore((s) => s.direction);
@@ -331,19 +333,24 @@ function Operations(): React.ReactElement {
   useEffect(() => {
     if (!menu.anchor) setMenuIds([]);
   }, [menu.anchor]);
-  /* An operation chosen elsewhere, on the canvas or by a tile, is revealed here:
-     its collapsed group expands and its row scrolls into view, as a layers panel
-     does for a layer picked on the canvas. Only a change of operation does this,
-     so collapsing the group that holds the selected operation stays collapsed. */
+  /* An operation or group chosen elsewhere, on the canvas or by a tile, is
+     scrolled into view here, as a layers panel does for a layer picked on the
+     canvas. A collapsed group is never expanded for it: collapsing is the
+     reader's choice, and the canvas keeps the group closed too. The group's
+     header, highlighted as holding the selection, is shown instead. */
   useEffect(() => {
-    if (!selectedOp) return;
+    if (!selectedOp && !selectedGroupKey) return;
     const state = useStore.getState();
-    const group = state.operationGroups.find((item) => item.nodeIds.includes(selectedOp));
-    if (group?.collapsed) state.toggleOperationGroup(group.nodeIds[0]);
+    const group = selectedGroupKey
+      ? state.operationGroups.find((item) => item.nodeIds[0] === selectedGroupKey)
+      : state.operationGroups.find((item) => item.nodeIds.includes(selectedOp ?? ""));
+    const showHeader = !!group && (!!selectedGroupKey || group.collapsed);
     // Scroll the panel only, and only as far as needed: `scrollIntoView` would
     // also scroll the page, which in the stacked layout moves the canvas away.
     const frame = requestAnimationFrame(() => {
-      const row = list.current?.querySelector<HTMLElement>(`.operation-row[data-node-id="${CSS.escape(selectedOp)}"]`);
+      const row = showHeader
+        ? list.current?.querySelector<HTMLElement>(`.operation-group-heading[data-group="${CSS.escape(group.nodeIds[0])}"]`)
+        : selectedOp ? list.current?.querySelector<HTMLElement>(`.operation-row[data-node-id="${CSS.escape(selectedOp)}"]`) : null;
       const panel = list.current?.closest<HTMLElement>(".side-panel-scroll");
       if (!row || !panel || !row.getClientRects().length) return;
       const box = row.getBoundingClientRect(), view = panel.getBoundingClientRect();
@@ -351,7 +358,7 @@ function Operations(): React.ReactElement {
       else if (box.bottom > view.bottom) panel.scrollTop += Math.min(box.bottom - view.bottom, box.top - view.top);
     });
     return () => cancelAnimationFrame(frame);
-  }, [selectedOp]);
+  }, [selectedOp, selectedGroupKey]);
 
   /* Groups are listed as blocks, which can move members away from their
      topological neighbours. The store keeps only groups that can all be shown as
@@ -393,22 +400,22 @@ function Operations(): React.ReactElement {
   // The rows a Shift-click range runs over: what the reader sees, in that order.
   const visibleIds = entries.flatMap((entry) =>
     entry.kind === "operation" ? [entry.node.id] : entry.group.collapsed ? [] : entry.nodes.map((node) => node.id));
-  const selectedGroup = menuIds.length
+  const menuGroup = menuIds.length
     ? groups.find((group) => menuIds.every((id) => group.nodeIds.includes(id)))
     : undefined;
   const groupReason = candidate.reason;
   /* Right-clicking a group header selects exactly that group. The disabled Group
      item's title is enough there; the info line is kept for selections the reader
      built and could change. */
-  const wholeGroup = !!selectedGroup && selectedGroup.nodeIds.length === new Set(menuIds).size;
+  const wholeGroup = !!menuGroup && menuGroup.nodeIds.length === new Set(menuIds).size;
   type GroupAction = "group" | "rename" | "ungroup";
   const menuSpec: MenuSpec<GroupAction> = [
     { kind: "action", id: "group", label: "Group", disabled: !!groupReason,
       title: groupReason ?? "Group the selected operations" },
-    { kind: "action", id: "rename", label: "Rename group", disabled: !selectedGroup,
-      title: selectedGroup ? "Rename this group" : "Select operations from one group" },
-    { kind: "action", id: "ungroup", label: "Ungroup", disabled: !selectedGroup,
-      title: selectedGroup ? "Ungroup these operations" : "Select operations from one group" },
+    { kind: "action", id: "rename", label: "Rename group", disabled: !menuGroup,
+      title: menuGroup ? "Rename this group" : "Select operations from one group" },
+    { kind: "action", id: "ungroup", label: "Ungroup", disabled: !menuGroup,
+      title: menuGroup ? "Ungroup these operations" : "Select operations from one group" },
     ...(groupReason && !wholeGroup ? [{ kind: "info" as const, label: groupReason, title: groupReason }] : []),
   ];
   const openMenu = (event: React.MouseEvent<HTMLElement>, ids: readonly string[]) => {
@@ -533,14 +540,31 @@ function Operations(): React.ReactElement {
         if (entry.kind === "operation") return row(entry.node);
         const { group, nodes } = entry;
         const id = group.nodeIds[0];
+        const groupSelected = selectedGroupKey === id;
         const containsSelected = group.nodeIds.includes(selectedOp ?? "");
         const hot = nodes.some((item) => [...item.inputs, ...item.outputs].some((tensorId) => involved.has(tensorId)));
-        const caret = <span aria-hidden="true">{group.collapsed ? "▸" : "▾"}</span>;
-        return <div className={`operation-group${containsSelected ? " selected" : ""}${involved.size ? (hot ? " hot" : " dim") : ""}`} key={id}>
-          <div className="operation-group-heading">
+        const toggle = () => {
+          // Collapsing unmarks the rows it hides, since a mark the reader cannot
+          // see would still join the next group. Expanding hides nothing, so the
+          // marks stay.
+          if (!group.collapsed) setSelectedIds((previous) => previous.filter((item) => !group.nodeIds.includes(item)));
+          toggleGroup(id);
+        };
+        // The menu acts on the group; the reader's marks stay as they were.
+        const groupMenu = (event: React.MouseEvent<HTMLElement>) => openMenu(event, group.nodeIds);
+        return <div className={`operation-group${groupSelected ? " selected" : containsSelected ? " contains-selected" : ""}${involved.size ? (hot ? " hot" : " dim") : ""}`} key={id}>
+          <div className="operation-group-heading" data-group={id}>
+            {/* Disclosure and selection are separate buttons, as in a layers
+                panel: the arrow opens or closes the list (and the canvas box),
+                the name selects the group as a whole. */}
+            <button className="operation-group-disclosure" type="button" aria-expanded={!group.collapsed}
+              aria-label={`${group.collapsed ? "expand" : "collapse"} ${group.name}`}
+              aria-keyshortcuts="Shift+F10" title={group.collapsed ? "Expand" : "Collapse"}
+              onClick={toggle} onContextMenu={groupMenu}>
+              <span aria-hidden="true">{group.collapsed ? "▸" : "▾"}</span>
+            </button>
             {renaming?.id === id
-              ? <div className="operation-group-toggle editing">
-                  {caret}{" "}
+              ? <div className="operation-group-label editing">
                   <input
                     className="operation-group-name" aria-label="Group name" autoFocus value={renaming.name}
                     onFocus={(event) => event.currentTarget.select()}
@@ -555,20 +579,15 @@ function Operations(): React.ReactElement {
                   <small>{nodes.length}</small>
                 </div>
               : <button ref={(element) => { if (element) groupHeaders.current.set(id, element); else groupHeaders.current.delete(id); }}
-                  className="operation-group-toggle" type="button" aria-expanded={!group.collapsed}
+                  className="operation-group-label" type="button"
+                  aria-current={groupSelected || undefined}
                   aria-keyshortcuts="Shift+F10"
-                  aria-label={`${group.collapsed ? "expand" : "collapse"} ${group.name}${containsSelected ? ", contains selected operation" : ""}`}
-                  title="Right-click for group options"
-                  onClick={() => {
-                    // Collapsing unmarks the rows it hides, since a mark the reader
-                    // cannot see would still join the next group. Expanding hides
-                    // nothing, so the marks stay.
-                    if (!group.collapsed) setSelectedIds((previous) => previous.filter((item) => !group.nodeIds.includes(item)));
-                    toggleGroup(id);
-                  }}
-                  // The menu acts on the group; the reader's marks stay as they were.
-                  onContextMenu={(event) => openMenu(event, group.nodeIds)}>
-                  {caret} <strong>{group.name}</strong> <small>{nodes.length}</small>
+                  aria-label={`select ${group.name}${groupSelected ? ", selected" : containsSelected ? ", contains selected operation" : ""}`}
+                  title={"Click to select the group, double-click to " + (group.collapsed ? "expand" : "collapse") + " it\nRight-click for group options"}
+                  onClick={() => setSelectedGroup(id)}
+                  onDoubleClick={toggle}
+                  onContextMenu={groupMenu}>
+                  <strong>{group.name}</strong> <small>{nodes.length}</small>
                 </button>}
           </div>
           {!group.collapsed && nodes.map((item) => row(item, true))}
@@ -588,11 +607,11 @@ function Operations(): React.ReactElement {
             if (useStore.getState().operationGroups.some((group) => group.nodeIds[0] === id)) startRename(id, name);
           },
           rename: () => {
-            if (selectedGroup) startRename(selectedGroup.nodeIds[0], selectedGroup.name);
+            if (menuGroup) startRename(menuGroup.nodeIds[0], menuGroup.name);
           },
           ungroup: () => {
-            if (!selectedGroup) return;
-            const firstId = selectedGroup.nodeIds[0];
+            if (!menuGroup) return;
+            const firstId = menuGroup.nodeIds[0];
             ungroup(firstId);
             setSelectedIds([]);
             focusRow(firstId);

@@ -3,7 +3,7 @@ import type { PlanReport } from "../core/plan/interfaces";
 import type { TaskRef } from "../core/plan/plan";
 import type { FamilyReplay } from "../core/plan/replay";
 import type { Sweep, SweepOptions } from "../core/plan/sweep";
-import type { BaseGraphLayout, Arrangement } from "../view/graph/graph-scene";
+import type { BaseGraphLayout, Arrangement, DrawnArrangement } from "../view/graph/graph-scene";
 import type { CardShapeView } from "../view/tensor/card-size";
 import type {
   AnalysisRequest,
@@ -178,7 +178,7 @@ export async function layoutInWorker(args: {
   graph: ResolvedGraph;
   graphPx: number;
   views: Record<string, CardShapeView>;
-  arrangement?: Arrangement;
+  arrangement?: Arrangement | DrawnArrangement;
 }): Promise<BaseGraphLayout> {
   cancelPending(layoutLane, "graph layout");
   const response = await send(layoutLane, {

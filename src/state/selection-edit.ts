@@ -99,6 +99,7 @@ export function editSelection(
   const anchor = anchorTensorId(sel, nextFocus);
   set({
     selectedOp: operationForTensor(resolved, anchor),
+    selectedGroup: null,
     selection: sel,
     workspaceHistory: record
       ? recordWorkspace(get())

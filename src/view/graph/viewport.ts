@@ -120,6 +120,30 @@ export function operandFrame(
   return { left, top, width: right - left, height: bottom - top };
 }
 
+/**
+ * The bounds of a group's operations and the drawn cards they read and write. A
+ * member may be drawn inside a folded node, and every member inside a collapsed
+ * group's node; either node is framed. A tensor the drawing hides adds nothing.
+ * Null when no member is placed.
+ */
+export function membersFrame(
+  scene: Pick<GraphScene, "nodes">,
+  members: readonly { id: string; inputs: readonly string[]; outputs: readonly string[] }[]
+): { left: number; top: number; width: number; height: number } | null {
+  const ids = new Set(members.map((member) => member.id));
+  const tensors = new Set(members.flatMap((member) => [...member.inputs, ...member.outputs]));
+  const placed = scene.nodes.filter((candidate) => candidate.kind === "op"
+    ? ids.has(candidate.id) || (candidate.group !== undefined && ids.has(candidate.group)) ||
+      !!candidate.calls?.some((call) => ids.has(call))
+    : tensors.has(candidate.id));
+  if (!placed.some((candidate) => candidate.kind === "op")) return null;
+  const left = Math.min(...placed.map((n) => n.x));
+  const top = Math.min(...placed.map((n) => n.y));
+  const right = Math.max(...placed.map((n) => n.x + n.w));
+  const bottom = Math.max(...placed.map((n) => n.y + n.h));
+  return { left, top, width: right - left, height: bottom - top };
+}
+
 /** Useful zoom is bounded by legibility at the low end and the canvas backing
  * scale at the high end. Operators do not vote: tensor cards are what the user
  * needs to inspect, and their smallest side determines the floor. */

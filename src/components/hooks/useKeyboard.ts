@@ -3,7 +3,7 @@ import { useStore } from "../../state/store";
 import { matchesShortcut, SHORTCUTS } from "../../view/shortcuts";
 import { followedSliders } from "../../view/tensor/replay-slice";
 import { hiddenAxisPositioned, viewAxes } from "../../view/tensor/tensor-view";
-import { activeCanvasTool, analysisTarget, focusOperation, graphIsInteractive, InspectorTab, keyboardTile } from "../../view/workspace";
+import { activeCanvasTool, analysisTarget, focusRequest, graphIsInteractive, InspectorTab, keyboardTile } from "../../view/workspace";
 import { activePlanTrail } from "../../state/plan";
 
 const isTyping = (el: EventTarget | null) => {
@@ -195,8 +195,8 @@ export function useKeyboard({
       }
       if (matchesShortcut(e, SHORTCUTS.focusOp)) {
         e.preventDefault();
-        const op = focusOperation(s);
-        if (graphIsInteractive(s) && op !== null) s.setFocusNode({ kind: "op", id: op, frame: "operands" });
+        const request = focusRequest(s);
+        if (graphIsInteractive(s) && request !== null) s.setFocusNode(request);
         return;
       }
       if (matchesShortcut(e, SHORTCUTS.viewMode)) {
