@@ -12,7 +12,10 @@ const layoutHere = async ({ graph, graphPx, views, arrangement }: LayoutRequest)
   (await import("../../worker/layout-jobs")).layoutArtifact(graph, graphPx, views, arrangement);
 
 const keyOf = (arrangement: DrawnArrangement | null): string | null =>
-  arrangement && JSON.stringify({ direction: arrangement.direction, folded: arrangement.folded, collapsed: arrangement.collapsed });
+  arrangement && JSON.stringify({
+    direction: arrangement.direction, folded: arrangement.folded, collapsed: arrangement.collapsed,
+    framed: arrangement.framed ?? [],
+  });
 
 /** Commit only the current layout request. Keep the previous placement usable
  * while a remap runs, and isolate it from the plan/reuse worker queue. `views`

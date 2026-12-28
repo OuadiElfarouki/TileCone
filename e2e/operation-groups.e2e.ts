@@ -3,13 +3,19 @@ import { EXAMPLES } from "../src/examples";
 import { act, expect, snapshot, test } from "./fixtures";
 
 type Groups = { name: string; nodeIds: string[]; collapsed: boolean }[];
+type Stored = { groups: Groups; selectedOp: string | null; selectedGroup: string | null; marks: string[] };
 const store = (page: Page) => page.evaluate(() => {
   const s = (window as unknown as {
-    __TILECONE__: { getState(): { operationGroups: Groups; selectedOp: string | null; selectedGroup: string | null } };
+    __TILECONE__: { getState(): {
+      operationGroups: Groups; selectedOp: string | null; selectedGroup: string | null; operationMarks: { ids: string[] };
+    } };
   }).__TILECONE__.getState();
-  return JSON.parse(JSON.stringify({ groups: s.operationGroups, selectedOp: s.selectedOp, selectedGroup: s.selectedGroup })) as
-    { groups: Groups; selectedOp: string | null; selectedGroup: string | null };
+  return JSON.parse(JSON.stringify({
+    groups: s.operationGroups, selectedOp: s.selectedOp, selectedGroup: s.selectedGroup, marks: s.operationMarks.ids,
+  })) as Stored;
 });
+// The marks live in the store, shared with the canvas; the list only shows them.
+const marks = async (page: Page) => [...(await store(page)).marks].sort();
 
 const list = (page: Page) => page.locator(".operation-list");
 const row = (page: Page, id: string) => list(page).locator(`.operation-row[data-node-id="${id}"]`);
@@ -35,6 +41,7 @@ test("operations marked with Ctrl-click form a named group that undo and Escape 
   for (const id of ["reshape_Q4", "permute_dims_Qh"])
     await row(page, id).click({ modifiers: ["ControlOrMeta"] });
   await expect(marked(page)).toHaveCount(3);
+  expect(await marks(page)).toEqual(["einsum_Qp", "permute_dims_Qh", "reshape_Q4"]);
   await expect(row(page, "einsum_Qp")).toHaveAttribute("aria-description", "marked for grouping");
   await expect(row(page, "einsum_Scores")).not.toHaveAttribute("aria-description", /.*/);
 
@@ -88,26 +95,98 @@ test("operations marked with Ctrl-click form a named group that undo and Escape 
   await page.keyboard.press("Escape");
   await expect(marked(page)).toHaveCount(0);
 
-  // Shift-click marks every visible row from the anchor to the clicked one.
-  await row(page, "einsum_Kp").click({ modifiers: ["ControlOrMeta"] });
-  await row(page, "permute_dims_Kh").click({ modifiers: ["Shift"] });
+  // Shift-click marks the operations on a path between the anchor and the
+  // clicked one: the Q projection, not the K and V rows the list interleaves.
+  await row(page, "einsum_Qp").click();
+  await row(page, "permute_dims_Qh").click({ modifiers: ["Shift"] });
   const order = await list(page).locator(".operation-row").evaluateAll((rows) => rows.map((r) => (r as HTMLElement).dataset.nodeId ?? ""));
-  const from = order.indexOf("einsum_Kp");
-  const to = order.indexOf("permute_dims_Kh");
-  const range = order.slice(Math.min(from, to), Math.max(from, to) + 1);
-  expect(range.length).toBeGreaterThan(2);
-  await expect(marked(page)).toHaveCount(range.length);
-  for (const id of range) await expect(row(page, id)).toHaveClass(/range-selected/);
+  const q = ["einsum_Qp", "reshape_Q4", "permute_dims_Qh"];
+  const interleaved = order.slice(order.indexOf("einsum_Qp"), order.indexOf("permute_dims_Qh") + 1).filter((id) => !q.includes(id));
+  expect(interleaved.length).toBeGreaterThan(0);
+  await expect(marked(page)).toHaveCount(3);
+  expect(await marks(page)).toEqual(["einsum_Qp", "permute_dims_Qh", "reshape_Q4"]);
+  for (const id of interleaved) await expect(row(page, id)).not.toHaveClass(/range-selected/);
+  // Ctrl/Cmd+Shift adds a second range from the same anchor; Shift alone replaces.
+  await row(page, "einsum_Scores").click({ modifiers: ["Shift", "ControlOrMeta"] });
+  expect(await marks(page)).toEqual(["einsum_Qp", "einsum_Scores", "permute_dims_Qh", "reshape_Q4"]);
+  await row(page, "reshape_Q4").click({ modifiers: ["Shift"] });
+  expect(await marks(page)).toEqual(["einsum_Qp", "reshape_Q4"]);
+  // Shift+Enter on a focused row is the keyboard's Shift-click.
+  await row(page, "permute_dims_Qh").focus();
+  await page.keyboard.press("Shift+Enter");
+  expect(await marks(page)).toEqual(["einsum_Qp", "permute_dims_Qh", "reshape_Q4"]);
+  expect((await store(page)).selectedOp).toBe("einsum_Qp");
 
   // Escape closes the menu first, then clears the marks, and leaves the probed operation.
-  await row(page, "einsum_Kp").click({ button: "right" });
+  await row(page, "reshape_Q4").click({ button: "right" });
   await expect(menu(page)).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(menu(page)).toHaveCount(0);
-  await expect(marked(page)).toHaveCount(range.length);
+  await expect(marked(page)).toHaveCount(3);
   await page.keyboard.press("Escape");
   await expect(marked(page)).toHaveCount(0);
+  expect(await marks(page)).toEqual([]);
   expect((await store(page)).selectedOp).toBe("einsum_Qp");
+  // The next Escape lets go of the probe.
+  await page.keyboard.press("Escape");
+  await expect.poll(async () => (await store(page)).selectedOp).toBeNull();
+
+  // One press does one thing: with the move tool on, Escape first lets go of the
+  // marks and keeps the tool, then puts the tool back.
+  await act(page, "setCanvasTool", "move");
+  await act(page, "toggleOperationMarks", ["einsum_Qp", "reshape_Q4"]);
+  await page.keyboard.press("Escape");
+  expect(await marks(page)).toEqual([]);
+  expect(await page.evaluate(() => (window as unknown as { __TILECONE__: { getState(): { canvasTool: string } } })
+    .__TILECONE__.getState().canvasTool)).toBe("move");
+  await page.keyboard.press("Escape");
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __TILECONE__: { getState(): { canvasTool: string } } })
+    .__TILECONE__.getState().canvasTool)).toBe("select");
+});
+
+test("a group's name marks its members, and its header shows how many are marked", async ({ page }) => {
+  await act(page, "loadExampleAsync", EXAMPLES.findIndex((e) => e.name === "Multi-head attention"));
+  await expect.poll(async () => (await snapshot(page)).draftText).toContain("H = 4");
+  await page.locator("details.operations-section > summary").click();
+  const members = ["einsum_Qp", "reshape_Q4", "permute_dims_Qh"];
+  // Grouping refuses operations drawn as one fold node: each member is drawn apart first.
+  await act(page, "setFolded", []);
+  await expect(page.locator('.card-slot[data-tensor-id="Qp"]')).toHaveCount(1);
+  await act(page, "createOperationGroup", members, "Q projection");
+  await expect(heading(page, "Q projection")).toBeVisible();
+
+  // Ctrl/Cmd-click on the name toggles every member and leaves the group unselected.
+  await label(page, "Q projection").click({ modifiers: ["ControlOrMeta"] });
+  expect(await marks(page)).toEqual([...members].sort());
+  await expect(heading(page, "Q projection")).toHaveAttribute("data-marked", "all");
+  expect((await store(page)).selectedGroup).toBeNull();
+  await label(page, "Q projection").click({ modifiers: ["ControlOrMeta"] });
+  expect(await marks(page)).toEqual([]);
+  await expect(heading(page, "Q projection")).not.toHaveAttribute("data-marked", /.*/);
+
+  // A member marked on its own leaves the header partly marked.
+  await row(page, "reshape_Q4").click({ modifiers: ["ControlOrMeta"] });
+  await expect(heading(page, "Q projection")).toHaveAttribute("data-marked", "some");
+  // Shift-click on the name marks the operations between the anchor and the members.
+  await row(page, "einsum_Scores").click();
+  await label(page, "Q projection").click({ modifiers: ["Shift"] });
+  expect(await marks(page)).toEqual(["einsum_Qp", "einsum_Scores", "permute_dims_Qh", "reshape_Q4"]);
+  await expect(heading(page, "Q projection")).toHaveAttribute("data-marked", "all");
+
+  // Folding drops the members' marks, which a folded group could not show apart.
+  await arrow(page, "Q projection").click();
+  expect(await marks(page)).toEqual(["einsum_Scores"]);
+  await expect(heading(page, "Q projection")).not.toHaveAttribute("data-marked", /.*/);
+
+  // Marks made elsewhere are scrolled into view in the panel, on the folded header for a member.
+  const panel = page.locator(".side-panel-scroll");
+  await page.setViewportSize({ width: 1280, height: 480 });
+  await panel.evaluate((element) => { element.scrollTop = 0; });
+  await expect(heading(page, "Q projection")).not.toBeInViewport();
+  await act(page, "markOperations", ["reshape_Q4"], false);
+  await expect(heading(page, "Q projection")).toHaveAttribute("data-marked", "all");
+  await expect(heading(page, "Q projection")).toBeInViewport();
+  await expect(arrow(page, "Q projection")).toHaveAttribute("aria-expanded", "false");
 });
 
 test("an operation chosen on the canvas leaves its collapsed group closed and shows its header", async ({ page }) => {
@@ -115,6 +194,9 @@ test("an operation chosen on the canvas leaves its collapsed group closed and sh
   await expect.poll(async () => (await snapshot(page)).draftText).toContain("H = 4");
   await page.locator("details.operations-section > summary").click();
   const members = ["einsum_Qp", "reshape_Q4", "permute_dims_Qh"];
+  // Grouping refuses operations drawn as one fold node: each member is drawn apart first.
+  await act(page, "setFolded", []);
+  await expect(page.locator('.card-slot[data-tensor-id="Qp"]')).toHaveCount(1);
   await act(page, "createOperationGroup", members, "Q projection");
   const group = list(page).locator(".operation-group", { has: page.locator(".operation-group-heading", { hasText: "Q projection" }) });
   await arrow(page, "Q projection").click();
@@ -139,8 +221,17 @@ test("an operation chosen on the canvas leaves its collapsed group closed and sh
   await expect(label(page, "Q projection")).toHaveAttribute("aria-current", "true");
   await expect(arrow(page, "Q projection")).toHaveAttribute("aria-expanded", "false");
 
-  // Double-clicking the name opens the group; probing a member then selects that operation.
-  await label(page, "Q projection").dblclick();
+  // The group's menu folds and unfolds it, as the arrow does; probing a
+  // member then selects that operation.
+  await label(page, "Q projection").click({ button: "right" });
+  await expect(item(page, "Fold on canvas")).toHaveCount(0);
+  await item(page, "Unfold on canvas").click();
+  await expect(arrow(page, "Q projection")).toHaveAttribute("aria-expanded", "true");
+  await label(page, "Q projection").click({ button: "right" });
+  await item(page, "Fold on canvas").click();
+  await expect(arrow(page, "Q projection")).toHaveAttribute("aria-expanded", "false");
+  await expect(page.locator(".group-node")).toHaveCount(1);
+  await page.keyboard.press("Control+z");
   await expect(arrow(page, "Q projection")).toHaveAttribute("aria-expanded", "true");
   await row(page, "reshape_Q4").click();
   await expect.poll(async () => (await store(page)).selectedOp).toBe("reshape_Q4");

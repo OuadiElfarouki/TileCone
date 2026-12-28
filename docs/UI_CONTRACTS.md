@@ -606,72 +606,87 @@ read. A direction that followed the window would move every card while the reade
 **Do.** Open **Operations** on Multi-head attention. Click the `Qp` row, then
 Ctrl/Cmd-click `Q4` and `Qh`, and right-click one of them. Press Escape to close the menu and again to clear the selection. Repeat the
 selection with Tab and Ctrl/Cmd+Enter, open the menu with Shift+F10, and choose **Group**.
-Type a name, then collapse and expand it with its arrow, click its name, rename and ungroup it. Also try `Qp` with `Scores`,
-`Kp` with `Qp`, and a Shift-click range. Undo the edits, and reopen a saved workspace
-with a collapsed group.
+Type a name, then fold and unfold it with its arrow and with **Fold on canvas** / **Unfold on canvas** in its menu, click its name, rename and ungroup it. Also try `Qp` with `Scores`,
+`Kp` with `Qp`, a Shift-click from `Qp` to `Qh`, and Ctrl/Cmd-click on a group's name. Undo the
+edits, and reopen a saved workspace with a folded group.
 
-**Expect.** Ctrl/Cmd-click toggles individual rows and Shift-click selects the visible rows
-between the last clicked row and this one, neither moving the active tile. As in file
+**Expect.** Ctrl/Cmd-click toggles individual rows and Shift-click (Shift+Enter) marks the
+operations on a path between the last clicked one and this one, neither moving the active
+tile: from `Qp` to `Qh` that is `Qp`, `Q4` and `Qh`, not the `K` and `V` rows the list shows
+between them, because the list interleaves independent branches. Ctrl/Cmd-click on a group's
+name toggles its members, and Shift-click on it marks the operations between the anchor and
+them; the header shows when all its members are marked, as a row does, and when only some
+are. The marks are the ones the canvas shows (`operationMarks`). Escape clears the marks
+before it clears the probe, and marks made elsewhere scroll their row, or their folded
+group's header, into view in the panel without opening the section or the group. As in file
 managers and layer panels, the first Ctrl/Cmd-click after a plain click also marks the
 plain-clicked row, so clicking `Qp` and Ctrl-clicking `Q4` and `Qh` marks all three; a plain
 click alone marks nothing. **Group** requires
 two or more ungrouped operations connected through tensors among themselves, with no other
 operation between them; otherwise it is disabled and the menu says why, naming the operations
 in between (`Q4, Qh` for `Qp` with `Scores`) or calling the selection independent (`Kp` with
-`Qp`). The new group appears as one block where its first operation was listed, named
+`Qp`). Operations the canvas draws as one node, a fold such as `einsum +2`, are refused too,
+whole or in part, because the group's frame would hold that single node; the menu says to
+unfold the layout first. The rule reads the folds the canvas draws, so the list and the canvas
+answer alike. The new group appears as one block where its first operation was listed, named
 "Group N" with the name ready to edit. **Ungroup** and **Rename group** are available on a
 group header or a selection within one group. Escape closes the menu or the name field and
 returns focus to its trigger. Children are indented and retain the operation-row probe from E7.
-The header's arrow expands and collapses the group, its name selects the group, and
-double-clicking the name does what the arrow does. A header is highlighted while its group is
+The header's arrow and the menu's **Fold on canvas** / **Unfold on canvas** fold and unfold the
+group, and its name selects the group. Creating a group and folding it stay two steps. A header is highlighted while its group is
 selected or holds the selected operation. Choosing an operation or a group on the canvas, or
-by a tile, scrolls its row, or the header of the collapsed group holding it, into view in the
-panel without scrolling the page, and expands nothing. Undo reverts creating, renaming,
-ungrouping, expanding and collapsing, and preserves the active probe and plan. Saving and reopening restores names, members and disclosure. Substituting `softmax`
+by a tile, scrolls its row, or the header of the folded group holding it, into view in the
+panel without scrolling the page, and unfolds nothing. Undo reverts creating, renaming,
+ungrouping, unfolding and folding, and preserves the active probe and plan. Saving and reopening restores names, members and disclosure. Substituting `softmax`
 with its primitive subgraph, or editing the source, keeps every group that still fits and
 names any it removed; loading another example starts without groups. With fewer than two
 operations no grouping is offered.
 
-**Why.** Readers can find a named stage in a long listing and expand it to inspect the
+**Why.** Readers can find a named stage in a long listing and unfold it to inspect the
 individual operations. Seeding the selection from the plain-clicked row matches what readers expect from other
 list selections; marking on every plain click would leave a mark behind each probe. The rule
 follows the graph rather than list position because the
 topological order interleaves independent branches, so a stage such as one projection is
 rarely a run of consecutive rows. Disclosure also arranges the canvas (E11b), so it is undone
-like folding. A group the reader collapsed stays collapsed while they explore, so revealing
+like folding. A group the reader folded stays folded while they explore, so revealing
 scrolls to it instead of opening it.
 
-### E11b · A collapsed group is one node on the canvas, and a black box
+### E11b · A folded group is one node on the canvas, and a black box
 
-**Do.** On Multi-head attention, group `Qp`, `Q4` and `Qh` (E11a) and collapse it. Click its node,
+**Do.** On Multi-head attention, group `Qp`, `Q4` and `Qh` (E11a) and fold it. Click its node,
 then press Escape. Tile `Out`, switch the direction between backward, forward and both, and hover
 the node. Open the Plan view, tile `Out` and inspect a task that reads `Qh`. Double-click the
-node, undo, then group `Q4`, `Qh` and `Scores` instead while the graph is folded (E12).
+node, then click its arrow and undo, then group `Q4`, `Qh` and `Scores` instead while the graph is folded (E12).
 
 **Expect.** The group is drawn as one node with its name and "3 ops"; `Qp` and `Q4`, made and read
 only inside it, have no cards, while `X`, `Wq` and `Qh` are drawn with one link each to or from the
 node. Clicking the node selects the group, highlights its header and selects no operation; Escape
-clears it. With a tile on `Out` the node stays collapsed: it is lit like a card in the cone, its
+clears it. With a tile on `Out` the node stays folded: it is lit like a card in the cone, its
 second line counts the hidden tensors in use beside its operations, and its tooltip names each with its role, backward and
 forward apart, entangled regions, and in the Plan view the task's reads, computes and writes; the
 plan's tilings of hidden tensors are listed apart and not counted, since a tiling is configured
 rather than reached by the question asked. A hidden over-approximated region gives the node `≈` and a dashed border, in
 the Plan view too. While the selected operation is a member, the node says it contains it,
-distinct from the group being selected. Double-clicking the node, or Shift+Enter on it, expands
-the group on the canvas and in the list, and undo collapses it again. Zoomed out, the label keeps
+distinct from the group being selected. The node's arrow unfolds the group on the canvas and in the
+list, and undo folds it again; double-clicking does nothing. Folding and unfolding change only
+the group: every other card stays where it is drawn, the node takes the frame's centre and the frame
+opens where the node was, pushing aside only the nodes in its way, over about 250 ms (at once with
+reduced motion), without the view moving; undo gives back the earlier positions exactly. Focus moves
+from the arrow to the node or the frame's label. Zoomed out, the label keeps
 `≈` first, then the active count, then the name, then "N ops", as a fold's name gives way to its
 count; where nothing fits, the node's stacked outline still marks it as a group. Its arrow also
-expands it. With the group selected, `O` frames the node, or, once expanded, all its members and
+unfolds it. With the group selected, `O` frames the node, or, once unfolded, all its members and
 their tensors. Every figure, list and tile is the
-same collapsed and expanded. No fold crosses the group's edge: with the graph folded, the `Qp`
+same folded and unfolded. No fold crosses the group's edge: with the graph folded, the `Qp`
 card is drawn and its operation stays outside the group's node.
 
 Each outside tensor has one link to the node however many times its members read it.
 
 **Why.** A reader who has organized a graph into stages explores tiles against that picture, so the
-app never opens a collapsed group for them; a group opened by a tile would move every card. The
+app never opens a folded group for them; a group opened by a tile would move every card. The
 node says what it hides instead, so the picture is still never a lie. A group is a selection of its
-own because the last of its operations is not what it stands for.
+own because the last of its operations is not what it stands for. Disclosure moves only the group, and shows the
+move, so the reader keeps their place in a picture they may have arranged by hand.
 
 
 ### E12 · A graph too long to read is drawn folded, and says so
@@ -683,7 +698,7 @@ besides the one it names, wherever a label fits, and its tooltip lists them. A p
 together. `+2` shows that operation's tensors, the
 button shows or hides all, and both are undoable. `Qp` is drawn while it has a tile, and the button counts what is hidden at the moment. Cards the reader moved keep their
 offsets through folding and showing. In the Plan view every folded tensor
-the task reads or computes is drawn; a collapsed group stays a black box (E11b). A fold that an operation group's boundary cuts, or that lies inside a collapsed group (E11b), is not counted by the button; it returns when the group is expanded or removed. Every figure, list and tile is the same folded and unfolded. An operation
+the task reads or computes is drawn; a folded group stays a black box (E11b). A fold that an operation group's boundary cuts, or that lies inside a folded group (E11b), is not counted by the button; it returns when the group is unfolded or removed. Every figure, list and tile is the same folded and unfolded. An operation
 hiding a tensor whose region is over-approximated shows `≈` and, at every zoom, a dashed border. One that
 could be substituted with its primitives offers that once its tensors are shown. Reshape trap, which fits, is drawn whole and offers **fold 1**.
 **Why.** Views and biases are most of an attention layer's cards and little of what a reader asks about. Left out

@@ -30,10 +30,20 @@ import { LayoutControls } from "../chrome/LayoutControls";
 import { ViewModeBar } from "../chrome/ViewModeBar";
 import { useGraphLayout } from "../hooks/useGraphLayout";
 import { useMoveModifier } from "../hooks/useMoveModifier";
-import { isPrimaryPress } from "../pointer";
 import { useGraphGestures } from "./useGraphGestures";
 import { INITIAL_TRANSFORM, useGraphViewport, type Transform } from "./useGraphViewport";
+import { focusWhenDrawn } from "./focus-when-drawn";
+import { useArrangeTween } from "./useArrangeTween";
 import { usePlacementCarry } from "./usePlacementCarry";
+import { canSelectOperation, useOperationMarking } from "./useOperationMarking";
+import { CanvasGroupName } from "./CanvasGroupName";
+import { GroupFrames, labelSelector } from "./GroupFrames";
+import { frameLabels as placeFrameLabels } from "../../view/graph/frame-label";
+import { OptionsMenu } from "../chrome/OptionsMenu";
+import { nodeUnit, unitInTheWay } from "../../view/graph/marking";
+import { unitMark } from "../../view/operation-marks";
+
+export { canSelectOperation };
 
 type EdgePresentation = {
   className: "edge" | "edge hot" | "edge dim";
@@ -46,17 +56,6 @@ type EdgePresentation = {
 export function edgePresentation(hasResult: boolean, hot: boolean): EdgePresentation {
   if (hasResult && !hot) return { className: "edge dim", layer: "behind" };
   return { className: hot ? "edge hot" : "edge", layer: "front" };
-}
-
-/** Under the select tool a press anywhere on an operation selects it, except on
- * the substitute button and a folded chain's count, which own their clicks. Under the move tool the node's
- * contents stop taking the pointer, so the whole box moves it. */
-const OPERATION_SELECT_BLOCKERS = ".expand-btn, .fold-btn";
-
-/** @internal DOM-light hit-test seam for the node gesture tests. */
-export function canSelectOperation(target: unknown): boolean {
-  if (!target || typeof (target as { closest?: unknown }).closest !== "function") return true;
-  return !(target as { closest: (selector: string) => unknown }).closest(OPERATION_SELECT_BLOCKERS);
 }
 
 /** Tensors carrying visible combined-with regions. Kept separate from the
@@ -76,6 +75,14 @@ export function visibleEntangledTensorIds(
   });
   return visible;
 }
+
+/** The marking gestures, named on each operation and folded group node. */
+const MARKING_HINT = "\nCtrl/Cmd-click to mark for grouping, Shift-click to mark the operations between, right-click for group options";
+const MARKING_KEYS = "Control+Enter Meta+Enter Shift+Enter Shift+F10";
+
+/** How a node's accessible name says what the marks make of it. */
+const markLabel = (mark: "all" | "some" | "none", inTheWay: boolean): string =>
+  `${mark === "all" ? ", marked" : mark === "some" ? ", partly marked" : ""}${inTheWay ? ", lies between the marked operations" : ""}`;
 
 export function GraphView(): React.ReactElement {
   const interactive = useStore(graphIsInteractive);
@@ -97,6 +104,9 @@ export function GraphView(): React.ReactElement {
   const setSelectedGroup = useStore((s) => s.setSelectedGroup);
   const selectedGroup = useStore((s) => s.selectedGroup);
   const toggleOperationGroup = useStore((s) => s.toggleOperationGroup);
+  const seedOperationMarks = useStore((s) => s.seedOperationMarks);
+  const marks = useStore((s) => s.operationMarks);
+  const renamingGroup = useStore((s) => s.renamingGroup);
   const focusOp = useStore(focusOperation);
   const setFocusNode = useStore((s) => s.setFocusNode);
   const storedOffsets = useStore((s) => s.nodeOffsets);
@@ -171,6 +181,8 @@ export function GraphView(): React.ReactElement {
       operationGroups),
     collapsed: operationGroups.filter((group) => group.collapsed)
       .map((group) => ({ key: group.nodeIds[0], name: group.name, nodeIds: group.nodeIds })),
+    framed: operationGroups.filter((group) => !group.collapsed)
+      .map((group) => ({ key: group.nodeIds[0], nodeIds: group.nodeIds })),
   }, [resolved, arrangement, selection, planTiles, planView, contributing, operationGroups]);
   const { layout: baseLayout, pending: layoutPending, error: layoutError } = useGraphLayout(
     resolved, workerBaseLayout, workerGraphId, graphPx, layoutViews, drawnArrangement,
@@ -201,12 +213,20 @@ export function GraphView(): React.ReactElement {
     [resolved, graphPx, footprintKey, cardScaleKey]
   );
   /** Offsets, resized cards and connector routes are cheap live scene projection, not layout. */
-  const scene = useMemo(
+  const placedScene = useMemo(
     () =>
       baseLayout
         ? buildGraphScene(baseLayout, nodeOffsets, cardDisplay.sizes)
         : null,
     [baseLayout, nodeOffsets, cardDisplay]
+  );
+  /* A group edit glides to its placement: the scene drawn is built from the
+     animated offsets meanwhile. Gestures, the viewport and placement read the
+     placed scene, which is where everything settles. */
+  const arrange = useArrangeTween(baseLayout, nodeOffsets, cardDisplay.sizes);
+  const scene = useMemo(
+    () => baseLayout && arrange.offsets ? buildGraphScene(baseLayout, arrange.offsets, cardDisplay.sizes) : placedScene,
+    [baseLayout, arrange.offsets, cardDisplay, placedScene]
   );
   /** Cards whose footprint overlaps another node: a later layout can leave a
    * resized card less room than it had, and making room is then offered. */
@@ -305,8 +325,8 @@ export function GraphView(): React.ReactElement {
     [activityKey]
   );
 
-  const sceneRef = useRef(scene);
-  sceneRef.current = scene;
+  const sceneRef = useRef(placedScene);
+  sceneRef.current = placedScene;
   const baseLayoutRef = useRef(baseLayout);
   baseLayoutRef.current = baseLayout;
 
@@ -315,13 +335,16 @@ export function GraphView(): React.ReactElement {
    * the viewport re-fits only while this is false, so collapsing a panel keeps a
    * fitted graph fitted without throwing away a view someone deliberately set. */
   const movedRef = useRef(false);
-  const keepViewRef = usePlacementCarry({ resolved, baseLayout, layoutPending, scene, movedRef });
+  const keepViewRef = usePlacementCarry({
+    resolved, baseLayout, layoutPending, scene: placedScene, sizes: cardDisplay.sizes, movedRef, onArrange: arrange.start,
+  });
   const { movingNode, blockedNode, startNodeDrag, startResize, resizeByKey,
     nudgeNode, clearBlocked, dragFollow, isDraggingNode, isResizing } = useGraphGestures({
       sceneRef, baseLayoutRef, tfRef, movedRef, interactive,
     });
+  const { preview, menu, groupMenu, nodeHandlers, markingKeyDown } = useOperationMarking(startNodeDrag);
   const { containerRef, tf, viewport, panning, fit, zoomBy, refitAfterLayout, atFloor, panHandlers } = useGraphViewport({
-    resolved, baseLayout, layoutPending, scene, sceneRef, nodeById, tfRef, movedRef, keepViewRef, isResizing,
+    resolved, baseLayout, layoutPending, scene: placedScene, sceneRef, nodeById, tfRef, movedRef, keepViewRef, isResizing,
   });
 
   // Canvas backing-store multiplier, bucketed to powers of two so that zooming
@@ -341,6 +364,10 @@ export function GraphView(): React.ReactElement {
      scale cannot flip a collision that was close enough to matter. */
   const labelScale = paintScale(tf.k);
   const zoomedOut = labelScale < OVERVIEW_SCALE;
+  /** Each unfolded group's frame label, sized for the scale the overview labels use. */
+  const frameLabels = useMemo(() => scene ? placeFrameLabels(scene, labelScale, new Map(operationGroups.map((group) =>
+    [group.nodeIds[0], { name: group.name, count: group.nodeIds.length }]))) : [],
+  [scene, labelScale, operationGroups]);
   const overview = useMemo(() => {
     const mark = (id: string, spaced = false) => activity.get(id)?.approximate ? spaced ? " ≈ " : " ≈" : "";
     const callsOf = (node: PlacedGraphNode) => (node.calls ?? [node.group ?? node.id]).flatMap((id) => nodeById.get(id) ?? []);
@@ -369,9 +396,10 @@ export function GraphView(): React.ReactElement {
          of one operation has no `calls`. */
       Object.fromEntries((scene?.nodes ?? []).flatMap((node) => node.group !== undefined
         ? [[node.id, `${groupText(node).short}${mark(node.id)}`]]
-        : node.calls ? [[node.id, `+${node.calls.length - 1}${mark(node.id)}`]] : []))
+        : node.calls ? [[node.id, `+${node.calls.length - 1}${mark(node.id)}`]] : [])),
+      frameLabels.map((label) => label.request)
     );
-  }, [scene, labelScale, resolved, nodeById, activity, groupNames]);
+  }, [scene, labelScale, resolved, nodeById, activity, groupNames, frameLabels]);
 
   const makeRoom = useCallback((id: string) => {
     if (!baseLayout || layoutPending) return;
@@ -403,6 +431,8 @@ export function GraphView(): React.ReactElement {
   if (!scene) return <div className="canvas-empty" role="status">{layoutError ? "Unable to arrange graph." : "Arranging graph…"}</div>;
 
   const operandsShown = operandLabelsLegible(tf.k);
+  // A single operation cannot form a group, so a graph of one names no marking.
+  const markingHint = resolved.topo.length >= 2 ? MARKING_HINT : "";
   const focused = focusOp !== null ? nodeById.get(focusOp) : undefined;
   const focusGroup = selectedOp === null && selectedGroup !== null ? groupNames.get(selectedGroup) : undefined;
   const focusLabel = focusGroup !== undefined ? `the ${focusGroup} group` : focused
@@ -444,6 +474,8 @@ export function GraphView(): React.ReactElement {
       className={`graph-canvas${interactive ? "" : " inactive"}${panning ? " panning" : ""}${interactive && (moveTool || moveHeld) ? " move-tool" : ""}`}
       /* On macOS a Ctrl press is also a right-click, so a borrowed move would
          open the card's menu over the node being dragged. */
+      // A press ends a group edit's animation, so it acts on the placed scene.
+      onPointerDownCapture={arrange.finish}
       onContextMenuCapture={(e) => {
         if (!isDraggingNode()) return;
         e.preventDefault();
@@ -457,6 +489,19 @@ export function GraphView(): React.ReactElement {
         aria-disabled={!interactive || undefined}
         style={{ transform: `translate(${tf.x}px, ${tf.y}px) scale(${tf.k})`, width: scene.width, height: scene.height }}
       >
+        {/* A folded group's frame, shrinking onto its node while the fold animates. */}
+        {arrange.ghost && (
+          <div className="group-ghost" aria-hidden style={{
+            left: arrange.ghost.rect.x, top: arrange.ghost.rect.y, width: arrange.ghost.rect.w, height: arrange.ghost.rect.h,
+            opacity: arrange.ghost.opacity,
+          }} />
+        )}
+        {/* Behind everything else: connectors pass over a frame, and nodes are never under one. */}
+        <GroupFrames
+          frames={scene.frames} labels={frameLabels} placed={overview.frames} viewScale={tf.k}
+          hot={(unit) => !hasResult || unit.some((id) => hotNodes.has(id))}
+          nodeHandlers={nodeHandlers} markingKeyDown={markingKeyDown} hint={markingHint}
+        />
         {renderEdges("behind")}
         {scene.nodes.map((p) => {
           if (p.kind === "op" && p.group !== undefined) {
@@ -478,77 +523,65 @@ export function GraphView(): React.ReactElement {
             const label = overview.ops.get(p.id);
             const key = nodeKey("op", p.id);
             const select = () => setSelectedGroup(groupKey);
+            const unit = nodeUnit(p, operationGroups);
+            const mark = unitMark(marks, unit);
+            const inTheWay = unitInTheWay(unit, preview.between);
+            const renaming = renamingGroup?.surface === "canvas" && renamingGroup.key === groupKey;
             return (
               <div
                 key={`n:${p.id}`}
                 className={`op-node group-node${hot ? "" : " dim"}${label ? " overview" : ""}${approximate ? " approximate" : ""}${
                   selected ? " selected" : containsSelected ? " contains-selected" : ""
-                }${movingNode === key ? " moving" : ""}${blockedNode === key ? " blocked" : ""}`}
+                }${movingNode === key ? " moving" : ""}${blockedNode === key ? " blocked" : ""}${
+                  mark === "all" ? " marked" : mark === "some" ? " marked-some" : ""}${inTheWay ? " in-the-way" : ""}`}
                 style={{
                   left: p.x, top: p.y, width: p.w, height: p.h,
                   "--view-scale": tf.k,
                   "--label-scale": overviewTextScale(tf.k),
+                  ...arrange.nodeStyle(key),
                 } as React.CSSProperties}
                 title={`${groupNodeTitle(name, calls.length, hidden, roles, (id) => resolved.tensors[id]?.name ?? id, approximateFolds)}${
                   containsSelected ? "\ncontains the selected operation" : ""}${
+                  inTheWay ? "\nlies between the marked operations" : ""}${markingHint}${
                   moveTool
                     ? blockedNode === key
                       ? "\ndrag: blocked by a neighbouring node"
                       : "\ndrag to reposition"
-                    : "\nthe arrow, a double-click or Shift+Enter expands it"
+                    : "\nthe arrow unfolds it"
                 }`}
                 tabIndex={0}
                 role="group"
                 data-node-move={moveTool ? "" : undefined}
                 data-group={groupKey}
-                aria-label={`${name} group, ${calls.length} operations, collapsed${
+                data-unit={unit.join(" ")}
+                aria-label={`${name} group, ${calls.length} operations, folded${
                   active ? `, ${active} active hidden tensor${active === 1 ? "" : "s"}` : ""}${
                   approximate ? ", over-approximated" : ""}${
-                  selected ? ", selected" : containsSelected ? ", contains the selected operation" : ""}`}
-                aria-keyshortcuts={moveTool
-                  ? "Enter Space Shift+Enter ArrowUp ArrowDown ArrowLeft ArrowRight" : "Enter Space Shift+Enter"}
+                  selected ? ", selected" : containsSelected ? ", contains the selected operation" : ""}${
+                  markLabel(mark, inTheWay)}`}
+                aria-keyshortcuts={`${moveTool ? "Enter Space ArrowUp ArrowDown ArrowLeft ArrowRight" : "Enter Space"} ${MARKING_KEYS}`}
                 onKeyDown={(e) => {
                   if (!graphIsInteractive(useStore.getState())) return;
                   if (e.target !== e.currentTarget) return;
-                  // The keyboard's double-click: expanding is as deliberate here.
-                  if (e.key === "Enter" && e.shiftKey) {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    toggle();
-                  } else if (e.key === "Enter" || e.key === " ") {
+                  if (markingKeyDown(e, unit)) return;
+                  if (e.key === "Enter" || e.key === " ") {
                     e.preventDefault();
                     e.stopPropagation();
                     select();
                   } else nudgeNode(e, "op", p.id);
                 }}
                 onBlur={() => clearBlocked(key)}
-                onClick={(e) => {
-                  if (!graphIsInteractive(useStore.getState())) return;
-                  if (!canSelectOperation(e.target)) return;
-                  e.stopPropagation();
-                  select();
-                }}
-                /* Expanding is the reader's act, so it takes a deliberate gesture;
-                   it is undoable, as the sidebar's disclosure is. */
-                onDoubleClick={(e) => {
-                  if (!graphIsInteractive(useStore.getState())) return;
-                  if (!canSelectOperation(e.target)) return;
-                  e.stopPropagation();
-                  toggle();
-                }}
-                onPointerDownCapture={(e) => {
-                  if (startNodeDrag(e, "op", p.id)) select();
-                }}
-                onPointerDown={(e) => {
-                  if (!graphIsInteractive(useStore.getState())) return;
-                  if (!isPrimaryPress(e) || !canSelectOperation(e.target)) return;
-                  e.preventDefault();
-                  e.stopPropagation();
-                  select();
-                }}
+                {...nodeHandlers(p.id, { unit, select, group: true })}
                 {...dragFollow}
               >
-                {(label || !zoomedOut) && (
+                {/* Rename group chosen from the canvas menu edits the name here. */}
+                {renaming && (
+                  <CanvasGroupName groupKey={groupKey} name={name} onEnd={(refocus) => {
+                    if (refocus) requestAnimationFrame(() =>
+                      document.querySelector<HTMLElement>(`.group-node[data-group="${CSS.escape(groupKey)}"]`)?.focus());
+                  }} />
+                )}
+                {!renaming && (label || !zoomedOut) && (
                   <span className="group-text" style={label ? { width: label.w, top: label.dy } : undefined}>
                     {/* The overview label says the active hidden count before the name,
                         and the name before the operation count, as `groupOverviewText`
@@ -569,17 +602,19 @@ export function GraphView(): React.ReactElement {
                     )}
                   </span>
                 )}
-                {/* The visible counterpart of the double-click, drawn as a folded
-                    operation's substitute button is and blocked from selecting the
-                    node in the same way. */}
+                {/* How the canvas expands a group, drawn as a folded operation's
+                    substitute button is and blocked from selecting the node in the
+                    same way; the sidebar's arrow and group menu do the same. */}
                 <button
                   className="expand-btn"
-                  title={`expand ${name}`}
-                  aria-label={`expand ${name}`}
+                  title={`unfold ${name}`}
+                  aria-label={`unfold ${name}`}
                   onClick={(ev) => {
                     ev.stopPropagation();
                     if (!graphIsInteractive(useStore.getState())) return;
                     toggle();
+                    // The frame's label takes focus from the arrow, which goes with the node.
+                    focusWhenDrawn(labelSelector(groupKey), ev.currentTarget);
                   }}
                 >
                   ⌄
@@ -594,16 +629,21 @@ export function GraphView(): React.ReactElement {
             const hot = !hasResult || hotNodes.has(p.id);
             const label = overview.ops.get(p.id);
             const key = nodeKey("op", p.id);
+            const unit = nodeUnit(p, operationGroups);
+            const mark = unitMark(marks, unit);
+            const inTheWay = unitInTheWay(unit, preview.between);
             return (
               <div
                 key={`n:${p.id}`}
                 className={`op-node${hot ? "" : " dim"}${label ? " overview" : ""}${approximate ? " approximate" : ""}${
                   selected ? " selected" : ""
-                }${movingNode === key ? " moving" : ""}${blockedNode === key ? " blocked" : ""}`}
+                }${movingNode === key ? " moving" : ""}${blockedNode === key ? " blocked" : ""}${
+                  mark === "all" ? " marked" : mark === "some" ? " marked-some" : ""}${inTheWay ? " in-the-way" : ""}`}
                 style={{
                   left: p.x, top: p.y, width: p.w, height: p.h,
                   "--view-scale": tf.k,
                   "--label-scale": overviewTextScale(tf.k),
+                  ...arrange.nodeStyle(key),
                 } as React.CSSProperties}
                 /* The registry name stays in the tooltip beside the attributes:
                    the card says what was written, the title says what runs. The
@@ -612,6 +652,7 @@ export function GraphView(): React.ReactElement {
                 title={`${calls.length > 1
                   ? calls.map((call) => `${call.outputs.map((id) => resolved.tensors[id].name).join(", ")} = ${opCallLabel(call)}`).join("\n")
                   : `${node.op}\n${JSON.stringify(node.attrs)}`}${
+                  inTheWay ? "\nlies between the marked operations" : ""}${markingHint}${
                   moveTool
                     ? blockedNode === key
                       ? "\ndrag: blocked by a neighbouring node"
@@ -622,36 +663,29 @@ export function GraphView(): React.ReactElement {
                 tabIndex={0}
                 role="group"
                 data-node-move={moveTool ? "" : undefined}
-                aria-label={`${opCallLabel(main)} operation${calls.length > 1 ? ` with ${calls.length - 1} folded` : ""}${selected ? ", selected" : ""}`}
-                aria-keyshortcuts={moveTool ? "Enter Space ArrowUp ArrowDown ArrowLeft ArrowRight" : "Enter Space"}
+                data-op={p.id}
+                data-unit={unit.join(" ")}
+                aria-label={`${opCallLabel(main)} operation${calls.length > 1 ? ` with ${calls.length - 1} folded` : ""}${selected ? ", selected" : ""}${
+                  markLabel(mark, inTheWay)}`}
+                aria-keyshortcuts={`${moveTool ? "Enter Space ArrowUp ArrowDown ArrowLeft ArrowRight" : "Enter Space"} ${MARKING_KEYS}`}
                 onKeyDown={(e) => {
                   if (!graphIsInteractive(useStore.getState())) return;
                   if (e.target !== e.currentTarget) return;
+                  if (markingKeyDown(e, unit)) return;
                   if (e.key === "Enter" || e.key === " ") {
                     e.preventDefault();
                     e.stopPropagation();
+                    // The keyboard's plain click: it probes and clears the marks.
+                    seedOperationMarks(main.id);
                     setSelectedOp(main.id);
                   } else nudgeNode(e, "op", p.id);
                 }}
                 onBlur={() => clearBlocked(key)}
-                onClick={(e) => {
-                  if (!graphIsInteractive(useStore.getState())) return;
-                  if (!canSelectOperation(e.target)) return;
-                  e.stopPropagation();
-                  setSelectedOp(main.id);
-                }}
-                /* Moving an operation selects it, so the list shows which one
-                   is being placed. */
-                onPointerDownCapture={(e) => {
-                  if (startNodeDrag(e, "op", p.id)) setSelectedOp(main.id);
-                }}
-                onPointerDown={(e) => {
-                  if (!graphIsInteractive(useStore.getState())) return;
-                  if (!isPrimaryPress(e) || !canSelectOperation(e.target)) return;
-                  e.preventDefault();
-                  e.stopPropagation();
-                  setSelectedOp(main.id);
-                }}
+                {...nodeHandlers(p.id, {
+                  unit,
+                  select: () => setSelectedOp(main.id),
+                  seed: () => seedOperationMarks(main.id),
+                })}
                 {...dragFollow}
               >
                 {/* Below the overview scale a label the solver could not place
@@ -708,12 +742,17 @@ export function GraphView(): React.ReactElement {
           // heat every unrelated edge that happens to carry the same tensor.
           const hot = !hasResult || contributing.has(p.id) || visibleEntangled.has(p.id);
           const key = nodeKey("tensor", p.id);
+          // Folding the marks as a group would hide this tensor: it shows the marks' trail, lighter.
+          const foldPreview = preview.folds.has(p.id);
           return (
             <div
               key={`t:${p.id}`}
-              className={`${hot ? "card-slot" : "card-slot dim"}${movingNode === key ? " moving" : ""}${blockedNode === key ? " blocked" : ""}`}
+              className={`${hot ? "card-slot" : "card-slot dim"}${movingNode === key ? " moving" : ""}${blockedNode === key ? " blocked" : ""}${
+                foldPreview ? " fold-preview" : ""}`}
               data-tensor-id={p.id}
-              style={{ left: p.x, top: p.y, width: p.w, height: p.h }}
+              style={foldPreview
+                ? { left: p.x, top: p.y, width: p.w, height: p.h, "--label-scale": overviewTextScale(tf.k), ...arrange.nodeStyle(key) } as React.CSSProperties
+                : { left: p.x, top: p.y, width: p.w, height: p.h, ...arrange.nodeStyle(key) }}
               /* Under the move tool the card itself is the keyboard target, as
                  an operation is: Tab reaches it and the arrows move it. Under
                  the select tool it takes no focus, so Tab goes to its name. */
@@ -752,6 +791,8 @@ export function GraphView(): React.ReactElement {
         })}
         {renderEdges("front")}
       </div>
+      {/* One menu for every node on the canvas, the same one the Operations list opens. */}
+      <OptionsMenu menu={menu} label="operation options" spec={groupMenu.spec} handlers={groupMenu.handlers} />
       {!interactive && (
         <p className="graph-inactive-status" role="status">
           Run the source to render the graph · Current is outdated.

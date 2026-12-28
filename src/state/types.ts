@@ -1,4 +1,5 @@
 import { StoreApi } from "zustand";
+import type { OperationMarks } from "../view/operation-marks";
 import { Entanglement } from "../core/entangle";
 import { Graph, ResolvedGraph } from "../core/graph";
 import { PlanReport, PlanTotal, TaskSupply } from "../core/plan/interfaces";
@@ -161,6 +162,11 @@ export type State = {
    * that placement. The canvas still shows a folded tensor that has a tile or that
    * the plan is about, without changing this. */
   arrangement: Arrangement | null;
+  /** The folded tensors the canvas last drew: the arrangement's folds less those
+   * kept drawn by a tile, the plan or a group boundary. Grouping refuses
+   * operations that these folds draw as one node, since its frame would hold a
+   * single node. */
+  drawnFolds: readonly string[];
   operationGroups: readonly OperationGroup[];
   /** Worker-side identity of `resolved`, used by later plan analysis requests. */
   workerGraphId: number | null;
@@ -337,6 +343,19 @@ export type State = {
    * of its operations: its last operation in list order is not what it stands for.
    * Never set together with `selectedOp`; Escape and a press elsewhere clear it. */
   selectedGroup: string | null;
+  /** The operations marked to group, shared by the Operations list and the canvas
+   * (`view/operation-marks.ts`). Transient: not an undo step and not saved. */
+  operationMarks: OperationMarks;
+  /** The group whose name is being edited, and where: its Operations header, or
+   * its frame or node on the canvas. The edit happens on the surface it began on. */
+  renamingGroup: { key: string; surface: "list" | "canvas" } | null;
+  /** A group edit that changes what the canvas draws, waiting for its layout:
+   * the canvas places it in place (`view/graph/disclosure-placement.ts`) rather
+   * than letting the new layout move every node. `nodeIds` are the group's
+   * members, which an ungrouped group no longer names. Set by the group actions,
+   * never by undo, which restores the earlier positions exactly instead. */
+  groupPlacement: { kind: "create" | "fold" | "unfold" | "ungroup"; key: string; nodeIds: readonly string[] } | null;
+  setGroupPlacement: (placement: State["groupPlacement"]) => void;
   /** Width in px of each side panel when open, and whether it is collapsed to a
    * rail. Collapsing keeps the remembered width so reopening restores it. */
   panelW: { left: number; right: number };
@@ -485,6 +504,16 @@ export type State = {
   renameOperationGroup: (firstNodeId: string, name: string) => void;
   toggleOperationGroup: (firstNodeId: string) => void;
   ungroupOperations: (firstNodeId: string) => void;
+  /** Plain click on an operation: marks nothing, clears the marks, and seeds the next Ctrl/Cmd-click. */
+  seedOperationMarks: (id: string) => void;
+  /** Ctrl/Cmd-click on a unit (a row, or the operations a canvas node stands for). */
+  toggleOperationMarks: (unit: readonly string[]) => void;
+  /** Shift-click on a unit: the operations between the anchor and it; `add` keeps the marks. */
+  markOperationRange: (unit: readonly string[], add: boolean) => void;
+  /** A rectangle's operations; `add` keeps the marks. */
+  markOperations: (ids: readonly string[], add: boolean) => void;
+  clearOperationMarks: () => void;
+  setRenamingGroup: (renaming: { key: string; surface: "list" | "canvas" } | null) => void;
   /** Move the whole selection along one axis, clamped to the tensor.
    * `record` false appends no undo entry : used for auto-repeat, so holding an
    * arrow key is one undo step rather than forty. */
@@ -624,6 +653,8 @@ export type State = {
   setNodeOffset: (key: string, offset: NodeOffset) => void;
   /** Record one completed drag, restoring `before` when workspace undo runs. */
   commitNodeMove: (key: string, before: NodeOffset) => void;
+  /** One undo step for nodes moved together, each from its offset in `before`. */
+  commitNodeMoves: (before: Readonly<Record<string, NodeOffset>>) => void;
   /** Restore Dagre's generated placement as one undoable workspace action. */
   resetNodeLayout: () => void;
   /** Install offsets that keep a size-only run's nodes in place; no undo step. */

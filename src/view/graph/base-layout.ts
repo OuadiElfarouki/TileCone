@@ -7,7 +7,9 @@ import { opCallLabel } from "../../core/ops/index";
 import { operandPosition } from "../../core/ops/kinds";
 import type { Rect } from "./graph-geometry";
 import { foldedCalls, foldTargets, mainCall } from "./folds";
-import type { Arrangement, BaseGraphLayout, DrawnArrangement, GraphLink, LayoutDirection, PlacedGraphNode } from "./graph-scene";
+import type {
+  Arrangement, BaseGraphLayout, DrawnArrangement, FramedGroup, GraphLink, GroupFrame, LayoutDirection, PlacedGraphNode,
+} from "./graph-scene";
 import { type CollapsedGroup, foldsWithinGroups, groupHiddenTensors, groupNodeId } from "./collapse";
 import { referenceFit as fit, READABLE_FIT } from "./viewport";
 
@@ -40,8 +42,9 @@ export function buildBaseGraphLayout(
 ): BaseGraphLayout {
   if (arrangement) {
     const collapsed = "collapsed" in arrangement ? arrangement.collapsed : [];
+    const framed = "framed" in arrangement ? arrangement.framed ?? [] : [];
     return layoutAlong(resolved, measureTensor, arrangement.direction,
-      foldsWithinGroups(resolved, arrangement.folded, collapsed), collapsed);
+      foldsWithinGroups(resolved, arrangement.folded, [...collapsed, ...framed]), collapsed, framed);
   }
   const foldable = [...foldTargets(resolved).keys()];
   const whole = layoutFitting(resolved, measureTensor, []);
@@ -78,9 +81,12 @@ function layoutAlong(
   measureTensor: TensorMeasure,
   direction: LayoutDirection,
   folded: readonly string[],
-  collapsed: readonly CollapsedGroup[] = []
+  collapsed: readonly CollapsedGroup[] = [],
+  framed: readonly FramedGroup[] = []
 ): BaseGraphLayout {
-  const graph = new dagre.graphlib.Graph();
+  /* An unfolded group is a Dagre cluster, so its members are placed together and
+     no other node lands among them; its frame is then drawn around them. */
+  const graph = new dagre.graphlib.Graph({ compound: framed.length > 0 });
   graph.setGraph({ rankdir: direction, ...SPACING[direction], marginx: 20, marginy: 20 });
   graph.setDefaultEdgeLabel(() => ({}));
 
@@ -89,7 +95,7 @@ function layoutAlong(
   const hidden = new Set(folded);
   const groupOf = new Map<string, CollapsedGroup>();
   const hiddenBy = new Map<string, string[]>();
-  const targets = collapsed.length ? foldTargets(resolved) : new Map<string, string>();
+  const targets = collapsed.length || framed.length ? foldTargets(resolved) : new Map<string, string>();
   for (const group of collapsed) {
     for (const id of group.nodeIds) groupOf.set(id, group);
     const inside = groupHiddenTensors(resolved, group.nodeIds, targets);
@@ -118,6 +124,20 @@ function layoutAlong(
     graph.setNode(`n:${id}`, group
       ? { width: groupNodeWidth(group, hiddenBy.get(group.key)!.length), height: GROUP_NODE_HEIGHT }
       : { width: Math.max(64, operationText(calls).length * 8 + 22), height: 30 });
+  }
+
+  const frames: GroupFrame[] = [];
+  for (const group of framed) {
+    const cluster = `frame:${group.key}`;
+    graph.setNode(cluster, {});
+    const nodes: string[] = [];
+    const members = new Set(group.nodeIds);
+    for (const id of groups.keys())
+      if (members.has(groups.get(id)![0].id)) nodes.push(`n:${id}`);
+    for (const tensor of groupHiddenTensors(resolved, group.nodeIds, targets))
+      if (!hidden.has(tensor)) nodes.push(`t:${tensor}`);
+    for (const node of nodes) graph.setParent(node, cluster);
+    frames.push({ key: group.key, nodes });
   }
 
   /** Which operand of the drawn operation a tensor is. One entering through a
@@ -165,7 +185,7 @@ function layoutAlong(
   const nodes: PlacedGraphNode[] = [];
   for (const id of graph.nodes()) {
     const placed = graph.node(id);
-    if (!placed) continue;
+    if (!placed || id.startsWith("frame:")) continue;
     const calls = groups.get(id.slice(2));
     nodes.push({
       id: id.slice(2),
@@ -186,6 +206,7 @@ function layoutAlong(
     direction,
     folded,
     collapsed,
+    ...(framed.length ? { framed, frames } : {}),
     nodes,
     links,
     width: bounds.width ?? 800,

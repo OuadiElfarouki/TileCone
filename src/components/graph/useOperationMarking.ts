@@ -1,0 +1,197 @@
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { useStore } from "../../state/store";
+import { markPreview, NO_PREVIEW, type MarkPreview } from "../../view/graph/marking";
+import { unitMark } from "../../view/operation-marks";
+import { graphIsInteractive } from "../../view/workspace";
+import { useOptionsMenu, type OptionsMenuState } from "../chrome/OptionsMenu";
+import { useOperationGroupMenu, type OperationGroupAction } from "../hooks/useOperationGroupMenu";
+import { isPrimaryPress } from "../pointer";
+import type { MenuHandlers, MenuSpec } from "../../view/menu";
+
+/** Under the select tool a press anywhere on an operation selects it, except on
+ * the substitute button, a folded chain's count and a group's name field, which
+ * own their presses. Under the move tool the node's contents stop taking the
+ * pointer, so the whole box moves it. */
+const OPERATION_SELECT_BLOCKERS = ".expand-btn, .fold-btn, input";
+
+/** @internal DOM-light hit-test seam for the node gesture tests. */
+export function canSelectOperation(target: unknown): boolean {
+  if (!target || typeof (target as { closest?: unknown }).closest !== "function") return true;
+  return !(target as { closest: (selector: string) => unknown }).closest(OPERATION_SELECT_BLOCKERS);
+}
+
+const inField = (target: unknown): boolean =>
+  !!target && typeof (target as { closest?: unknown }).closest === "function" &&
+  !!(target as { closest: (selector: string) => unknown }).closest("input");
+
+const NO_IDS: readonly string[] = [];
+
+/** A drawn node the reader can mark: the operations it stands for, and what a
+ * plain click on it does. `seed` is for an operation node, whose plain click
+ * probes it and clears the marks; a folded group's click selects the group and
+ * leaves the marks alone. */
+export type MarkTarget = {
+  unit: readonly string[];
+  select: () => void;
+  seed?: () => void;
+  /** A folded group's node or a frame's label: its menu is the group's, as on its Operations header. */
+  group?: boolean;
+  /** A frame's label, which moves nothing: a press on it is only ever a click. */
+  fixed?: boolean;
+};
+
+type StartNodeDrag = (
+  e: React.PointerEvent<HTMLElement>, kind: "op", id: string, onRelease?: (dragged: boolean) => void
+) => boolean;
+
+/**
+ * Marking operations on the canvas, as the Operations list does, on the same
+ * marks in the store: Ctrl/Cmd-click toggles a node's operations, Shift-click
+ * marks the operations on a path from the anchor, right-click opens the group
+ * menu for the marks or the node. A modified press may also be the start of a
+ * borrowed move; it marks only if released inside the click slop.
+ */
+export function useOperationMarking(startNodeDrag: StartNodeDrag): {
+  preview: MarkPreview;
+  menu: OptionsMenuState;
+  groupMenu: { spec: MenuSpec<OperationGroupAction>; handlers: MenuHandlers<OperationGroupAction> };
+  nodeHandlers: (id: string, target: MarkTarget) => Pick<React.HTMLAttributes<HTMLElement>,
+    "onPointerDownCapture" | "onPointerDown" | "onClick" | "onContextMenu">;
+  markingKeyDown: (e: React.KeyboardEvent<HTMLElement>, unit: readonly string[]) => boolean;
+} {
+  const interactive = useStore(graphIsInteractive);
+  const resolved = useStore((s) => s.resolved);
+  const groups = useStore((s) => s.operationGroups);
+  const drawnFolds = useStore((s) => s.drawnFolds);
+  const marks = useStore((s) => s.operationMarks);
+  const menu = useOptionsMenu(interactive);
+  const [menuIds, setMenuIds] = useState<readonly string[]>(NO_IDS);
+  const groupMenu = useOperationGroupMenu(menuIds, "canvas", (firstId) => requestAnimationFrame(() =>
+    document.querySelector<HTMLElement>(`.op-node[data-op="${CSS.escape(firstId)}"]`)?.focus()));
+  /** Whether the last press was taken by a node drag, whose release has already
+   * decided what the press meant; the click that follows it then does nothing. */
+  const pressTaken = useRef(false);
+
+  // Checking whether the marks can form a group walks the graph, so it runs when
+  // the marks or the groups change, not on every probe or cone change.
+  const preview = useMemo(
+    () => resolved ? markPreview(resolved, groups, marks.ids, drawnFolds) : NO_PREVIEW,
+    [resolved, groups, marks.ids, drawnFolds]
+  );
+
+  useEffect(() => {
+    setMenuIds(NO_IDS);
+    // A rename begun on the canvas belongs to the graph it began on.
+    const state = useStore.getState();
+    if (state.renamingGroup?.surface === "canvas") state.setRenamingGroup(null);
+  }, [resolved, interactive]);
+  // The menu's ids only describe the open menu.
+  useEffect(() => {
+    if (!menu.anchor) setMenuIds(NO_IDS);
+  }, [menu.anchor]);
+  // A single operation cannot form a group, so a graph of one offers no marking.
+  const groupable = (resolved?.topo.length ?? 0) >= 2;
+  const ctrlOf = (e: { ctrlKey: boolean; metaKey: boolean }) => e.ctrlKey || e.metaKey;
+
+  /** Ctrl/Cmd toggles, Shift marks the range (adding with Ctrl/Cmd too). False
+   * for a press without either, which is a plain click. */
+  const mark = (modifiers: { ctrlKey: boolean; metaKey: boolean; shiftKey: boolean }, unit: readonly string[]): boolean => {
+    if (!groupable) return false;
+    const state = useStore.getState();
+    if (modifiers.shiftKey) state.markOperationRange(unit, ctrlOf(modifiers));
+    else if (ctrlOf(modifiers)) state.toggleOperationMarks(unit);
+    else return false;
+    return true;
+  };
+  const plain = (target: MarkTarget) => {
+    target.seed?.();
+    target.select();
+  };
+
+  const openMenu = (e: React.MouseEvent<HTMLElement>, unit: readonly string[], group = false) => {
+    const state = useStore.getState();
+    /* The menu acts on the marks when the node is one of them. Otherwise an
+       operation is marked alone, as an unselected file is on right-click, while a
+       group's menu acts on the group and leaves the marks as they are: the same
+       rule as its Operations header, so one group behaves alike on both surfaces. */
+    const all = unitMark(state.operationMarks, unit) === "all";
+    if (!all && !group) state.markOperations(unit, false);
+    e.currentTarget.focus({ preventScroll: true });
+    setMenuIds(all ? state.operationMarks.ids : unit);
+    if (state.renamingGroup?.surface === "canvas") state.setRenamingGroup(null);
+    menu.onContextMenu(e);
+  };
+
+  const nodeHandlers = (id: string, target: MarkTarget) => ({
+    /* A press that the move gesture takes - the move tool, or Ctrl/Cmd borrowing
+       it - is decided on release: inside the click slop it was a click, and a
+       modified click marks; beyond it, it moved the node and marks nothing. A
+       modified press does not select, so marking leaves the probe alone. */
+    onPointerDownCapture: (e: React.PointerEvent<HTMLElement>) => {
+      pressTaken.current = false;
+      if (inField(e.target)) return;
+      const modifiers = { ctrlKey: e.ctrlKey, metaKey: e.metaKey, shiftKey: e.shiftKey };
+      const modified = ctrlOf(modifiers) || modifiers.shiftKey;
+      const markable = canSelectOperation(e.target);
+      const started = !target.fixed && startNodeDrag(e, "op", id, (dragged) => {
+        if (dragged) return;
+        if (!modified) plain(target);
+        else if (markable) mark(modifiers, target.unit);
+      });
+      if (!started) return;
+      pressTaken.current = true;
+      // Moving a node selects it, so the list shows which one is being placed.
+      if (!modified) target.select();
+    },
+    onPointerDown: (e: React.PointerEvent<HTMLElement>) => {
+      if (!graphIsInteractive(useStore.getState())) return;
+      if (!isPrimaryPress(e) || !canSelectOperation(e.target)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      // A modified press marks on its click; it neither probes nor pans.
+      if (e.ctrlKey || e.metaKey || e.shiftKey) return;
+      plain(target);
+    },
+    onClick: (e: React.MouseEvent<HTMLElement>) => {
+      if (!graphIsInteractive(useStore.getState())) return;
+      if (!canSelectOperation(e.target)) return;
+      e.stopPropagation();
+      if (pressTaken.current) {
+        pressTaken.current = false;
+        return;
+      }
+      if (!mark(e, target.unit)) plain(target);
+    },
+    onContextMenu: (e: React.MouseEvent<HTMLElement>) => {
+      if (!graphIsInteractive(useStore.getState()) || inField(e.target)) return;
+      e.stopPropagation();
+      /* macOS turns Ctrl-click into a context menu event on the primary button
+         and sends no click. Where no borrowed move took the press (which blocks
+         this event, see the canvas), it is handled as the Ctrl-click it was. */
+      if (e.ctrlKey && e.button === 0) {
+        e.preventDefault();
+        if (canSelectOperation(e.target)) mark(e, target.unit);
+        return;
+      }
+      if (!groupable) {
+        e.preventDefault();
+        return;
+      }
+      openMenu(e, target.unit, target.group);
+    },
+  });
+
+  /** Ctrl/Cmd+Enter and Shift+Enter on a focused node, the keyboard's marking
+   * clicks. True when the press was taken. Shift+F10 and the context-menu key
+   * raise the context menu event, handled as a right-click. */
+  const markingKeyDown = (e: React.KeyboardEvent<HTMLElement>, unit: readonly string[]): boolean => {
+    if (e.key !== "Enter" || (!ctrlOf(e) && !e.shiftKey)) return false;
+    if (!graphIsInteractive(useStore.getState()) || !mark(e, unit)) return false;
+    e.preventDefault();
+    e.stopPropagation();
+    return true;
+  };
+
+  return { preview, menu, groupMenu, nodeHandlers, markingKeyDown };
+}
+

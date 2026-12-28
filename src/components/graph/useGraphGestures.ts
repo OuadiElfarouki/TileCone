@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ResolvedGraph } from "../../core/graph";
 import { constrainRectMotion, type Rect } from "../../view/graph/graph-geometry";
+import { CLICK_SLOP_PX } from "../../view/graph/viewport";
 import { type BaseGraphLayout, type GraphScene, type GraphNodeKind, nodeKey } from "../../view/graph/graph-scene";
 import { canvasSize, cardCanResize, tensorCardSize } from "../../view/tensor/card-size";
 import { resizeScale, type ResizeCorner } from "../../view/tensor/resize";
@@ -18,12 +19,17 @@ type NodeDrag = {
   /** Scene key, so one gesture serves cards and operation nodes alike. */
   key: string;
   pointerId: number;
+  /** Where the press landed; the node stays put until the pointer leaves the click slop. */
+  pressClient: { x: number; y: number };
   lastClient: { x: number; y: number };
   rect: Rect;
   offset: NodeOffset;
   before: NodeOffset;
   blockers: Rect[];
   moved: boolean;
+  /** Whether the pointer left the click slop, moved or blocked: a drag, not a click. */
+  dragged: boolean;
+  onRelease?: (dragged: boolean) => void;
   viewportMovedBefore: boolean;
 };
 
@@ -84,11 +90,14 @@ export function useGraphGestures({ sceneRef, baseLayoutRef, tfRef, movedRef, int
 
      Each node calls this from its capture phase, so a press that moves the node
      stops before anything inside it - a card's canvas, a slider, the substitute
-     button - sees it. The return value says whether it did. */
+     button - sees it. The return value says whether it did. `onRelease` hears
+     a committed release and whether the press was a drag; a press that never
+     left the click slop is the owner's click, such as a Ctrl/Cmd-click that marks. */
   const startNodeDrag = useCallback((
     e: React.PointerEvent<HTMLElement>,
     kind: GraphNodeKind,
-    id: string
+    id: string,
+    onRelease?: (dragged: boolean) => void
   ): boolean => {
     if (nodeDragRef.current || resizeRef.current) return false;
     if (!graphIsInteractive(useStore.getState())) return false;
@@ -122,6 +131,7 @@ export function useGraphGestures({ sceneRef, baseLayoutRef, tfRef, movedRef, int
       host: e.currentTarget,
       key,
       pointerId: e.pointerId,
+      pressClient: { x: e.clientX, y: e.clientY },
       lastClient: { x: e.clientX, y: e.clientY },
       rect: { x: placed.x, y: placed.y, w: placed.w, h: placed.h },
       offset: before,
@@ -130,6 +140,8 @@ export function useGraphGestures({ sceneRef, baseLayoutRef, tfRef, movedRef, int
         .filter((other) => !(other.kind === kind && other.id === id))
         .map(({ x, y, w, h }) => ({ x, y, w, h })),
       moved: false,
+      dragged: false,
+      onRelease,
       viewportMovedBefore: movedRef.current,
     };
     setMovingNode(key);
@@ -144,6 +156,10 @@ export function useGraphGestures({ sceneRef, baseLayoutRef, tfRef, movedRef, int
     const drag = nodeDragRef.current;
     const point = cardPointRef.current;
     if (!drag || !point || useStore.getState().resolved !== drag.graph) return;
+    // A hand's tremor on a click is not a move. Once past the slop the node
+    // catches up with the pointer, since `lastClient` is still the press.
+    if (!drag.dragged && Math.hypot(point.x - drag.pressClient.x, point.y - drag.pressClient.y) <= CLICK_SLOP_PX) return;
+    drag.dragged = true;
     const delta = {
       x: (point.x - drag.lastClient.x) / tfRef.current.k,
       y: (point.y - drag.lastClient.y) / tfRef.current.k,
@@ -197,6 +213,7 @@ export function useGraphGestures({ sceneRef, baseLayoutRef, tfRef, movedRef, int
     setMovingNode(null);
     setBlockedNode(null);
     setDragging(false);
+    if (commit) drag.onRelease?.(drag.dragged);
   }, [applyCardMove, commitNodeMove, setDragging, setNodeOffset, movedRef]);
 
   const resizePointRef = useRef<{ x: number; y: number } | null>(null);

@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import type { ResolvedGraph } from "../../core/graph";
 import { useStore } from "../../state/store";
 import { sameDrawing, type BaseGraphLayout, type GraphScene } from "../../view/graph/graph-scene";
+import { frameBounds } from "../../view/graph/frames";
 import {
   centredOn,
   fittedTransform,
@@ -38,7 +39,7 @@ const GLIDE_MS = 320;
 
 /** Elements that own their pointer gesture instead of panning the viewport. */
 const GRAPH_PAN_BLOCKERS =
-  ".card-slot, .op-node, .zoom-controls, .layout-controls, .grid-controls, .view-mode-switch, .shape-reading, .canvas-controls-slot";
+  ".card-slot, .op-node, .group-frame-label, .zoom-controls, .layout-controls, .grid-controls, .view-mode-switch, .shape-reading, .canvas-controls-slot";
 
 /** @internal DOM-light hit-test seam for the graph interaction tests. */
 export function canStartGraphPan(target: unknown): boolean {
@@ -163,7 +164,7 @@ export function useGraphViewport({ resolved, baseLayout, layoutPending, scene, s
     movedRef.current = false;
   }, [zoomBounds, cancelGlide, movedRef, sceneRef]);
 
-  /* Folding or showing tensors, or collapsing or expanding a group, arranges the graph again. An untouched overview is
+  /* Folding or showing tensors arranges the graph again. An untouched overview is
      fitted to it below; a view the reader has set stays on what it was showing. */
   const arrangedRef = useRef<{ resolved: typeof resolved; layout: BaseGraphLayout; scene: GraphScene } | null>(null);
   useLayoutEffect(() => {
@@ -172,6 +173,10 @@ export function useGraphViewport({ resolved, baseLayout, layoutPending, scene, s
     arrangedRef.current = { resolved, layout: baseLayout, scene };
     const el = containerRef.current;
     if (!el || !movedRef.current || previous?.resolved !== resolved || sameDrawing(previous!.layout, baseLayout)) return;
+    /* A group edit placed in place (`usePlacementCarry`) keeps every other node
+       where it was, so the view has nothing to follow; this commit's scene is the
+       generated placement that the one kept replaces before it is painted. */
+    if (keepViewRef.current) return;
     const held = heldOffset(previous!.scene.nodes, scene.nodes, tfRef.current, { width: el.clientWidth, height: el.clientHeight });
     if (!held) return;
     cancelGlide();
@@ -274,7 +279,19 @@ export function useGraphViewport({ resolved, baseLayout, layoutPending, scene, s
     if (focusNode.kind === "group") {
       const group = operationGroups.find((candidate) => candidate.nodeIds[0] === focusNode.id);
       const members = (group?.nodeIds ?? [focusNode.id]).flatMap((id) => nodeById.get(id) ?? []);
-      const frame = sceneRef.current ? membersFrame(sceneRef.current, members) : null;
+      const around = sceneRef.current ? membersFrame(sceneRef.current, members) : null;
+      /* An unfolded group drawn in a frame takes in that frame, label included, as
+         well as the cards its members read and write outside it. */
+      const placed = sceneRef.current?.frames.find((candidate) => candidate.key === focusNode.id);
+      const bounds = placed && frameBounds(placed.rect);
+      const frame = around && bounds ? (() => {
+        const left = Math.min(around.left, bounds.x), top = Math.min(around.top, bounds.y);
+        return {
+          left, top,
+          width: Math.max(around.left + around.width, bounds.x + bounds.w) - left,
+          height: Math.max(around.top + around.height, bounds.y + bounds.h) - top,
+        };
+      })() : around;
       if (!frame || !el) return;
       glideTo(fittedTransform(frame, { width: el.clientWidth, height: el.clientHeight }, zoomBounds, overlayInsets(el)));
       movedRef.current = true;
@@ -398,8 +415,9 @@ export function useGraphViewport({ resolved, baseLayout, layoutPending, scene, s
   };
   /* `release` is the pointer-up that ended the gesture, absent when it was
      cancelled. A release that travelled no further than a click was one, and a
-     click on empty canvas lets the selected operation or group go; a pan or a zoom
-     keeps it, since moving the view is not choosing anything else. */
+     click on empty canvas lets the selected operation or group and the marks
+     go; a pan or a zoom keeps them, since moving the view is not choosing
+     anything else. */
   const endPan = (release?: { clientX: number; clientY: number }) => {
     const p = panRef.current;
     if (!p) return;
@@ -409,6 +427,8 @@ export function useGraphViewport({ resolved, baseLayout, layoutPending, scene, s
     if (graphIsInteractive(useStore.getState()) && release && isBackgroundClick(p, release)) {
       if (useStore.getState().selectedOp !== null) setSelectedOp(null);
       if (useStore.getState().selectedGroup !== null) setSelectedGroup(null);
+      // Clicking away lets go of the marks too, as in other tools; Escape drops them alone.
+      useStore.getState().clearOperationMarks();
       useStore.getState().releaseEditBox();
     }
     panRef.current = null;

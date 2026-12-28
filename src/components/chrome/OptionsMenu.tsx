@@ -33,6 +33,8 @@ export type OptionsMenuState = {
    */
   onContextMenu: (event: React.MouseEvent) => void;
   close: (refocus: boolean) => void;
+  /** What the menu was opened from, which focus goes back to: its anchor on the page. */
+  owner: () => HTMLElement | null;
 };
 
 export function useOptionsMenu(enabled = true): OptionsMenuState {
@@ -73,6 +75,7 @@ export function useOptionsMenu(enabled = true): OptionsMenuState {
         open({ x: r.left, y: r.bottom + EDGE, align: "start" });
       } else open({ x: event.clientX, y: event.clientY, align: "start" });
     },
+    owner: () => returnTo.current,
     close: (refocus) => {
       setAnchor(null);
       const target = returnTo.current;
@@ -130,7 +133,7 @@ export function OptionsMenu<A extends string, C extends string = never>({
   spec: MenuSpec<A, C>;
   handlers: MenuHandlers<A, C>;
 }): React.ReactElement | null {
-  const { anchor, close, triggerRef } = menu;
+  const { anchor, close, triggerRef, owner } = menu;
   const listRef = useRef<HTMLUListElement>(null);
   const [place, setPlace] = useState<{ left: number; top: number } | null>(null);
   const groupId = useId();
@@ -161,7 +164,7 @@ export function OptionsMenu<A extends string, C extends string = never>({
 
   // A press anywhere else closes the menu, and so does anything that moves the
   // page under a fixed menu. The menu's own trigger toggles it on click.
-  useDismiss(!!anchor, [listRef, triggerRef], () => close(false), { onMove: true });
+  useDismiss(!!anchor, [listRef, triggerRef], () => close(false), { onMove: true, owner });
 
   if (!anchor || !spec.length) return null;
   // A menu may hold only items, so a line of information describes the menu

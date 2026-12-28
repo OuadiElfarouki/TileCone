@@ -1,8 +1,9 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useDismiss } from "../hooks/useDismiss";
 import { OptionsMenu, useOptionsMenu } from "./OptionsMenu";
-import { nextGroupName, operationGroupSelection, operationListOrder } from "../../view/operation-groups";
-import type { MenuSpec } from "../../view/menu";
+import { operationListOrder, type OperationGroup } from "../../view/operation-groups";
+import { unitMark } from "../../view/operation-marks";
+import { useOperationGroupMenu } from "../hooks/useOperationGroupMenu";
 import { fromBox } from "../../core/region";
 import { EXAMPLES, exampleGroups, listedName } from "../../examples";
 import { canvasTile } from "../../view/tensor/axis-grid";
@@ -285,6 +286,57 @@ function SourceEditor({ parametersActive }: { parametersActive: boolean }): Reac
   );
 }
 
+const NO_IDS: readonly string[] = [];
+
+/** Scroll the side panel, and not the page, just far enough to show `element`.
+ * `scrollIntoView` would also scroll the page, which in the stacked layout moves
+ * the canvas away. An element in a closed section has no box and is left alone,
+ * so nothing here opens the Operations section. */
+function revealInPanel(element: HTMLElement | null | undefined): void {
+  const panel = element?.closest<HTMLElement>(".side-panel-scroll");
+  if (!element || !panel || !element.getClientRects().length) return;
+  const box = element.getBoundingClientRect(), view = panel.getBoundingClientRect();
+  if (box.top < view.top) panel.scrollTop -= view.top - box.top;
+  else if (box.bottom > view.bottom) panel.scrollTop += Math.min(box.bottom - view.bottom, box.top - view.top);
+}
+
+/** A group's name, edited in place in its header. The draft belongs to the field;
+ * the store holds only which group is being renamed, and on which surface. */
+function GroupNameField({ group, count, onEnd }: {
+  group: OperationGroup;
+  count: number;
+  onEnd: (refocus: boolean) => void;
+}): React.ReactElement {
+  const renameGroup = useStore((s) => s.renameOperationGroup);
+  const [draft, setDraft] = useState(group.name);
+  /* Enter and Escape end the edit before the input loses focus, and the blur
+     that follows must not save a second time or undo the cancel. */
+  const ended = useRef(false);
+  const end = (save: boolean, refocus: boolean) => {
+    if (ended.current) return;
+    ended.current = true;
+    // The store ignores an empty name, which keeps the old one.
+    if (save) renameGroup(group.nodeIds[0], draft);
+    onEnd(refocus);
+  };
+  return (
+    <div className="operation-group-label editing">
+      <input
+        className="operation-group-name" aria-label="Group name" autoFocus value={draft}
+        onFocus={(event) => event.currentTarget.select()}
+        onChange={(event) => setDraft(event.target.value)}
+        onBlur={() => end(true, false)}
+        onKeyDown={(event) => {
+          if (event.key !== "Enter" && event.key !== "Escape") return;
+          // The list's own Escape would clear the marks.
+          event.preventDefault(); event.stopPropagation();
+          end(event.key === "Enter", true);
+        }} />{" "}
+      <small>{count}</small>
+    </div>
+  );
+}
+
 /** Prototype-style operation list. Clicking a row probes its first output. */
 function Operations(): React.ReactElement {
   const interactive = useStore(graphIsInteractive);
@@ -302,36 +354,40 @@ function Operations(): React.ReactElement {
   const hiddenBoxes = useStore((s) => s.hiddenBoxes);
   const setSelection = useStore((s) => s.setSelection);
   const groups = useStore((s) => s.operationGroups);
-  const createGroup = useStore((s) => s.createOperationGroup);
-  const renameGroup = useStore((s) => s.renameOperationGroup);
   const toggleGroup = useStore((s) => s.toggleOperationGroup);
-  const ungroup = useStore((s) => s.ungroupOperations);
-  const [selectedIds, setSelectedIds] = useState<readonly string[]>([]);
-  const [menuIds, setMenuIds] = useState<readonly string[]>([]);
-  /** The group whose name is being edited in its header, by its first member. */
-  const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null);
-  /** The last row clicked, where a Shift-click range starts. */
-  const anchor = useRef<string | null>(null);
-  // The row last chosen by a plain click, until a Ctrl/Cmd-click takes it in.
-  const clicked = useRef<string | null>(null);
-  /* Enter and Escape end the edit before the input loses focus, and the blur
-     that follows must not save a second time or undo the cancel. */
-  const renameEnded = useRef(false);
+  const marks = useStore((s) => s.operationMarks);
+  const seedMarks = useStore((s) => s.seedOperationMarks);
+  const toggleMarks = useStore((s) => s.toggleOperationMarks);
+  const markRange = useStore((s) => s.markOperationRange);
+  const markOperations = useStore((s) => s.markOperations);
+  const clearMarks = useStore((s) => s.clearOperationMarks);
+  const renamingGroup = useStore((s) => s.renamingGroup);
+  const setRenamingGroup = useStore((s) => s.setRenamingGroup);
+  const [menuIds, setMenuIds] = useState<readonly string[]>(NO_IDS);
   const list = useRef<HTMLDivElement>(null);
   const groupHeaders = useRef(new Map<string, HTMLButtonElement>());
+  /** The marks as a gesture in this list left them; the list does not scroll for those. */
+  const listMarks = useRef<readonly string[] | null>(null);
+  const previousMarks = useRef(marks.ids);
   const menu = useOptionsMenu(interactive);
 
+  const focusHeader = (id: string) => requestAnimationFrame(() => groupHeaders.current.get(id)?.focus());
+  const focusRow = (id: string) => requestAnimationFrame(() =>
+    [...(list.current?.querySelectorAll<HTMLButtonElement>(".operation-row") ?? [])]
+      .find((row) => row.dataset.nodeId === id)?.focus());
+  // An ungrouped group's header is gone, so focus goes to its first row.
+  const groupMenu = useOperationGroupMenu(menuIds, "list", focusRow);
+
   useEffect(() => {
-    setSelectedIds([]);
-    setMenuIds([]);
-    setRenaming(null);
-    anchor.current = null;
-    clicked.current = null;
+    setMenuIds(NO_IDS);
+    // A rename begun in this list belongs to the graph and the list it began on.
+    const state = useStore.getState();
+    if (state.renamingGroup?.surface === "list") state.setRenamingGroup(null);
   }, [resolved, interactive]);
   // The menu's ids only describe the open menu; dropping them on close keeps a
   // stale selection from being checked on every later render.
   useEffect(() => {
-    if (!menu.anchor) setMenuIds([]);
+    if (!menu.anchor) setMenuIds(NO_IDS);
   }, [menu.anchor]);
   /* An operation or group chosen elsewhere, on the canvas or by a tile, is
      scrolled into view here, as a layers panel does for a layer picked on the
@@ -345,49 +401,35 @@ function Operations(): React.ReactElement {
       ? state.operationGroups.find((item) => item.nodeIds[0] === selectedGroupKey)
       : state.operationGroups.find((item) => item.nodeIds.includes(selectedOp ?? ""));
     const showHeader = !!group && (!!selectedGroupKey || group.collapsed);
-    // Scroll the panel only, and only as far as needed: `scrollIntoView` would
-    // also scroll the page, which in the stacked layout moves the canvas away.
-    const frame = requestAnimationFrame(() => {
-      const row = showHeader
-        ? list.current?.querySelector<HTMLElement>(`.operation-group-heading[data-group="${CSS.escape(group.nodeIds[0])}"]`)
-        : selectedOp ? list.current?.querySelector<HTMLElement>(`.operation-row[data-node-id="${CSS.escape(selectedOp)}"]`) : null;
-      const panel = list.current?.closest<HTMLElement>(".side-panel-scroll");
-      if (!row || !panel || !row.getClientRects().length) return;
-      const box = row.getBoundingClientRect(), view = panel.getBoundingClientRect();
-      if (box.top < view.top) panel.scrollTop -= view.top - box.top;
-      else if (box.bottom > view.bottom) panel.scrollTop += Math.min(box.bottom - view.bottom, box.top - view.top);
-    });
+    const frame = requestAnimationFrame(() => revealInPanel(showHeader
+      ? list.current?.querySelector<HTMLElement>(`.operation-group-heading[data-group="${CSS.escape(group.nodeIds[0])}"]`)
+      : selectedOp ? list.current?.querySelector<HTMLElement>(`.operation-row[data-node-id="${CSS.escape(selectedOp)}"]`) : null));
     return () => cancelAnimationFrame(frame);
   }, [selectedOp, selectedGroupKey]);
+  /* Marks made elsewhere, on the canvas, are shown the same way: the row of the
+     operation marked last, or the header of the folded group holding it. Marks
+     made here are on rows the reader is looking at, so the list stays put. */
+  useEffect(() => {
+    const previous = previousMarks.current;
+    previousMarks.current = marks.ids;
+    if (marks.ids === listMarks.current) return;
+    const newest = marks.ids.filter((id) => !previous.includes(id)).pop();
+    if (!newest) return;
+    const folded = useStore.getState().operationGroups.find((group) => group.collapsed && group.nodeIds.includes(newest));
+    const frame = requestAnimationFrame(() => revealInPanel(folded
+      ? list.current?.querySelector<HTMLElement>(`.operation-group-heading[data-group="${CSS.escape(folded.nodeIds[0])}"]`)
+      : list.current?.querySelector<HTMLElement>(`.operation-row[data-node-id="${CSS.escape(newest)}"]`)));
+    return () => cancelAnimationFrame(frame);
+  }, [marks.ids]);
 
   /* Groups are listed as blocks, which can move members away from their
      topological neighbours. The store keeps only groups that can all be shown as
      blocks; should that fail, the list falls back to topological order without
-     groups rather than showing a group split. Both results are memoized because
-     the list re-renders on every probe and cone change, which leave them alone. */
+     groups rather than showing a group split. Memoized because the list
+     re-renders on every probe and cone change, which leave it alone. */
   const entries = useMemo(() => resolved
     ? operationListOrder(resolved, groups) ?? resolved.topo.map((node) => ({ kind: "operation" as const, node }))
     : [], [resolved, groups]);
-  const candidate = useMemo(() => resolved
-    ? operationGroupSelection(resolved, groups, menuIds)
-    : { nodeIds: [], reason: null }, [resolved, groups, menuIds]);
-
-  const focusHeader = (id: string) => requestAnimationFrame(() => groupHeaders.current.get(id)?.focus());
-  const focusRow = (id: string) => requestAnimationFrame(() =>
-    [...(list.current?.querySelectorAll<HTMLButtonElement>(".operation-row") ?? [])]
-      .find((row) => row.dataset.nodeId === id)?.focus());
-  const startRename = (id: string, name: string) => {
-    renameEnded.current = false;
-    setRenaming({ id, name });
-  };
-  const endRename = (save: boolean, refocus: boolean) => {
-    if (!renaming || renameEnded.current) return;
-    renameEnded.current = true;
-    // The store ignores an empty name, which keeps the old one.
-    if (save) renameGroup(renaming.id, renaming.name);
-    setRenaming(null);
-    if (refocus) focusHeader(renaming.id);
-  };
 
   if (!resolved) return <p className="hint">no graph</p>;
   if (!interactive) return <p className="hint">Run the source to load operations.</p>;
@@ -397,54 +439,62 @@ function Operations(): React.ReactElement {
   const involved = involvedTensorIds(selection, backwardRes, forwardRes, perBox, hiddenBoxes, direction);
   // A single operation cannot form a group, so the list offers no grouping at all.
   const groupable = resolved.topo.length >= 2;
-  // The rows a Shift-click range runs over: what the reader sees, in that order.
-  const visibleIds = entries.flatMap((entry) =>
-    entry.kind === "operation" ? [entry.node.id] : entry.group.collapsed ? [] : entry.nodes.map((node) => node.id));
-  const menuGroup = menuIds.length
-    ? groups.find((group) => menuIds.every((id) => group.nodeIds.includes(id)))
-    : undefined;
-  const groupReason = candidate.reason;
-  /* Right-clicking a group header selects exactly that group. The disabled Group
-     item's title is enough there; the info line is kept for selections the reader
-     built and could change. */
-  const wholeGroup = !!menuGroup && menuGroup.nodeIds.length === new Set(menuIds).size;
-  type GroupAction = "group" | "rename" | "ungroup";
-  const menuSpec: MenuSpec<GroupAction> = [
-    { kind: "action", id: "group", label: "Group", disabled: !!groupReason,
-      title: groupReason ?? "Group the selected operations" },
-    { kind: "action", id: "rename", label: "Rename group", disabled: !menuGroup,
-      title: menuGroup ? "Rename this group" : "Select operations from one group" },
-    { kind: "action", id: "ungroup", label: "Ungroup", disabled: !menuGroup,
-      title: menuGroup ? "Ungroup these operations" : "Select operations from one group" },
-    ...(groupReason && !wholeGroup ? [{ kind: "info" as const, label: groupReason, title: groupReason }] : []),
-  ];
+  const renamingKey = renamingGroup?.surface === "list" ? renamingGroup.key : null;
+  const endRename = (key: string, refocus: boolean) => {
+    const current = useStore.getState().renamingGroup;
+    if (current?.key === key && current.surface === "list") setRenamingGroup(null);
+    if (refocus) focusHeader(key);
+  };
   const openMenu = (event: React.MouseEvent<HTMLElement>, ids: readonly string[]) => {
     // Right-click does not consistently focus the target. Make Escape return to
     // the operation whose menu was opened on both pointer and keyboard paths.
     event.currentTarget.focus({ preventScroll: true });
     setMenuIds(ids);
-    setRenaming(null);
+    if (useStore.getState().renamingGroup?.surface === "list") setRenamingGroup(null);
     menu.onContextMenu(event);
   };
-  /* As in file managers and layer panels, the row a plain click chose is part of
-     the selection that the next Ctrl/Cmd-click starts: click one row, Ctrl-click
-     another, and both are marked. A plain click alone probes and marks nothing,
-     so single clicks leave no marks behind. */
-  const toggleMarked = (id: string) => {
-    const seed = clicked.current;
-    clicked.current = null;
-    setSelectedIds((previous) => {
-      if (previous.includes(id)) return previous.filter((item) => item !== id);
-      if (!previous.length && seed !== null && seed !== id && visibleIds.includes(seed)) return [seed, id];
-      return [...previous, id];
-    });
+
+  /* The marking gestures, shared by rows and group names. A unit is a row's
+     operation or a group's members. As in file managers and layer panels, the
+     operation a plain click probed joins the first Ctrl/Cmd-click after it (the
+     store's seed). Shift marks the operations on a path between the anchor and
+     the unit rather than the rows between them, since the list interleaves
+     independent branches. The marks live in the store, shared with the canvas. */
+  const fromList = (gesture: () => void) => {
+    gesture();
+    listMarks.current = useStore.getState().operationMarks.ids;
   };
-  const selectRange = (id: string, add: boolean) => {
-    const from = anchor.current === null ? -1 : visibleIds.indexOf(anchor.current);
-    const to = visibleIds.indexOf(id);
-    const range = from < 0 ? [id] : visibleIds.slice(Math.min(from, to), Math.max(from, to) + 1);
-    setSelectedIds((previous) => add ? [...previous, ...range.filter((item) => !previous.includes(item))] : range);
+  const toggleUnit = (unit: readonly string[]) => fromList(() => toggleMarks(unit));
+  const rangeUnit = (unit: readonly string[], add: boolean) => fromList(() => markRange(unit, add));
+  /** Ctrl/Cmd-click and Shift-click, or a modified click that macOS reports as a context menu. */
+  const markingClick = (unit: readonly string[], event: React.MouseEvent): boolean => {
+    if (!groupable) return false;
+    const ctrl = event.ctrlKey || event.metaKey;
+    if (event.shiftKey) rangeUnit(unit, ctrl);
+    else if (ctrl) toggleUnit(unit);
+    else return false;
+    return true;
   };
+  const markingKeys = (unit: readonly string[]) => (event: React.KeyboardEvent) => {
+    /* Enter only: a button also activates on the keyup of Space, so a
+       Ctrl+Space here would toggle the mark and then probe the row. */
+    if (!groupable || event.key !== "Enter") return;
+    const ctrl = event.ctrlKey || event.metaKey;
+    if (!ctrl && !event.shiftKey) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.shiftKey) rangeUnit(unit, ctrl);
+    else toggleUnit(unit);
+  };
+  /** macOS turns Ctrl-click into a context menu event on the primary button and
+   * sends no click, so it is handled as the Ctrl-click it was. */
+  const macCtrlClick = (unit: readonly string[], event: React.MouseEvent): boolean => {
+    if (!event.ctrlKey || event.button !== 0) return false;
+    event.preventDefault();
+    return markingClick(unit, event);
+  };
+  const markingHint = groupable ? "\nCtrl/Cmd-click to mark for grouping, Shift-click to mark the operations between" : "";
+  const markingKeyNames = "Control+Enter Meta+Enter Shift+Enter Shift+F10";
 
   // The row names an operation, so the viewport goes to the operator. The
   // starter tile still lands on its first output, which is where a cone has to
@@ -478,8 +528,7 @@ function Operations(): React.ReactElement {
     const call = node.op === SUBSCRIPT_OP ? `${inputs[0]}[…]` : `${opLabel(node)}(${withNumbers(node.attrs.numbers, inputs).join(", ")})`;
     const signature = `${outputs.map((t) => t.name).join(", ")} = ${call}`;
     const meta = outputs.map((t) => `[${t.resolved.join(" × ")}] ${t.dtype}`).join(" · ");
-    const marked = selectedIds.includes(node.id);
-    const grouping = groupable ? "\nCtrl/Cmd-click to select for grouping, Shift-click to select a range" : "";
+    const marked = marks.ids.includes(node.id);
     return (
       <button
         key={node.id}
@@ -491,36 +540,20 @@ function Operations(): React.ReactElement {
         /* Marking is described rather than exposed as aria-pressed, which would
            announce every probe button as a toggle. */
         aria-description={marked ? "marked for grouping" : undefined}
-        aria-keyshortcuts={groupable ? "Control+Enter Meta+Enter Shift+F10" : undefined}
-        title={`select a starter tile on ${outputs[0].name}${grouping}\n${JSON.stringify(node.attrs)}`}
+        aria-keyshortcuts={groupable ? markingKeyNames : undefined}
+        title={`select a starter tile on ${outputs[0].name}${markingHint}\n${JSON.stringify(node.attrs)}`}
         onClick={(event) => {
-          if (groupable && event.shiftKey) { selectRange(node.id, event.ctrlKey || event.metaKey); return; }
-          anchor.current = node.id;
-          if (groupable && (event.ctrlKey || event.metaKey)) toggleMarked(node.id);
-          else { setSelectedIds([]); clicked.current = node.id; probe(node.id, outputs[0].id); }
+          if (markingClick([node.id], event)) return;
+          // A plain click probes, clears the marks and seeds the next Ctrl/Cmd-click.
+          fromList(() => seedMarks(node.id));
+          probe(node.id, outputs[0].id);
         }}
-        onKeyDown={(event) => {
-          /* Enter only: a button also activates on the keyup of Space, so a
-             Ctrl+Space here would toggle the mark and then probe the row. */
-          if (groupable && (event.ctrlKey || event.metaKey) && event.key === "Enter") {
-            event.preventDefault();
-            event.stopPropagation();
-            anchor.current = node.id;
-            toggleMarked(node.id);
-          }
-        }}
+        onKeyDown={markingKeys([node.id])}
         onContextMenu={groupable ? (event) => {
-          /* macOS turns Ctrl-click into a context menu event on the primary
-             button and sends no click, so it is handled as the Ctrl-click it was. */
-          if (event.ctrlKey && event.button === 0) {
-            event.preventDefault();
-            anchor.current = node.id;
-            toggleMarked(node.id);
-            return;
-          }
-          const ids = marked ? selectedIds : [node.id];
-          if (!marked) setSelectedIds(ids);
-          openMenu(event, ids);
+          if (macCtrlClick([node.id], event)) return;
+          // The menu acts on the marks when the row is one of them, else on the row alone.
+          if (!marked) fromList(() => markOperations([node.id], false));
+          openMenu(event, marked ? marks.ids : [node.id]);
         } : undefined}
       >
         <i />
@@ -530,11 +563,12 @@ function Operations(): React.ReactElement {
   };
 
   return (
-    <div ref={list} className="operation-list" data-operation-group-edit={renaming !== null || selectedIds.length ? "" : undefined} onKeyDown={(event) => {
-      if (event.key !== "Escape" || !selectedIds.length) return;
+    <div ref={list} className="operation-list" data-operation-group-edit={renamingKey !== null || marks.ids.length ? "" : undefined} onKeyDown={(event) => {
+      /* The document's Escape clears the marks too; taking the press here, with
+         focus in the list, keeps it from also ending other modes in the same press. */
+      if (event.key !== "Escape" || !marks.ids.length) return;
       event.preventDefault(); event.stopPropagation();
-      setSelectedIds([]);
-      clicked.current = null;
+      clearMarks();
     }}>
       {entries.map((entry) => {
         if (entry.kind === "operation") return row(entry.node);
@@ -543,82 +577,49 @@ function Operations(): React.ReactElement {
         const groupSelected = selectedGroupKey === id;
         const containsSelected = group.nodeIds.includes(selectedOp ?? "");
         const hot = nodes.some((item) => [...item.inputs, ...item.outputs].some((tensorId) => involved.has(tensorId)));
-        const toggle = () => {
-          // Collapsing unmarks the rows it hides, since a mark the reader cannot
-          // see would still join the next group. Expanding hides nothing, so the
-          // marks stay.
-          if (!group.collapsed) setSelectedIds((previous) => previous.filter((item) => !group.nodeIds.includes(item)));
-          toggleGroup(id);
-        };
+        const mark = unitMark(marks, group.nodeIds);
         // The menu acts on the group; the reader's marks stay as they were.
-        const groupMenu = (event: React.MouseEvent<HTMLElement>) => openMenu(event, group.nodeIds);
+        // As on the canvas: a fully marked group's menu acts on all the marks; otherwise on the group.
+        const headerMenu = (event: React.MouseEvent<HTMLElement>) => {
+          const { operationMarks } = useStore.getState();
+          openMenu(event, unitMark(operationMarks, group.nodeIds) === "all" ? operationMarks.ids : group.nodeIds);
+        };
         return <div className={`operation-group${groupSelected ? " selected" : containsSelected ? " contains-selected" : ""}${involved.size ? (hot ? " hot" : " dim") : ""}`} key={id}>
-          <div className="operation-group-heading" data-group={id}>
+          {/* The header shows how much of the group is marked: all of it, as a
+              marked row does, or some of it, which only an unfolded group can be. */}
+          <div className="operation-group-heading" data-group={id} data-marked={mark === "none" ? undefined : mark}>
             {/* Disclosure and selection are separate buttons, as in a layers
                 panel: the arrow opens or closes the list (and the canvas box),
                 the name selects the group as a whole. */}
             <button className="operation-group-disclosure" type="button" aria-expanded={!group.collapsed}
-              aria-label={`${group.collapsed ? "expand" : "collapse"} ${group.name}`}
-              aria-keyshortcuts="Shift+F10" title={group.collapsed ? "Expand" : "Collapse"}
-              onClick={toggle} onContextMenu={groupMenu}>
+              aria-label={`${group.collapsed ? "unfold" : "fold"} ${group.name}`}
+              aria-keyshortcuts="Shift+F10" title={group.collapsed ? "Unfold on canvas" : "Fold on canvas"}
+              onClick={() => toggleGroup(id)} onContextMenu={headerMenu}>
               <span aria-hidden="true">{group.collapsed ? "▸" : "▾"}</span>
             </button>
-            {renaming?.id === id
-              ? <div className="operation-group-label editing">
-                  <input
-                    className="operation-group-name" aria-label="Group name" autoFocus value={renaming.name}
-                    onFocus={(event) => event.currentTarget.select()}
-                    onChange={(event) => setRenaming({ id, name: event.target.value })}
-                    onBlur={() => endRename(true, false)}
-                    onKeyDown={(event) => {
-                      if (event.key !== "Enter" && event.key !== "Escape") return;
-                      // The list's own Escape would clear the operation selection.
-                      event.preventDefault(); event.stopPropagation();
-                      endRename(event.key === "Enter", true);
-                    }} />{" "}
-                  <small>{nodes.length}</small>
-                </div>
+            {renamingKey === id
+              ? <GroupNameField group={group} count={nodes.length} onEnd={(refocus) => endRename(id, refocus)} />
               : <button ref={(element) => { if (element) groupHeaders.current.set(id, element); else groupHeaders.current.delete(id); }}
                   className="operation-group-label" type="button"
                   aria-current={groupSelected || undefined}
-                  aria-keyshortcuts="Shift+F10"
+                  aria-keyshortcuts={markingKeyNames}
                   aria-label={`select ${group.name}${groupSelected ? ", selected" : containsSelected ? ", contains selected operation" : ""}`}
-                  title={"Click to select the group, double-click to " + (group.collapsed ? "expand" : "collapse") + " it\nRight-click for group options"}
-                  onClick={() => setSelectedGroup(id)}
-                  onDoubleClick={toggle}
-                  onContextMenu={groupMenu}>
+                  aria-description={mark === "all" ? "marked for grouping" : mark === "some" ? "partly marked for grouping" : undefined}
+                  title={"Click to select the group\nCtrl/Cmd-click to mark its operations, Shift-click to mark the operations between\nRight-click for group options"}
+                  onClick={(event) => {
+                    if (!markingClick(group.nodeIds, event)) setSelectedGroup(id);
+                  }}
+                  onKeyDown={markingKeys(group.nodeIds)}
+                  onContextMenu={(event) => {
+                    if (!macCtrlClick(group.nodeIds, event)) headerMenu(event);
+                  }}>
                   <strong>{group.name}</strong> <small>{nodes.length}</small>
                 </button>}
           </div>
           {!group.collapsed && nodes.map((item) => row(item, true))}
         </div>;
       })}
-      <OptionsMenu menu={menu} label="operation options" spec={menuSpec} handlers={{
-        action: {
-          group: () => {
-            const current = operationGroupSelection(resolved, groups, menuIds);
-            if (current.reason) return;
-            const name = nextGroupName(groups);
-            createGroup(current.nodeIds, name);
-            setSelectedIds([]);
-            // The group gets a default name at once; the header opens for renaming
-            // only if the store accepted it.
-            const id = current.nodeIds[0];
-            if (useStore.getState().operationGroups.some((group) => group.nodeIds[0] === id)) startRename(id, name);
-          },
-          rename: () => {
-            if (menuGroup) startRename(menuGroup.nodeIds[0], menuGroup.name);
-          },
-          ungroup: () => {
-            if (!menuGroup) return;
-            const firstId = menuGroup.nodeIds[0];
-            ungroup(firstId);
-            setSelectedIds([]);
-            focusRow(firstId);
-          },
-        },
-        choice: {},
-      }} />
+      <OptionsMenu menu={menu} label="operation options" spec={groupMenu.spec} handlers={groupMenu.handlers} />
     </div>
   );
 }

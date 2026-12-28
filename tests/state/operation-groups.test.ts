@@ -234,3 +234,60 @@ describe("operation groups", () => {
     expect(state().nodeOffsets[key]).toBeUndefined();
   });
 });
+
+describe("operation marks", () => {
+  const marks = () => state().operationMarks.ids;
+  const C = "elementwise_C", D = "elementwise_D";
+
+  it("are kept apart from the probe and from undo", () => {
+    state().setSelectedOp(ids[0]);
+    state().seedOperationMarks(ids[0]);
+    state().toggleOperationMarks([ids[1]]);
+    expect(marks()).toEqual(ids);
+    expect(state().selectedOp).toBe(ids[0]);
+    expect(state().workspaceHistory).toHaveLength(0);
+  });
+
+  it("mark the operations between the anchor and a Shift-click", () => {
+    state().toggleOperationMarks([ids[0]]);
+    state().markOperationRange([D], false);
+    expect(marks()).toEqual([ids[0], ids[1], C, D]);
+  });
+
+  it("become the group, and are cleared by ungrouping", () => {
+    state().toggleOperationMarks(ids);
+    state().createOperationGroup(marks(), "G");
+    expect(marks()).toEqual([]);
+    state().toggleOperationMarks([C, D]);
+    state().ungroupOperations(ids[0]);
+    expect(marks()).toEqual([]);
+  });
+
+  it("of a group's members go when it is folded, by its arrow or by undo", () => {
+    state().createOperationGroup(ids, "G");
+    state().toggleOperationMarks([ids[0], C]);
+    state().toggleOperationGroup(ids[0]);
+    expect(marks()).toEqual([C]);
+    state().toggleOperationGroup(ids[0]);
+    state().toggleOperationMarks([ids[0]]);
+    state().undoWorkspace();
+    expect(state().operationGroups[0].collapsed).toBe(true);
+    expect(marks()).toEqual([C]);
+  });
+
+  it("keep a folded group marked as a whole through an unrelated undo", () => {
+    state().createOperationGroup(ids, "G");
+    state().toggleOperationGroup(ids[0]);
+    state().createOperationGroup([C, D], "H");
+    state().toggleOperationMarks(ids);
+    state().undoWorkspace();
+    expect(marks()).toEqual(ids);
+  });
+
+  it("are cleared when the graph changes", () => {
+    state().toggleOperationMarks(ids);
+    state().applyDSL(source.replace("exp(C)", "abs(C)"));
+    expect(marks()).toEqual([]);
+  });
+});
+

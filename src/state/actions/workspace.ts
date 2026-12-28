@@ -1,4 +1,5 @@
 import { expandNodeWithAttrs } from "../../core/expand";
+import { marksWithout } from "../../view/operation-marks";
 import { Graph, ResolvedGraph } from "../../core/graph";
 import { planRestoreArtifact } from "../../worker/analysis-jobs";
 import { CompilationError, compileDSL, tryCompileDSL, type CompilerDiagnostic } from "../../parse/compiler";
@@ -267,9 +268,21 @@ export const workspaceActions = (set: SetState, get: GetState): Pick<
     // Undoing it must leave the active probe and the plan alone, including their
     // transient focus.
     if (prev.operationGroups !== operationGroups) {
+      // Groups that come back folded hide their members, so their marks go, as
+      // folding them would; a group renamed in place that undo removes stops editing.
+      const foldedNow = new Set(operationGroups.filter((group) => group.collapsed).map((group) => group.nodeIds.join()));
+      const hidden = prev.operationGroups
+        .filter((group) => group.collapsed && !foldedNow.has(group.nodeIds.join())).flatMap((group) => group.nodeIds);
+      const renaming = get().renamingGroup;
       set({
         operationGroups: prev.operationGroups, workspaceHistory: workspaceHistory.slice(0, -1),
+        /* A group edit places the group in place, which moves nodes without an
+           undo step of its own; undo gives back the positions from before the
+           edit with the groups, so the earlier picture returns exactly. */
+        nodeOffsets: prev.nodeOffsets, offsetsCarried: prev.offsetsCarried, groupPlacement: null,
         ...(selectedGroupGone(get().selectedGroup, prev.operationGroups) ? { selectedGroup: null } : {}),
+        operationMarks: marksWithout(get().operationMarks, hidden),
+        ...(renaming && selectedGroupGone(renaming.key, prev.operationGroups) ? { renamingGroup: null } : {}),
       });
       return;
     }
