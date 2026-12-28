@@ -4,6 +4,8 @@ import { graphOutputs, producerNode, ResolvedGraph } from "../../core/graph";
 import { Box } from "../../core/region";
 import { inferredTiles } from "../../core/plan/input-tiles";
 import type { TilePlan } from "../../core/plan/plan";
+import type { BaseGraphLayout } from "../graph/graph-scene";
+import { referenceFit, READABLE_FIT } from "../graph/viewport";
 import { type CanvasGrid, canvasTile } from "./axis-grid";
 import { planeExtents } from "./tiling";
 import { viewAxes, ViewCfg } from "./tensor-view";
@@ -23,13 +25,16 @@ export function planesOf(resolved: ResolvedGraph): { rows: number; cols: number 
  * and the last thing computed before it. They are the fastest path from a
  * loaded workspace to a cone worth reading, and both are one selection away.
  *
- * The box is one tile of the lattice currently drawn, so the offered tile is
- * the one the canvas would have snapped a click to.
+ * On a graph that fits small or has folded cards the output tile covers at
+ * least a quarter of each visible axis, so its demand is visible on the graph.
+ * Hidden axes and an explicitly chosen tensor tile keep their existing extents.
+ * The second choice stays one tile of the lattice.
  */
 export function startingTiles(
   resolved: ResolvedGraph,
   grid: CanvasGrid,
-  viewCfgs: Record<string, ViewCfg> = {}
+  viewCfgs: Record<string, ViewCfg> = {},
+  layout?: Pick<BaseGraphLayout, "width" | "height" | "folded"> | null
 ): { label: string; tensorId: string; box: Box }[] {
   const output = graphOutputs(resolved)[0];
   if (!output) return [];
@@ -37,12 +42,21 @@ export function startingTiles(
   const feeding = producer?.inputs.filter((id) => resolved.tensors[id].producer) ?? [];
   const previous = feeding.length ? resolved.tensors[feeding[feeding.length - 1]] : null;
 
+  const small = layout && (layout.folded.length > 0 || referenceFit(layout) < READABLE_FIT);
+
   return [
     { tensor: output, label: "the output" },
     ...(previous ? [{ tensor: previous, label: "one step back" }] : []),
   ].map(({ tensor, label }) => {
     const shape = tensor.resolved;
-    const tile = seedTile(shape, viewCfgs[tensor.id], canvasTile(resolved, tensor.id, grid));
+    const cfg = viewCfgs[tensor.id];
+    const tile = seedTile(shape, cfg, canvasTile(resolved, tensor.id, grid));
+    if (tensor.id === output.id && small && !cfg?.tile) {
+      const { rowAxis, colAxis } = viewAxes(shape, cfg);
+      for (const axis of [rowAxis, colAxis]) {
+        if (axis >= 0) tile[axis] = Math.max(tile[axis], Math.ceil(shape[axis] / 4));
+      }
+    }
     return {
       label,
       tensorId: tensor.id,

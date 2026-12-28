@@ -164,6 +164,36 @@ restored the view.
 
 **Hint:** "There is a control beside run."
 
+## Optional PyTorch journey — attention
+
+Run separately from the five 1.0 journeys. With [the Python dependencies](../python/README.md)
+installed, prepare a file from the repository root before the session.
+
+```sh
+PYTHONPATH=python/src:python/tests python - <<'PYTHON'
+import torch, tilecone
+from fixtures import MultiHead
+
+model = MultiHead(64, 4).eval()
+tilecone.capture(model, (torch.ones(2, 16, 64),)).save("attention.tc")
+PYTHON
+```
+
+At 1440×900, ask the participant to open `attention.tc` and leave the graph fitted.
+
+> Which cards are Q, K and V? What are their shapes? Which parts does the selected output need?
+> Predict what changes if you move the selection down four rows, then if you double its width.
+
+**Pass.** Without zooming or help, the participant can read the cards and their shapes and trace
+the three projections to `permute_dims_1`, `_2` and `_3`, each shaped `[2, 4, 16, 16]`.
+For `add_4[0, 0:4, 0:16]`, only batch zero contributes. All four heads need Q rows 0–3 and every
+row of K and V because each query attends to every key and combines all the values. Moving down
+shifts only the Q rows. Widening the selection adds no Q, K or V elements because the output
+projection already mixes every head and feature.
+
+Record where the participant hesitates, especially over generated names and folded operations.
+If stuck, suggest following `k_weight` to its projection and record that help separately.
+
 ## Session scorecard
 
 Copy this table to a private note for each participant. Use a session code, the build revision,

@@ -47,7 +47,7 @@ Selected on 2026-12-26, ahead of the first-use findings. An optional Python pack
 PyTorch computation into TileCone DSL and rejects what it cannot represent.
 
 The first module to serve is attention: which part of Q, K and V one output tile needs. Its export
-has 30 tensors, too small to read when fitted to the window, so the viewer is part of this work.
+has 30 tensors. The fitted view shows 13 cards and folds the other 17 into neighbouring operations.
 
 | Step | State |
 | --- | --- |
@@ -55,8 +55,8 @@ has 30 tensors, too small to read when fitted to the window, so the viewer is pa
 | 1. Random comparison with PyTorch as a maintained test | Implemented |
 | 2. Attention, including `scaled_dot_product_attention` without a mask | Implemented |
 | 3. Number operands in the DSL | Implemented |
-| 4. Fold views and biases until attention is readable at 1440x900 | Next |
-| 5. Open an export in the browser | Planned |
+| 4. Fold views and biases until attention is readable at 1440x900 | Implemented, [first-use session](first-use-sessions.md#optional-pytorch-journey--attention) pending |
+| 5. Open an export in the browser | [Verified with local .tc files](../e2e/source-files.e2e.ts) |
 
 Physical memory layout analysis remains a proposal. Review first-use findings before choosing it.
 

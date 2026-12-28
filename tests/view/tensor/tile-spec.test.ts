@@ -112,6 +112,40 @@ describe("a tensor's tile in the workspace", () => {
     expect(output.box).toEqual(box([0, 1], [0, 2], [0, 64], [0, 128]));
   });
 
+  it("makes the output visible on a small or folded graph, without changing the previous tensor", () => {
+    S().applyDSL(`${DSL}Z = relu(Y)\n`);
+    const grid = { gridTile: 1, axisTiles: {} };
+    const large = { width: 500, height: 400, folded: [] };
+    const small = { width: 2000, height: 700, folded: [] };
+    const folded = { ...large, folded: ["Y"] };
+    const normal = startingTiles(S().resolved!, grid, {}, large);
+    const narrow = startingTiles(S().resolved!, grid, {}, small);
+    const compact = startingTiles(S().resolved!, grid, {}, folded);
+    expect(normal[0].box).toEqual(box([0, 1], [0, 1], [0, 1], [0, 1]));
+    expect(narrow[0].box).toEqual(box([0, 1], [0, 1], [0, 50], [0, 32]));
+    expect(compact[0].box).toEqual(narrow[0].box);
+    expect(narrow[1]).toEqual(normal[1]);
+  });
+
+  it("respects chosen axes and an explicit output tile on a small graph", () => {
+    const grid = { gridTile: 1, axisTiles: {} };
+    const small = { width: 2000, height: 700, folded: [] };
+    const cfg = { sliders: [0, 0, 0, 0], projection: true, axes: [1, 2] as [number, number] };
+    const [output] = startingTiles(S().resolved!, grid, { Y: cfg }, small);
+    expect(output.box).toEqual(box([0, 1], [0, 2], [0, 50], [0, 1]));
+    const [explicit] = startingTiles(S().resolved!, grid, { Y: { ...cfg, tile: TILE } }, small);
+    expect(explicit.box).toEqual(box([0, 1], [0, 2], [0, 64], [0, 128]));
+  });
+
+  it("keeps scalar and degenerate output boxes valid on a small graph", () => {
+    const grid = { gridTile: 1, axisTiles: {} };
+    const small = { width: 2000, height: 700, folded: [] };
+    S().applyDSL("X = Tensor(dtype=float32)\nY = relu(X)");
+    expect(startingTiles(S().resolved!, grid, {}, small)[0].box).toEqual(box());
+    S().applyDSL("X = Tensor(1, 8, dtype=float32)\nY = relu(X)");
+    expect(startingTiles(S().resolved!, grid, {}, small)[0].box).toEqual(box([0, 1], [0, 2]));
+  });
+
   it("clears on reset and survives a share link", () => {
     S().setTensorTile("X", TILE);
     const link: WorkspaceLink = {

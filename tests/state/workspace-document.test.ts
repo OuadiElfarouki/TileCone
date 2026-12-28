@@ -1,13 +1,41 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { fromBox, box } from "../../src/core/region";
 import { useStore } from "../../src/state/store";
-import { parseWorkspaceDocument, serializeWorkspace, workspaceDocument } from "../../src/state/workspace-document";
+import { parseWorkspaceDocument, serializeWorkspace, sourceWorkspace, workspaceDocument } from "../../src/state/workspace-document";
 import { workspaceToLink } from "../../src/state/share";
 import { planReport } from "../../src/core/plan/interfaces";
 
 const SOURCE = "A = Tensor(8, 8, dtype=float32)\nB = relu(A)\n";
 const S = () => useStore.getState();
 beforeEach(() => { useStore.setState(useStore.getInitialState(), true); S().applyDSL(SOURCE); });
+
+describe("opening plain TileCone source", () => {
+  it("starts on the first produced output and leaves a saved empty selection alone", () => {
+    expect(S().restoreWorkspace(sourceWorkspace(SOURCE + "C = abs(A)\n"))).toBe(true);
+    expect(S().selection?.parts.map(part => part.tensorId)).toEqual(["B"]);
+    expect(S().direction).toBe("backward");
+    expect(S().backwardRes?.tensors.has("A")).toBe(true);
+    S().clearSelection();
+    const saved = serializeWorkspace(S());
+    expect(S().restoreWorkspace(parseWorkspaceDocument(saved))).toBe(true);
+    expect(S().selection).toBeNull();
+  });
+
+  it("selects a scalar and leaves an empty result or input-only graph unselected", () => {
+    expect(S().restoreWorkspace(sourceWorkspace("X = Tensor(2)\nY = sum(X)"))).toBe(true);
+    expect(S().selection?.parts[0]).toMatchObject({ tensorId: "Y", box: [] });
+    for (const text of ["X = Tensor(4)\nY = X[0:0]", "X = Tensor(4)"]) {
+      expect(S().restoreWorkspace(sourceWorkspace(text))).toBe(true);
+      expect(S().selection).toBeNull();
+    }
+  });
+
+  it("rejects a comment-only file without replacing the workspace", () => {
+    const before = S().resolved;
+    expect(S().restoreWorkspace(sourceWorkspace("# no tensors"))).toBe(false);
+    expect(S().resolved).toBe(before);
+  });
+});
 
 describe("portable workspace documents", () => {
   it("restores unfinished source, disabled tiles, scope, views, placement, and plans", () => {

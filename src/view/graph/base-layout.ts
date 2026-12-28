@@ -8,18 +8,10 @@ import { operandPosition } from "../../core/ops/kinds";
 import type { Rect } from "./graph-geometry";
 import { foldedCalls, foldTargets, mainCall, wholeFolds } from "./folds";
 import type { Arrangement, BaseGraphLayout, GraphLink, LayoutDirection, PlacedGraphNode } from "./graph-scene";
-import { fittedTransform } from "./viewport";
+import { referenceFit as fit, READABLE_FIT } from "./viewport";
 
 export type TensorMeasure = (tensor: ResolvedTensor) => Pick<Rect, "w" | "h"> & { port?: Rect };
 
-/**
- * The canvas a direction is chosen for: the room between the bars at 1440x900 with
- * both panels open. It is fixed, so a graph has one layout whatever the window and
- * the panels do.
- */
-const REFERENCE_CANVAS = { width: 810, height: 781 };
-/** A graph that fits this well left to right is not laid out the other way. */
-const READABLE_FIT = 0.75;
 /** How much larger a graph has to fit top to bottom to be laid out that way. */
 const DOWN_GAIN = 1.15;
 
@@ -29,9 +21,6 @@ const SPACING = {
   LR: { nodesep: 26, ranksep: 46 },
   TB: { nodesep: 80, ranksep: 40 },
 };
-
-const fit = ({ width, height }: BaseGraphLayout): number =>
-  fittedTransform({ left: 0, top: 0, width, height }, REFERENCE_CANVAS).k;
 
 /** A graph that fits at this scale or better is drawn whole. */
 const FOLD_BELOW = 0.5;

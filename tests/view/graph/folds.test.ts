@@ -69,7 +69,9 @@ describe("the folded picture", () => {
       const calls = layout.nodes.filter((node) => node.kind === "op").flatMap((node) => node.calls ?? [node.id]);
       expect(calls.sort()).toEqual(graph.nodes.map((node) => node.id).sort());
       expect(layout.nodes.filter((node) => node.kind === "tensor").map((node) => node.id).sort())
-        .toEqual(Object.keys(graph.tensors).filter((id) => !hidden.includes(id)).sort());
+        .toEqual(Object.keys(graph.tensors).filter((id) => !layout.folded.includes(id)).sort());
+      expect(hidden).toEqual(expect.arrayContaining([...layout.folded]));
+      if (hidden === folded) expect(layout.folded).toEqual(folded);
       for (const link of layout.links) expect(drawn.has(link.from) && drawn.has(link.to)).toBe(true);
     }
   });

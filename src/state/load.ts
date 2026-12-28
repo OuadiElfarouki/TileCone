@@ -11,7 +11,7 @@ import { EXAMPLES } from "../examples/index";
 import { BaseGraphLayout, readNodeKey } from "../view/graph/graph-scene";
 import { wholeFolds } from "../view/graph/folds";
 import { NodeOffset, NodeOffsets } from "../view/graph/node-layout";
-import { planesOf } from "../view/tensor/seeds";
+import { planesOf, startingTiles } from "../view/tensor/seeds";
 import { defaultViewCfg, remapped, ViewCfg, viewCfgFits } from "../view/tensor/tensor-view";
 import { carriedAxisTiles } from "../view/tensor/axis-grid";
 import { graphScale, isGridTile } from "../view/tensor/tiling";
@@ -273,7 +273,15 @@ export function restoredWorkspaceState(
       ...(cfg.scale !== undefined ? { scale: cfg.scale } : {}),
     };
   }
-  const checkedParts = (workspace.parts ?? []).map((part) => {
+  // Select only after compilation, within the same transaction as the graph.
+  // An empty output has no valid tile, while a scalar has one (an empty box).
+  let parts = workspace.parts ?? [];
+  if (workspace.startOnOutput && workspace.parts === null) {
+    if (!Object.keys(resolved.tensors).length) throw new Error("The source declares no tensors.");
+    const [first] = startingTiles(resolved, { gridTile: workspace.gridTile, axisTiles: {} }, base.viewCfgs, base.baseLayout);
+    if (first && first.box.every(({ hi }) => hi > 0)) parts = [{ tensorId: first.tensorId, box: first.box }];
+  }
+  const checkedParts = parts.map((part) => {
     const checked = validateSelection(resolved, {
       tensorId: part.tensorId,
       region: fromBox(part.box),

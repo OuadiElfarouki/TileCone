@@ -11,10 +11,11 @@ export function EmptyPanel(): React.ReactElement {
   const resolved = useStore((s) => s.resolved)!;
   const grid = useCanvasGrid();
   const viewCfgs = useStore((s) => s.viewCfgs);
+  const layout = useStore((s) => s.baseLayout);
   const setSelection = useStore((s) => s.setSelection);
   const starts = useMemo(
-    () => startingTiles(resolved, grid, viewCfgs),
-    [resolved, grid, viewCfgs]
+    () => startingTiles(resolved, grid, viewCfgs, layout),
+    [resolved, grid, viewCfgs, layout]
   );
 
   return (

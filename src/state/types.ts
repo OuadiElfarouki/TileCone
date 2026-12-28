@@ -90,6 +90,8 @@ export type RestoreOutcome =
 
 export type WorkspaceRestore = {
   dsl: string;
+  /** Plain source files alone request an initial tile. Saved selections, including none, win. */
+  startOnOutput?: boolean;
   /** An unrun (possibly invalid) draft restored beside the last built source. */
   draftText?: string;
   hiddenBoxes?: number[];
