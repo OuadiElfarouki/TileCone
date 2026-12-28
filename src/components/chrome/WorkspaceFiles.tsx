@@ -1,6 +1,6 @@
 import React, { useRef, useState } from "react";
 import { useStore } from "../../state/store";
-import { MAX_WORKSPACE_BYTES, parseWorkspaceDocument, sameSavedWorkspace, serializeWorkspace } from "../../state/workspace-document";
+import { MAX_WORKSPACE_BYTES, parseWorkspaceDocument, sameSavedWorkspace, serializeWorkspace, sourceWorkspace } from "../../state/workspace-document";
 import { reasonText, RECOVERY_KEY } from "../../state/workspace-session";
 import { WorkspaceStatus } from "./WorkspaceStatus";
 
@@ -24,17 +24,18 @@ export function WorkspaceFiles(): React.ReactElement {
   const compiling = useStore((s) => s.compiling);
   const status = useStore((s) => s.autosaveStatus);
   const recovery = recoveryText();
-  const open = async (read: () => Promise<string>, label: string) => {
+  const open = async (read: () => Promise<string>, label: "Source" | "Workspace" | "Previous save") => {
     const before = useStore.getState();
     setOpening(true); setMessage(null);
     try {
-      const workspace = parseWorkspaceDocument(await read());
+      const text = await read();
+      const workspace = label === "Source" ? sourceWorkspace(text) : parseWorkspaceDocument(text);
       if (!sameSavedWorkspace(before, useStore.getState()))
         throw new Error("The workspace changed while reading. Open the file again to replace it.");
       const outcome = await useStore.getState().restoreWorkspaceAsync(workspace);
       if (outcome.status === "cancelled") throw new Error("Opening was cancelled because the workspace changed.");
       if (outcome.status === "failed")
-        throw new Error(`This workspace could not be restored: ${reasonText(outcome.reason)}. Your current work is unchanged.`);
+        throw new Error(`The ${label.toLowerCase()} could not be opened: ${reasonText(outcome.reason)}. Your current work is unchanged.`);
       if (location.hash.startsWith("#s=")) history.replaceState(history.state, "", location.pathname + location.search);
       setMessage({ text: `${label} opened.`, error: false });
     } catch (error) {
@@ -51,17 +52,20 @@ export function WorkspaceFiles(): React.ReactElement {
 
   return <div className="workspace-files">
     <div className="workspace-file-actions">
-      <input ref={input} type="file" accept=".json,application/json" hidden aria-label="open workspace file"
+      <input ref={input} type="file" accept=".tc,.json,application/json" hidden aria-label="open workspace file"
         onChange={(event) => {
           const file = event.target.files?.[0];
           if (!file) return;
-          void open(() => {
-            if (file.size > MAX_WORKSPACE_BYTES) throw new Error("Workspace files must be smaller than 4 MB.");
-            return file.text();
-          }, "Workspace");
+          const source = /\.tc$/i.test(file.name);
+          void open(async () => {
+            if (file.size > MAX_WORKSPACE_BYTES) throw new Error("Files cannot exceed 4 MB.");
+            const bytes = await file.arrayBuffer();
+            try { return new TextDecoder("utf-8", { fatal: true }).decode(bytes); }
+            catch { throw new Error("This file is not valid UTF-8 text."); }
+          }, source ? "Source" : "Workspace");
         }} />
       <button className="mini" disabled={opening || compiling} onClick={() => input.current?.click()}
-        title="open a workspace JSON file">{opening ? "opening…" : "open"}</button>
+        title="open TileCone source (.tc) or a saved workspace (.json)">{opening ? "opening…" : "open"}</button>
       <button className="mini" onClick={() => exportFile(() => serializeWorkspace(useStore.getState()), "tilecone-workspace.json")}
         title="download this workspace, including unrun source changes">export</button>
       {recovery && <button className="mini" disabled={opening || compiling}

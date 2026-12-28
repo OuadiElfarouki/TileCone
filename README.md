@@ -30,6 +30,11 @@ a SwiGLU block, MoE dispatch, and three worked experiments on tile size, fusion 
 `layer_norm`. Expand **Operations** below the editor to jump to an operation and select a tile
 of its output. `P` switches between the two views and `?` lists the shortcuts.
 
+Use **open** below the editor to load a UTF-8 `.tc` file, including a
+[PyTorch export](python/README.md). TileCone selects a tile of the first
+output when it has elements. A saved `.json` workspace restores its own selection and draft.
+Both files open locally in the browser.
+
 ## Two views
 
 **Dependencies** shows facts about the graph. Draw tiles on the tensor cards, on one tensor or

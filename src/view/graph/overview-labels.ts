@@ -71,8 +71,8 @@ export const coversAxesLine = (bottom: number | undefined): boolean =>
  * Counter-scaled labels for a zoomed-out view, placed so none overlaps a node
  * or another label. Presentation only, with no Dagre relayout.
  *
- * Tensor names borrow the free space above their own header and never exceed
- * their card. Where there is room for two lines, the shape goes under the name,
+ * Tensor names borrow the free space above their header. When the shape
+ * cannot fit, try the full name before truncating it to the card. Where there is room for two lines, the shape goes under the name,
  * and the pair may be wider than the card. Operation labels have no such space: a node box is sized for its
  * label at scale 1, so a label counter-scaled to stay legible at 20% needs
  * roughly five times the width the box reserves. They are therefore allowed to
@@ -131,9 +131,16 @@ export function overviewLabels(
         return;
       }
     }
-    const w = Math.min(maxLabel, card.w, Math.max(line, (names[node.id]?.length ?? 1) * char + 2));
+    // A long shape can collide even when the shorter name fits. Keeping
+    // its suffix visible distinguishes e.g. permute_dims_1 from permute_dims_2.
+    const length = names[node.id]?.length ?? 1;
+    const full = length * TWO_LINE_CHAR_PX * shrink + 4;
+    const y = card.y + 17 * scale - line;
+    const rect = (w: number) => ({ x: card.x + (card.w - w) / 2, y, w, h: line });
+    const w = shape && full > card.w && full <= maxLabel && free(rect(full), index)
+      ? full : Math.min(maxLabel, card.w, Math.max(line, length * char + 2));
     if (w < FONT_PX * shrink) return;
-    const label = { x: card.x + (card.w - w) / 2, y: card.y + 17 * scale - line, w, h: line };
+    const label = rect(w);
     if (!free(label, index)) return;
     occupied.push(label);
     tensors.set(node.id, w / scale);

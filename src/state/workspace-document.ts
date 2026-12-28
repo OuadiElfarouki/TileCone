@@ -12,6 +12,18 @@ export type WorkspaceDocument = {
 
 export const MAX_WORKSPACE_BYTES = 4 * 1024 * 1024;
 
+/** A .tc file carries only DSL. The restore transaction chooses its first output
+ * after the worker has compiled and laid out the graph. */
+export function sourceWorkspace(dsl: string): WorkspaceRestore {
+  if (dsl.length > MAX_WORKSPACE_BYTES || new TextEncoder().encode(dsl).byteLength > MAX_WORKSPACE_BYTES)
+    throw new Error("Source files cannot exceed 4 MB.");
+  if (!dsl.trim()) throw new Error("This source file is empty.");
+  return {
+    dsl, parts: null, startOnOutput: true, direction: "backward",
+    gridTile: null, snapToGrid: true, axisMode: "numeric",
+  };
+}
+
 export function workspaceDocument(state: State): WorkspaceDocument {
   return {
     format: "tilecone-workspace", version: 1,

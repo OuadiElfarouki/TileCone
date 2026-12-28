@@ -1,7 +1,7 @@
 # tilecone for Python
 
-Translates one call of a small PyTorch computation into TileCone DSL, to paste into the TileCone
-editor. It is optional: the web app does not need Python.
+Translate one call of a small PyTorch computation into TileCone DSL. Open the saved file in
+TileCone or paste its text into the editor. The web app runs without Python.
 
 ```python
 import torch, tilecone
@@ -23,6 +23,9 @@ matmul_1 = matmul(x, w1)
 relu_1 = relu(matmul_1)
 matmul_2 = matmul(relu_1, w2)
 ```
+
+In TileCone, **open** takes the saved `.tc` file and shows the graph with a tile on its output. Nothing
+is uploaded, and the app needs no Python.
 
 `capture` takes a `torch.nn.Module` or a Python function, and a tuple of tensors to call it with. A
 module's registered parameters become `Parameter` declarations. Capture runs your Python code, so use
@@ -87,6 +90,14 @@ no partial program. `split`, `chunk`, `cat` and `nn.MultiheadAttention` are not 
 
 A function that writes Python state outliving the call, such as a counter, is rejected. One that only
 reads such state, for example a flag, is captured along the branch it took.
+
+## Why strict capture?
+
+TileCone uses `torch.export.export(..., strict=True)` and reads the graph before decomposition.
+The signature identifies parameters, buffers and user inputs. Operator overloads and schemas
+let the translator check arguments and reject writes that decomposition can hide. In the capture
+study, FX shape propagation ran the function on real values and sometimes changed caller state.
+A failed strict capture therefore stops without retrying through FX.
 
 ## Development
 

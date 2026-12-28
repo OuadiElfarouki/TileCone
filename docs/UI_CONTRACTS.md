@@ -1009,6 +1009,19 @@ restores the graph **and the text as written**, comment included.
 effect lands in the source panel, which may be collapsed to a rail where none of it is visible. An
 edit that discards hand-written work with no visible trace and no way back is not a feature.
 
+### H5 · A source file opens on its output
+**Do.** With the Plan view open, **open** `tests/fixtures/pytorch/multi_head.tc`, then reload. Open a file with a
+misspelled function, one of blanks only, one that is not UTF-8 and one over 4 MB, then a valid one. Open the
+attention file again and type in the source before it has been read.
+**Expect.** The file's source is in the editor and on the canvas, folded, with one tile on the output and the
+Dependencies view open. On a folded graph, or one that fits below 75%, that tile covers at least a quarter of
+each drawn axis, and so does the output offered by **or start from** in the empty panel. Reload brings back
+the same tile. Each bad file names its reason and changes nothing: graph, draft and tiles stay as they were,
+and the next file opens. Typing during the read cancels the open and keeps the typed draft.
+**Why.** An exported file is the way from Python to the app, and its first view should already answer a
+question. A single lattice tile of a large output is too small to see at the fitted scale. A file that half
+opens, or that replaces an unrun draft, loses work.
+
 ---
 
 ## I. Chrome
@@ -1203,7 +1216,9 @@ part's hue and fade with focus/visibility. Whole-canvas selections keep the card
 around 60% and 40%. Drag a card close above another and inspect the lower card's name, and watch
 the operator labels between the cards.
 **Expect.** Tensor names enlarge to 10 screen pixels where the scene has room, down to 20% zoom;
-below that they shrink with the graph rather than growing against it, and vanish once unreadable. Long names truncate
+below that they shrink with the graph rather than growing against it, and vanish once unreadable.
+A name may use free space beside its card even if the shape cannot fit. At 1280×800 check that
+the three `permute_dims` cards for Q, K and V retain their distinct suffixes. Longer names truncate
 with an ellipsis and retain their full tooltip. Crowded names stay small instead of covering
 another node. Operator labels get the same enlargement and may extend past their node box, since
 the box is sized for the label at 100%; they sit across the node, or in the gap above or below it,
@@ -1211,7 +1226,8 @@ and are dropped rather than drawn over a neighbour; a dropped operator label lea
 rather than showing its 100% text, except that a folded operation shows its count alone where that fits. Tensor names win any contest for the same
 space. Where there is room for a second line, the
 shape is under the name, and the two may be wider than the card; switching between names and sizes moves
-neither. `≈` follows the enlarged name, and the count of a reuse shading takes the place of the shape. The line naming hidden axes gives way to them once it is too small to read. Tile and role return at 75%. The canvas and graph layout do not move merely to enlarge
+neither. Where the shape finds no room, the name alone may still be wider than the card, so that `permute_dims_1`
+and `permute_dims_2` stay apart. `≈` follows the enlarged name, and the count of a reuse shading takes the place of the shape. The line naming hidden axes gives way to them once it is too small to read. Tile and role return at 75%. The canvas and graph layout do not move merely to enlarge
 labels.
 **Why.** Readability must not weaken the collision contract or make zoom change graph structure. A
 dense graph at its fitted scale has no free space for operator labels at all - around 20% they are

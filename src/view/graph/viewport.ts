@@ -145,3 +145,10 @@ export function isBackgroundClick(
 ): boolean {
   return Math.hypot(release.clientX - press.x0, release.clientY - press.y0) <= CLICK_SLOP_PX;
 }
+
+/** Use the same reference canvas for structural layout and the initial output tile.
+ * At 1440×900 with both panels open this is the area between the bars. */
+export const referenceFit = ({ width, height }: { width: number; height: number }): number =>
+  fittedTransform({ left: 0, top: 0, width, height }, { width: 810, height: 781 }).k;
+
+export const READABLE_FIT = 0.75;

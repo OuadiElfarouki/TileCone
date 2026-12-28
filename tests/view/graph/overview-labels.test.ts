@@ -113,6 +113,12 @@ describe("shapes under overview names", () => {
     expect(tensors.get("A")!).toBeGreaterThan(120);
   });
 
+  it("keeps the identifying suffix when only the shape is too wide", () => {
+    const { tensors, shapes } = label([withAxes("A", 0, 0), card("B", 220, 0)], 0.34);
+    expect(shapes.has("A")).toBe(false);
+    expect(tensors.get("A")! * 0.34).toBeGreaterThan(90);
+  });
+
   it("falls back to the name alone beside a neighbour", () => {
     const { tensors, shapes } = label([withAxes("A", 0, 0), card("B", 130, 0)], 0.34);
     expect(shapes.has("A")).toBe(false);
