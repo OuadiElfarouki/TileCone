@@ -164,13 +164,14 @@ restored the view.
 
 **Hint:** "There is a control beside run."
 
-## Optional PyTorch journey — attention
+## Optional PyTorch journey: Attention
 
-Run separately from the five 1.0 journeys. With [the Python dependencies](../python/README.md)
-installed, prepare a file from the repository root before the session.
+Run separately from the five 1.0 journeys. After `uv sync --project python`
+(see [the Python package](../python/README.md#development)), prepare a file from the repository
+root before the session.
 
 ```sh
-PYTHONPATH=python/src:python/tests python - <<'PYTHON'
+PYTHONPATH=python/tests uv run --project python python - <<'PYTHON'
 import torch, tilecone
 from fixtures import MultiHead
 
