@@ -10,6 +10,7 @@ import { Box, Region } from "../core/region";
 import { CompilerDiagnostic } from "../parse/compiler";
 import { BaseGraphLayout, Arrangement } from "../view/graph/graph-scene";
 import { NodeOffset, NodeOffsets } from "../view/graph/node-layout";
+import type { OperationGroup } from "../view/operation-groups";
 import { AxisMode } from "../view/tensor/shape-label";
 import { ViewCfg } from "../view/tensor/tensor-view";
 import type { GridTile } from "../view/tensor/tiling";
@@ -94,6 +95,7 @@ export type WorkspaceRestore = {
   startOnOutput?: boolean;
   /** An unrun (possibly invalid) draft restored beside the last built source. */
   draftText?: string;
+  operationGroups?: readonly OperationGroup[];
   hiddenBoxes?: number[];
   analysisGroup?: string | null;
   pinnedBox?: number | null;
@@ -156,6 +158,7 @@ export type State = {
    * that placement. The canvas still shows a folded tensor that has a tile or that
    * the plan is about, without changing this. */
   arrangement: Arrangement | null;
+  operationGroups: readonly OperationGroup[];
   /** Worker-side identity of `resolved`, used by later plan analysis requests. */
   workerGraphId: number | null;
   compiling: boolean;
@@ -470,6 +473,10 @@ export type State = {
   setSelection: (tensorId: string, region: Region, compose?: Compose) => void;
   clearSelection: () => void;
   undoWorkspace: () => void;
+  createOperationGroup: (nodeIds: readonly string[], name: string) => void;
+  renameOperationGroup: (firstNodeId: string, name: string) => void;
+  toggleOperationGroup: (firstNodeId: string) => void;
+  ungroupOperations: (firstNodeId: string) => void;
   /** Move the whole selection along one axis, clamped to the tensor.
    * `record` false appends no undo entry : used for auto-repeat, so holding an
    * arrow key is one undo step rather than forty. */

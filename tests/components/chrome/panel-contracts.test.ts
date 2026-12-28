@@ -73,6 +73,29 @@ describe("panel accessibility contracts", () => {
     expect(open).toContain('aria-valuenow="330"');
   });
 
+  it("lists a group's members together and offers no grouping for one operation", () => {
+    const single = renderToStaticMarkup(createElement(SidePanel));
+    expect(single).toContain('class="operation-row');
+    expect(single).not.toContain("Ctrl/Cmd-click");
+    expect(single).not.toContain("aria-keyshortcuts=\"Control+Enter");
+
+    S().applyDSL("X = Tensor(8)\nA = relu(X)\nB = relu(X)\nC = relu(A)\n");
+    const ids = (names: string[]) => S().resolved!.topo
+      .filter((node) => names.includes(S().resolved!.tensors[node.outputs[0]].name)).map((node) => node.id);
+    S().createOperationGroup(ids(["A", "C"]), "Group 1");
+    expect(S().operationGroups).toHaveLength(1);
+    const html = renderToStaticMarkup(createElement(SidePanel));
+    expect(html).toContain("Shift-click to select a range");
+    // Rows stay plain buttons: marking is a description, not a pressed state.
+    expect(html).not.toContain("aria-pressed");
+    expect(html).toContain('aria-keyshortcuts="Control+Enter Meta+Enter Shift+F10"');
+    // C follows A inside the group, ahead of B, which the topological order puts between them.
+    const at = (name: string) => html.indexOf(`<code>${name} = relu(`);
+    expect(at("A")).toBeGreaterThan(html.indexOf("<strong>Group 1</strong>"));
+    expect(at("A")).toBeLessThan(at("C"));
+    expect(at("C")).toBeLessThan(at("B"));
+  });
+
   it("marks the shortcut sheet as modal", () => {
     const html = renderToStaticMarkup(createElement(ShortcutsDialog, {
       open: true,

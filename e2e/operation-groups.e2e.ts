@@ -1,0 +1,105 @@
+import type { Page } from "@playwright/test";
+import { EXAMPLES } from "../src/examples";
+import { act, expect, snapshot, test } from "./fixtures";
+
+type Groups = { name: string; nodeIds: string[]; collapsed: boolean }[];
+const store = (page: Page) => page.evaluate(() => {
+  const s = (window as unknown as { __TILECONE__: { getState(): { operationGroups: Groups; selectedOp: string | null } } })
+    .__TILECONE__.getState();
+  return JSON.parse(JSON.stringify({ groups: s.operationGroups, selectedOp: s.selectedOp })) as
+    { groups: Groups; selectedOp: string | null };
+});
+
+const list = (page: Page) => page.locator(".operation-list");
+const row = (page: Page, id: string) => list(page).locator(`.operation-row[data-node-id="${id}"]`);
+const marked = (page: Page) => list(page).locator(".operation-row.range-selected");
+const menu = (page: Page) => page.getByRole("menu", { name: "operation options" });
+const item = (page: Page, name: string) => menu(page).getByRole("menuitem", { name, exact: true });
+
+test("operations marked with Ctrl-click form a named group that undo and Escape treat correctly", async ({ page }) => {
+  await act(page, "loadExampleAsync", EXAMPLES.findIndex((e) => e.name === "Multi-head attention"));
+  await expect.poll(async () => (await snapshot(page)).draftText).toContain("H = 4");
+  await page.locator("details.operations-section > summary").click();
+  await expect(row(page, "einsum_Qp")).toBeVisible();
+
+  // As in file managers, a plain click chooses a row and the Ctrl-clicks after it
+  // add to that row: click Qp, Ctrl-click Q4 and Qh, and the Q projection is marked.
+  await row(page, "einsum_Qp").click();
+  await expect.poll(async () => (await store(page)).selectedOp).toBe("einsum_Qp");
+  await expect(marked(page)).toHaveCount(0);
+  for (const id of ["reshape_Q4", "permute_dims_Qh"])
+    await row(page, id).click({ modifiers: ["ControlOrMeta"] });
+  await expect(marked(page)).toHaveCount(3);
+  await expect(row(page, "einsum_Qp")).toHaveAttribute("aria-description", "marked for grouping");
+  await expect(row(page, "einsum_Scores")).not.toHaveAttribute("aria-description", /.*/);
+
+  // Group: the header opens for renaming with the default name.
+  const history = (await snapshot(page)).history;
+  await row(page, "reshape_Q4").click({ button: "right" });
+  await expect(item(page, "Group")).not.toHaveAttribute("aria-disabled", /.*/);
+  await expect(item(page, "Ungroup")).toHaveAttribute("aria-disabled", "true");
+  await item(page, "Group").click();
+  const name = list(page).getByLabel("Group name");
+  await expect(name).toBeFocused();
+  await expect(name).toHaveValue("Group 1");
+  await name.fill("Q projection");
+  await name.press("Enter");
+  const header = list(page).locator(".operation-group-toggle", { hasText: "Q projection" });
+  await expect(header).toBeFocused();
+  await expect(header).toHaveAttribute("aria-expanded", "true");
+  await expect(marked(page)).toHaveCount(0);
+  // One entry from creating the group and one from renaming it, the blur after Enter adding none.
+  await expect.poll(async () => (await snapshot(page)).history).toBe(history + 2);
+  expect((await store(page)).groups).toEqual([
+    { name: "Q projection", nodeIds: ["einsum_Qp", "reshape_Q4", "permute_dims_Qh"], collapsed: false },
+  ]);
+
+  // Collapsing is not an edit, and undoing the rename keeps the group collapsed.
+  await header.click();
+  await expect(row(page, "einsum_Qp")).toHaveCount(0);
+  expect((await snapshot(page)).history).toBe(history + 2);
+  await page.keyboard.press("Control+z");
+  await expect.poll(async () => (await store(page)).groups).toEqual([
+    { name: "Group 1", nodeIds: ["einsum_Qp", "reshape_Q4", "permute_dims_Qh"], collapsed: true },
+  ]);
+  const restored = list(page).locator(".operation-group-toggle", { hasText: "Group 1" });
+  await expect(restored).toHaveAttribute("aria-expanded", "false");
+  await restored.click();
+  await expect(row(page, "einsum_Qp")).toBeVisible();
+  await page.keyboard.press("Control+z");
+  await expect.poll(async () => (await store(page)).groups).toEqual([]);
+
+  // Qp and Scores are linked only through Q4 and Qh, so they cannot form a group.
+  await row(page, "einsum_Qp").click({ modifiers: ["ControlOrMeta"] });
+  await row(page, "einsum_Scores").click({ modifiers: ["ControlOrMeta"] });
+  await row(page, "einsum_Scores").click({ button: "right" });
+  await expect(item(page, "Group")).toHaveAttribute("aria-disabled", "true");
+  const info = menu(page).locator(".options-info");
+  await expect(info).toContainText("Q4");
+  await expect(info).toContainText("Qh");
+  await page.keyboard.press("Escape");
+  await expect(menu(page)).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(marked(page)).toHaveCount(0);
+
+  // Shift-click marks every visible row from the anchor to the clicked one.
+  await row(page, "einsum_Kp").click({ modifiers: ["ControlOrMeta"] });
+  await row(page, "permute_dims_Kh").click({ modifiers: ["Shift"] });
+  const order = await list(page).locator(".operation-row").evaluateAll((rows) => rows.map((r) => (r as HTMLElement).dataset.nodeId ?? ""));
+  const from = order.indexOf("einsum_Kp");
+  const to = order.indexOf("permute_dims_Kh");
+  const range = order.slice(Math.min(from, to), Math.max(from, to) + 1);
+  expect(range.length).toBeGreaterThan(2);
+  await expect(marked(page)).toHaveCount(range.length);
+  for (const id of range) await expect(row(page, id)).toHaveClass(/range-selected/);
+
+  // Escape closes the menu first, then clears the marks, and leaves the probed operation.
+  await row(page, "einsum_Kp").click({ button: "right" });
+  await expect(menu(page)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(menu(page)).toHaveCount(0);
+  await expect(marked(page)).toHaveCount(range.length);
+  await page.keyboard.press("Escape");
+  await expect(marked(page)).toHaveCount(0);
+  expect((await store(page)).selectedOp).toBe("einsum_Qp");
+});

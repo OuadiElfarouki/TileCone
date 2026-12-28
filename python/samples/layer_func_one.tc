@@ -1,0 +1,7 @@
+# Captured from one PyTorch call. Shapes and Python branches are those of that call.
+x = Tensor(3, 5, dtype=float32)
+w1 = Tensor(5, 7, dtype=float32)
+w2 = Tensor(7, 2, dtype=float32)
+matmul_1 = matmul(x, w1)
+relu_1 = relu(matmul_1)
+matmul_2 = matmul(relu_1, w2)

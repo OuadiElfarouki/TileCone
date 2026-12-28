@@ -1,5 +1,8 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useDismiss } from "../hooks/useDismiss";
+import { OptionsMenu, useOptionsMenu } from "./OptionsMenu";
+import { nextGroupName, operationGroupSelection, operationListOrder } from "../../view/operation-groups";
+import type { MenuSpec } from "../../view/menu";
 import { fromBox } from "../../core/region";
 import { EXAMPLES, exampleGroups, listedName } from "../../examples";
 import { canvasTile } from "../../view/tensor/axis-grid";
@@ -296,6 +299,67 @@ function Operations(): React.ReactElement {
   const perBox = useStore((s) => s.perBox);
   const hiddenBoxes = useStore((s) => s.hiddenBoxes);
   const setSelection = useStore((s) => s.setSelection);
+  const groups = useStore((s) => s.operationGroups);
+  const createGroup = useStore((s) => s.createOperationGroup);
+  const renameGroup = useStore((s) => s.renameOperationGroup);
+  const toggleGroup = useStore((s) => s.toggleOperationGroup);
+  const ungroup = useStore((s) => s.ungroupOperations);
+  const [selectedIds, setSelectedIds] = useState<readonly string[]>([]);
+  const [menuIds, setMenuIds] = useState<readonly string[]>([]);
+  /** The group whose name is being edited in its header, by its first member. */
+  const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null);
+  /** The last row clicked, where a Shift-click range starts. */
+  const anchor = useRef<string | null>(null);
+  // The row last chosen by a plain click, until a Ctrl/Cmd-click takes it in.
+  const clicked = useRef<string | null>(null);
+  /* Enter and Escape end the edit before the input loses focus, and the blur
+     that follows must not save a second time or undo the cancel. */
+  const renameEnded = useRef(false);
+  const list = useRef<HTMLDivElement>(null);
+  const groupHeaders = useRef(new Map<string, HTMLButtonElement>());
+  const menu = useOptionsMenu(interactive);
+
+  useEffect(() => {
+    setSelectedIds([]);
+    setMenuIds([]);
+    setRenaming(null);
+    anchor.current = null;
+    clicked.current = null;
+  }, [resolved, interactive]);
+  // The menu's ids only describe the open menu; dropping them on close keeps a
+  // stale selection from being checked on every later render.
+  useEffect(() => {
+    if (!menu.anchor) setMenuIds([]);
+  }, [menu.anchor]);
+
+  /* Groups are listed as blocks, which can move members away from their
+     topological neighbours. The store keeps only groups that can all be shown as
+     blocks; should that fail, the list falls back to topological order without
+     groups rather than showing a group split. Both results are memoized because
+     the list re-renders on every probe and cone change, which leave them alone. */
+  const entries = useMemo(() => resolved
+    ? operationListOrder(resolved, groups) ?? resolved.topo.map((node) => ({ kind: "operation" as const, node }))
+    : [], [resolved, groups]);
+  const candidate = useMemo(() => resolved
+    ? operationGroupSelection(resolved, groups, menuIds)
+    : { nodeIds: [], reason: null }, [resolved, groups, menuIds]);
+
+  const focusHeader = (id: string) => requestAnimationFrame(() => groupHeaders.current.get(id)?.focus());
+  const focusRow = (id: string) => requestAnimationFrame(() =>
+    [...(list.current?.querySelectorAll<HTMLButtonElement>(".operation-row") ?? [])]
+      .find((row) => row.dataset.nodeId === id)?.focus());
+  const startRename = (id: string, name: string) => {
+    renameEnded.current = false;
+    setRenaming({ id, name });
+  };
+  const endRename = (save: boolean, refocus: boolean) => {
+    if (!renaming || renameEnded.current) return;
+    renameEnded.current = true;
+    // The store ignores an empty name, which keeps the old one.
+    if (save) renameGroup(renaming.id, renaming.name);
+    setRenaming(null);
+    if (refocus) focusHeader(renaming.id);
+  };
 
   if (!resolved) return <p className="hint">no graph</p>;
   if (!interactive) return <p className="hint">Run the source to load operations.</p>;
@@ -303,6 +367,56 @@ function Operations(): React.ReactElement {
   /* The same set the canvas lights, so hiding a cone dims its operations here
      too rather than leaving the list on the union of both directions. */
   const involved = involvedTensorIds(selection, backwardRes, forwardRes, perBox, hiddenBoxes, direction);
+  // A single operation cannot form a group, so the list offers no grouping at all.
+  const groupable = resolved.topo.length >= 2;
+  // The rows a Shift-click range runs over: what the reader sees, in that order.
+  const visibleIds = entries.flatMap((entry) =>
+    entry.kind === "operation" ? [entry.node.id] : entry.group.collapsed ? [] : entry.nodes.map((node) => node.id));
+  const selectedGroup = menuIds.length
+    ? groups.find((group) => menuIds.every((id) => group.nodeIds.includes(id)))
+    : undefined;
+  const groupReason = candidate.reason;
+  /* Right-clicking a group header selects exactly that group. The disabled Group
+     item's title is enough there; the info line is kept for selections the reader
+     built and could change. */
+  const wholeGroup = !!selectedGroup && selectedGroup.nodeIds.length === new Set(menuIds).size;
+  type GroupAction = "group" | "rename" | "ungroup";
+  const menuSpec: MenuSpec<GroupAction> = [
+    { kind: "action", id: "group", label: "Group", disabled: !!groupReason,
+      title: groupReason ?? "Group the selected operations" },
+    { kind: "action", id: "rename", label: "Rename group", disabled: !selectedGroup,
+      title: selectedGroup ? "Rename this group" : "Select operations from one group" },
+    { kind: "action", id: "ungroup", label: "Ungroup", disabled: !selectedGroup,
+      title: selectedGroup ? "Ungroup these operations" : "Select operations from one group" },
+    ...(groupReason && !wholeGroup ? [{ kind: "info" as const, label: groupReason, title: groupReason }] : []),
+  ];
+  const openMenu = (event: React.MouseEvent<HTMLElement>, ids: readonly string[]) => {
+    // Right-click does not consistently focus the target. Make Escape return to
+    // the operation whose menu was opened on both pointer and keyboard paths.
+    event.currentTarget.focus({ preventScroll: true });
+    setMenuIds(ids);
+    setRenaming(null);
+    menu.onContextMenu(event);
+  };
+  /* As in file managers and layer panels, the row a plain click chose is part of
+     the selection that the next Ctrl/Cmd-click starts: click one row, Ctrl-click
+     another, and both are marked. A plain click alone probes and marks nothing,
+     so single clicks leave no marks behind. */
+  const toggleMarked = (id: string) => {
+    const seed = clicked.current;
+    clicked.current = null;
+    setSelectedIds((previous) => {
+      if (previous.includes(id)) return previous.filter((item) => item !== id);
+      if (!previous.length && seed !== null && seed !== id && visibleIds.includes(seed)) return [seed, id];
+      return [...previous, id];
+    });
+  };
+  const selectRange = (id: string, add: boolean) => {
+    const from = anchor.current === null ? -1 : visibleIds.indexOf(anchor.current);
+    const to = visibleIds.indexOf(id);
+    const range = from < 0 ? [id] : visibleIds.slice(Math.min(from, to), Math.max(from, to) + 1);
+    setSelectedIds((previous) => add ? [...previous, ...range.filter((item) => !previous.includes(item))] : range);
+  };
 
   // The row names an operation, so the viewport goes to the operator. The
   // starter tile still lands on its first output, which is where a cone has to
@@ -328,36 +442,143 @@ function Operations(): React.ReactElement {
     );
   };
 
+  const row = (node: typeof resolved.topo[number], indented = false) => {
+    const outputs = node.outputs.map((id) => resolved.tensors[id]);
+    const hot = [...node.inputs, ...node.outputs].some((id) => involved.has(id));
+    const inputs = node.inputs.map((id) => resolved.tensors[id].name);
+    // A slice is written as a subscript, so it is listed as one.
+    const call = node.op === SUBSCRIPT_OP ? `${inputs[0]}[…]` : `${opLabel(node)}(${withNumbers(node.attrs.numbers, inputs).join(", ")})`;
+    const signature = `${outputs.map((t) => t.name).join(", ")} = ${call}`;
+    const meta = outputs.map((t) => `[${t.resolved.join(" × ")}] ${t.dtype}`).join(" · ");
+    const marked = selectedIds.includes(node.id);
+    const grouping = groupable ? "\nCtrl/Cmd-click to select for grouping, Shift-click to select a range" : "";
+    return (
+      <button
+        key={node.id}
+        data-node-id={node.id}
+        className={`operation-row${involved.size ? (hot ? " hot" : " dim") : ""}${
+          node.id === selectedOp ? " selected" : ""
+        }${indented ? " grouped" : ""}${marked ? " range-selected" : ""}`}
+        aria-current={node.id === selectedOp || undefined}
+        /* Marking is described rather than exposed as aria-pressed, which would
+           announce every probe button as a toggle. */
+        aria-description={marked ? "marked for grouping" : undefined}
+        aria-keyshortcuts={groupable ? "Control+Enter Meta+Enter Shift+F10" : undefined}
+        title={`select a starter tile on ${outputs[0].name}${grouping}\n${JSON.stringify(node.attrs)}`}
+        onClick={(event) => {
+          if (groupable && event.shiftKey) { selectRange(node.id, event.ctrlKey || event.metaKey); return; }
+          anchor.current = node.id;
+          if (groupable && (event.ctrlKey || event.metaKey)) toggleMarked(node.id);
+          else { setSelectedIds([]); clicked.current = node.id; probe(node.id, outputs[0].id); }
+        }}
+        onKeyDown={(event) => {
+          /* Enter only: a button also activates on the keyup of Space, so a
+             Ctrl+Space here would toggle the mark and then probe the row. */
+          if (groupable && (event.ctrlKey || event.metaKey) && event.key === "Enter") {
+            event.preventDefault();
+            event.stopPropagation();
+            anchor.current = node.id;
+            toggleMarked(node.id);
+          }
+        }}
+        onContextMenu={groupable ? (event) => {
+          /* macOS turns Ctrl-click into a context menu event on the primary
+             button and sends no click, so it is handled as the Ctrl-click it was. */
+          if (event.ctrlKey && event.button === 0) {
+            event.preventDefault();
+            anchor.current = node.id;
+            toggleMarked(node.id);
+            return;
+          }
+          const ids = marked ? selectedIds : [node.id];
+          if (!marked) setSelectedIds(ids);
+          openMenu(event, ids);
+        } : undefined}
+      >
+        <i />
+        <span><code>{signature}</code><small>{meta}</small></span>
+      </button>
+    );
+  };
+
   return (
-    <div className="operation-list">
-      {resolved.topo.map((node) => {
-        const outputs = node.outputs.map((id) => resolved.tensors[id]);
-        const hot = [...node.inputs, ...node.outputs].some((id) => involved.has(id));
-        const inputs = node.inputs.map((id) => resolved.tensors[id].name);
-        // A slice is written as a subscript, so it is listed as one.
-        const call = node.op === SUBSCRIPT_OP ? `${inputs[0]}[…]` : `${opLabel(node)}(${withNumbers(node.attrs.numbers, inputs).join(", ")})`;
-        const signature = `${outputs.map((t) => t.name).join(", ")} = ${call}`;
-        const meta = outputs
-          .map((t) => `[${t.resolved.join(" × ")}] ${t.dtype}`)
-          .join(" · ");
-        return (
-          <button
-            key={node.id}
-            className={`operation-row${involved.size ? (hot ? " hot" : " dim") : ""}${
-              node.id === selectedOp ? " selected" : ""
-            }`}
-            aria-current={node.id === selectedOp || undefined}
-            title={`select a starter tile on ${outputs[0].name}\n${JSON.stringify(node.attrs)}`}
-            onClick={() => probe(node.id, outputs[0].id)}
-          >
-            <i />
-            <span>
-              <code>{signature}</code>
-              <small>{meta}</small>
-            </span>
-          </button>
-        );
+    <div ref={list} className="operation-list" data-operation-group-edit={renaming !== null || selectedIds.length ? "" : undefined} onKeyDown={(event) => {
+      if (event.key !== "Escape" || !selectedIds.length) return;
+      event.preventDefault(); event.stopPropagation();
+      setSelectedIds([]);
+      clicked.current = null;
+    }}>
+      {entries.map((entry) => {
+        if (entry.kind === "operation") return row(entry.node);
+        const { group, nodes } = entry;
+        const id = group.nodeIds[0];
+        const containsSelected = group.nodeIds.includes(selectedOp ?? "");
+        const hot = nodes.some((item) => [...item.inputs, ...item.outputs].some((tensorId) => involved.has(tensorId)));
+        const caret = <span aria-hidden="true">{group.collapsed ? "▸" : "▾"}</span>;
+        return <div className={`operation-group${containsSelected ? " selected" : ""}${involved.size ? (hot ? " hot" : " dim") : ""}`} key={id}>
+          <div className="operation-group-heading">
+            {renaming?.id === id
+              ? <div className="operation-group-toggle editing">
+                  {caret}{" "}
+                  <input
+                    className="operation-group-name" aria-label="Group name" autoFocus value={renaming.name}
+                    onFocus={(event) => event.currentTarget.select()}
+                    onChange={(event) => setRenaming({ id, name: event.target.value })}
+                    onBlur={() => endRename(true, false)}
+                    onKeyDown={(event) => {
+                      if (event.key !== "Enter" && event.key !== "Escape") return;
+                      // The list's own Escape would clear the operation selection.
+                      event.preventDefault(); event.stopPropagation();
+                      endRename(event.key === "Enter", true);
+                    }} />{" "}
+                  <small>{nodes.length}</small>
+                </div>
+              : <button ref={(element) => { if (element) groupHeaders.current.set(id, element); else groupHeaders.current.delete(id); }}
+                  className="operation-group-toggle" type="button" aria-expanded={!group.collapsed}
+                  aria-keyshortcuts="Shift+F10"
+                  aria-label={`${group.collapsed ? "expand" : "collapse"} ${group.name}${containsSelected ? ", contains selected operation" : ""}`}
+                  title="Right-click for group options"
+                  onClick={() => {
+                    // Collapsing unmarks the rows it hides, since a mark the reader
+                    // cannot see would still join the next group. Expanding hides
+                    // nothing, so the marks stay.
+                    if (!group.collapsed) setSelectedIds((previous) => previous.filter((item) => !group.nodeIds.includes(item)));
+                    toggleGroup(id);
+                  }}
+                  // The menu acts on the group; the reader's marks stay as they were.
+                  onContextMenu={(event) => openMenu(event, group.nodeIds)}>
+                  {caret} <strong>{group.name}</strong> <small>{nodes.length}</small>
+                </button>}
+          </div>
+          {!group.collapsed && nodes.map((item) => row(item, true))}
+        </div>;
       })}
+      <OptionsMenu menu={menu} label="operation options" spec={menuSpec} handlers={{
+        action: {
+          group: () => {
+            const current = operationGroupSelection(resolved, groups, menuIds);
+            if (current.reason) return;
+            const name = nextGroupName(groups);
+            createGroup(current.nodeIds, name);
+            setSelectedIds([]);
+            // The group gets a default name at once; the header opens for renaming
+            // only if the store accepted it.
+            const id = current.nodeIds[0];
+            if (useStore.getState().operationGroups.some((group) => group.nodeIds[0] === id)) startRename(id, name);
+          },
+          rename: () => {
+            if (selectedGroup) startRename(selectedGroup.nodeIds[0], selectedGroup.name);
+          },
+          ungroup: () => {
+            if (!selectedGroup) return;
+            const firstId = selectedGroup.nodeIds[0];
+            ungroup(firstId);
+            setSelectedIds([]);
+            focusRow(firstId);
+          },
+        },
+        choice: {},
+      }} />
     </div>
   );
 }

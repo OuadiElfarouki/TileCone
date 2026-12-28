@@ -23,9 +23,23 @@ describe("dismissing the operation selection", () => {
     expect(useStore.getState().selectedOp).toBe("elementwise_Y");
   });
 
-  it.each([".op-node", ".operation-row"])("keeps presses inside %s", (surface) => {
+  it.each([".op-node", ".operation-row", ".operation-list", '[role="menu"][aria-label="operation options"]'])("keeps presses inside %s", (surface) => {
     const target = { closest: (selectors: string) => selectors.split(", ").includes(surface) ? {} : null };
     dismissOperationOnPointer({ target: target as unknown as EventTarget });
+    expect(useStore.getState().selectedOp).toBe("elementwise_Y");
+  });
+
+  it("keeps the selected operation while Escape cancels group editing", () => {
+    const target = { closest: (selector: string) => selector.includes("[data-operation-group-edit]") ? {} : null };
+    dismissOperationOnKey({ key: "Escape", target: target as unknown as EventTarget });
+    expect(useStore.getState().selectedOp).toBe("elementwise_Y");
+  });
+
+  it("keeps the selected operation when Escape closes the operation menu", () => {
+    const target = {
+      closest: (selector: string) => selector.includes('[role="menu"][aria-label="operation options"]') ? {} : null,
+    };
+    dismissOperationOnKey({ key: "Escape", target: target as unknown as EventTarget });
     expect(useStore.getState().selectedOp).toBe("elementwise_Y");
   });
 

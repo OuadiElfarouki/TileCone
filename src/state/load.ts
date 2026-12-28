@@ -11,6 +11,7 @@ import { EXAMPLES } from "../examples/index";
 import { BaseGraphLayout, readNodeKey } from "../view/graph/graph-scene";
 import { wholeFolds } from "../view/graph/folds";
 import { NodeOffset, NodeOffsets } from "../view/graph/node-layout";
+import { fittingOperationGroups, isOperationGroups } from "../view/operation-groups";
 import { planesOf, startingTiles } from "../view/tensor/seeds";
 import { defaultViewCfg, remapped, ViewCfg, viewCfgFits } from "../view/tensor/tensor-view";
 import { carriedAxisTiles } from "../view/tensor/axis-grid";
@@ -28,7 +29,7 @@ export function loadResolvedGraph(
   worker?: { graphId: number | null; layout: BaseGraphLayout; graphPx: number }
 ): Pick<
   State,
-  | "graph" | "resolved" | "baseLayout" | "arrangement" | "workerGraphId" | "loadError" | "diagnostics" | "selection" | "backwardRes" | "forwardRes"
+  | "graph" | "resolved" | "baseLayout" | "arrangement" | "operationGroups" | "workerGraphId" | "loadError" | "diagnostics" | "selection" | "backwardRes" | "forwardRes"
   | "byTensorRes"
   | "entangled"
   | "perBox" | "focusedBox" | "pinnedBox" | "editBox" | "viewCfgs" | "preview" | "graphPx"
@@ -43,6 +44,7 @@ export function loadResolvedGraph(
     resolved,
     baseLayout: worker?.layout ?? null,
     arrangement: worker ? { direction: worker.layout.direction, folded: worker.layout.folded } : null,
+    operationGroups: [],
     workerGraphId: worker?.graphId ?? null,
     loadError: null,
     diagnostics: [],
@@ -151,16 +153,22 @@ export function installedDSLState(
   graph: Graph,
   resolved: ResolvedGraph,
   worker?: { graphId: number; layout: BaseGraphLayout; graphPx: number },
-  previous?: Pick<State, "graph" | "viewCfgs" | "axisTiles" | "dslText" | "arrangement">,
+  previous?: Pick<State, "graph" | "viewCfgs" | "axisTiles" | "dslText" | "arrangement" | "operationGroups">,
   warnings: CompilerDiagnostic[] = []
 ): Partial<State> {
   const base = loadResolvedGraph(graph, resolved, worker);
+  const sameGraph = previous?.graph && sameStructure(previous.graph, graph);
+  /* Groups belong to the graph's structure, not to the tile workspace, so they
+     survive a size-only run and a reload of the same text alike. A changed
+     structure drops them: node IDs can coincide between unrelated sources. */
+  if (sameGraph)
+    base.operationGroups = fittingOperationGroups(resolved, previous.operationGroups);
   /* A run that changed only sizes keeps the workspace the reader arranged:
      each card's view and the grid here, and the placement of every node, which the canvas
      carries over once it has the new layout to measure against. The selection
      and the plan are still reset - their coordinates belong to the old sizes.
      Building the very text already built is a reload, and starts fresh. */
-  if (previous?.graph && previous.dslText !== text && sameStructure(previous.graph, graph)) {
+  if (sameGraph && previous.dslText !== text) {
     for (const t of Object.values(resolved.tensors))
       base.viewCfgs[t.id] = carriedViewCfg(t.resolved, previous.viewCfgs[t.id]);
     base.axisTiles = carriedAxisTiles(resolved, previous.axisTiles);
@@ -243,6 +251,7 @@ export function experimentWorkspace(
 export const validWorkspaceFields = (workspace: WorkspaceRestore): boolean =>
   ["none", "backward", "forward", "both"].includes(workspace.direction) &&
   (workspace.showEntangled === undefined || typeof workspace.showEntangled === "boolean") &&
+  (workspace.operationGroups === undefined || isOperationGroups(workspace.operationGroups)) &&
   isGridTile(workspace.gridTile) &&
   typeof workspace.snapToGrid === "boolean" &&
   ["symbolic", "numeric"].includes(workspace.axisMode);
@@ -258,6 +267,17 @@ export function restoredWorkspaceState(
   restoredPlan?: PlanRestoreArtifact
 ): Partial<State> {
   const base = loadResolvedGraph(graph, resolved, worker);
+  let groupNotice: string | null = null;
+  if (workspace.operationGroups) {
+    // A group is list organization: one that no longer fits the graph is left out
+    // and said so, rather than refusing the tiles and plan saved beside it.
+    const kept = fittingOperationGroups(resolved, workspace.operationGroups.map(({ name, nodeIds, collapsed }) =>
+      ({ name: name.trim(), nodeIds: [...nodeIds], collapsed })));
+    base.operationGroups = kept;
+    const dropped = workspace.operationGroups.length - kept.length;
+    if (dropped)
+      groupNotice = `${dropped} operation ${dropped === 1 ? "group no longer fits" : "groups no longer fit"} this graph and ${dropped === 1 ? "was" : "were"} left out.`;
+  }
   // Without a Worker the canvas places the graph, in the arrangement named here.
   if (!base.arrangement && workspace.arrangement)
     base.arrangement = { ...workspace.arrangement, folded: wholeFolds(resolved, workspace.arrangement.folded) };
@@ -347,6 +367,7 @@ export function restoredWorkspaceState(
   };
   return {
     ...base,
+    ...(groupNotice ? { workspaceNotice: groupNotice } : {}),
     ...plan,
     keptPlans: restoredKeptPlans(resolved, workspace.keptTilings ?? [], restored.reports, workspace.keptSteps, workspace.keptLinks),
     selectedOp: operationForTensor(

@@ -8,14 +8,15 @@ import { useStore } from "../../state/store";
  * canvas decides at release (`GraphView`). A press on a card still lets go. */
 export function dismissOperationOnPointer(event: Pick<PointerEvent, "target">): void {
   const target = event.target as Element | null;
-  if (target?.closest?.(".op-node, .operation-row")) return;
+  if (target?.closest?.('.op-node, .operation-row, .operation-list, [role="menu"][aria-label="operation options"]')) return;
   if (target?.closest?.(".graph-canvas") && !target.closest(".card-slot")) return;
   const state = useStore.getState();
   if (state.selectedOp !== null) state.setSelectedOp(null);
 }
 
-export function dismissOperationOnKey(event: Pick<KeyboardEvent, "key">): void {
+export function dismissOperationOnKey(event: Pick<KeyboardEvent, "key"> & Partial<Pick<KeyboardEvent, "target">>): void {
   if (event.key !== "Escape") return;
+  if ((event.target as Element | null)?.closest?.('[data-operation-group-edit], [role="menu"][aria-label="operation options"]')) return;
   const state = useStore.getState();
   if (state.selectedOp !== null) state.setSelectedOp(null);
 }
