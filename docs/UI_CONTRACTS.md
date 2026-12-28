@@ -622,9 +622,13 @@ in between (`Q4, Qh` for `Qp` with `Scores`) or calling the selection independen
 "Group N" with the name ready to edit. **Ungroup** and **Rename group** are available on a
 group header or a selection within one group. Escape closes the menu or the name field and
 returns focus to its trigger. Children are indented and retain the operation-row probe from E7.
-A collapsed group indicates that it contains the selected operation. Undo reverts creating,
+A collapsed group indicates that it contains the selected operation. Choosing an operation
+on the canvas, or by a tile, expands its collapsed group and scrolls its row into view in the
+panel without scrolling the page; collapsing that group again keeps it collapsed. Undo reverts creating,
 renaming and ungrouping but not expanding or collapsing, and preserves the active probe and
-plan. Saving and reopening restores names, members and disclosure. With fewer than two
+plan. Saving and reopening restores names, members and disclosure. Substituting `softmax`
+with its primitive subgraph, or editing the source, keeps every group that still fits and
+names any it removed; loading another example starts without groups. With fewer than two
 operations no grouping is offered.
 
 **Why.** Readers can find a named stage in a long listing and expand it to inspect the
@@ -632,7 +636,9 @@ individual operations. Seeding the selection from the plain-clicked row matches 
 list selections; marking on every plain click would leave a mark behind each probe. The rule
 follows the graph rather than list position because the
 topological order interleaves independent branches, so a stage such as one projection is
-rarely a run of consecutive rows. Disclosure is how the list is read, so undo leaves it alone.
+rarely a run of consecutive rows. Disclosure is how the list is read, so undo leaves it alone. A layers panel reveals a layer
+picked on the canvas; revealing only on a change of operation leaves the reader free to
+collapse the group again.
 
 ### E12 · A graph too long to read is drawn folded, and says so
 **Do.** Load **Multi-head attention**, then **Reshape trap**. In the first, press `+2` on an operation, undo, and

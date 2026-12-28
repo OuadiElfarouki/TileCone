@@ -11,7 +11,7 @@ import { EXAMPLES } from "../examples/index";
 import { BaseGraphLayout, readNodeKey } from "../view/graph/graph-scene";
 import { wholeFolds } from "../view/graph/folds";
 import { NodeOffset, NodeOffsets } from "../view/graph/node-layout";
-import { fittingOperationGroups, isOperationGroups } from "../view/operation-groups";
+import { fittingOperationGroups, isOperationGroups, type OperationGroup } from "../view/operation-groups";
 import { planesOf, startingTiles } from "../view/tensor/seeds";
 import { defaultViewCfg, remapped, ViewCfg, viewCfgFits } from "../view/tensor/tensor-view";
 import { carriedAxisTiles } from "../view/tensor/axis-grid";
@@ -146,6 +146,29 @@ export function carriedViewCfg(shape: number[], previous: ViewCfg | undefined): 
   return viewCfgFits(shape, cfg) ? cfg : viewCfgFits(shape, sliced) ? sliced : defaultViewCfg(shape);
 }
 
+/** The groups that still fit a rebuilt graph, and a notice naming those removed. */
+export function carriedOperationGroups(
+  resolved: ResolvedGraph, groups: readonly OperationGroup[]
+): { operationGroups: readonly OperationGroup[]; notice: string | null } {
+  const operationGroups = fittingOperationGroups(resolved, groups);
+  // Each kept group accounts for one original, so a repeated group is reported too.
+  const unmatched = [...operationGroups];
+  const removed = groups.filter((group) => {
+    const index = unmatched.findIndex((kept) => kept.name === group.name &&
+      kept.nodeIds.length === group.nodeIds.length && group.nodeIds.every((id) => kept.nodeIds.includes(id)));
+    if (index < 0) return true;
+    unmatched.splice(index, 1);
+    return false;
+  });
+  const names = removed.map((group) => `"${group.name}"`).join(", ");
+  return {
+    operationGroups,
+    notice: removed.length
+      ? `Operation ${removed.length === 1 ? "group" : "groups"} ${names} no longer ${removed.length === 1 ? "fits" : "fit"} the graph and ${removed.length === 1 ? "was" : "were"} removed.`
+      : null,
+  };
+}
+
 /** Install one successful DSL compilation. Shared by the synchronous fallback
  * and the Worker path so they cannot drift in example/default-selection rules. */
 export function installedDSLState(
@@ -158,11 +181,17 @@ export function installedDSLState(
 ): Partial<State> {
   const base = loadResolvedGraph(graph, resolved, worker);
   const sameGraph = previous?.graph && sameStructure(previous.graph, graph);
-  /* Groups belong to the graph's structure, not to the tile workspace, so they
-     survive a size-only run and a reload of the same text alike. A changed
-     structure drops them: node IDs can coincide between unrelated sources. */
-  if (sameGraph)
-    base.operationGroups = fittingOperationGroups(resolved, previous.operationGroups);
+  const exampleIndex = EXAMPLES.findIndex((example) => example.dsl === text);
+  /* Groups name operations of the reader's source, so an edit of that source
+     keeps every group that still fits and says which ones it removed. Loading an
+     example's own source starts without groups unless the structure is the same
+     (a reload): node IDs such as `einsum_Kp` recur across unrelated examples. */
+  let groupNotice: string | null = null;
+  if (previous && (sameGraph || exampleIndex < 0)) {
+    const carried = carriedOperationGroups(resolved, previous.operationGroups);
+    base.operationGroups = carried.operationGroups;
+    groupNotice = carried.notice;
+  }
   /* A run that changed only sizes keeps the workspace the reader arranged:
      each card's view and the grid here, and the placement of every node, which the canvas
      carries over once it has the new layout to measure against. The selection
@@ -176,10 +205,10 @@ export function installedDSLState(
     // Cards that stay where they are keep the arrangement they were placed in.
     base.arrangement = previous.arrangement ?? base.arrangement;
   }
-  const exampleIndex = EXAMPLES.findIndex((example) => example.dsl === text);
   const example = exampleIndex >= 0 ? EXAMPLES[exampleIndex] : null;
   const state: Partial<State> = {
     ...base,
+    ...(groupNotice ? { workspaceNotice: groupNotice } : {}),
     dslText: text,
     draftText: text,
     exampleIndex,
@@ -271,12 +300,10 @@ export function restoredWorkspaceState(
   if (workspace.operationGroups) {
     // A group is list organization: one that no longer fits the graph is left out
     // and said so, rather than refusing the tiles and plan saved beside it.
-    const kept = fittingOperationGroups(resolved, workspace.operationGroups.map(({ name, nodeIds, collapsed }) =>
+    const carried = carriedOperationGroups(resolved, workspace.operationGroups.map(({ name, nodeIds, collapsed }) =>
       ({ name: name.trim(), nodeIds: [...nodeIds], collapsed })));
-    base.operationGroups = kept;
-    const dropped = workspace.operationGroups.length - kept.length;
-    if (dropped)
-      groupNotice = `${dropped} operation ${dropped === 1 ? "group no longer fits" : "groups no longer fit"} this graph and ${dropped === 1 ? "was" : "were"} left out.`;
+    base.operationGroups = carried.operationGroups;
+    groupNotice = carried.notice;
   }
   // Without a Worker the canvas places the graph, in the arrangement named here.
   if (!base.arrangement && workspace.arrangement)

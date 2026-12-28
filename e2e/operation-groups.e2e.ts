@@ -103,3 +103,28 @@ test("operations marked with Ctrl-click form a named group that undo and Escape 
   await expect(marked(page)).toHaveCount(0);
   expect((await store(page)).selectedOp).toBe("einsum_Qp");
 });
+
+test("an operation chosen on the canvas expands its collapsed group and shows its row", async ({ page }) => {
+  await act(page, "loadExampleAsync", EXAMPLES.findIndex((e) => e.name === "Multi-head attention"));
+  await expect.poll(async () => (await snapshot(page)).draftText).toContain("H = 4");
+  await page.locator("details.operations-section > summary").click();
+  const members = ["einsum_Qp", "reshape_Q4", "permute_dims_Qh"];
+  await act(page, "createOperationGroup", members, "Q projection");
+  const header = list(page).locator(".operation-group-toggle", { hasText: "Q projection" });
+  await header.click();
+  await expect(header).toHaveAttribute("aria-expanded", "false");
+  await expect(row(page, "reshape_Q4")).toHaveCount(0);
+
+  // The canvas and tile edits choose an operation through the store's selected operation.
+  await act(page, "setSelectedOp", "reshape_Q4");
+  await expect(header).toHaveAttribute("aria-expanded", "true");
+  await expect(row(page, "reshape_Q4")).toHaveClass(/\bselected\b/);
+  await expect(row(page, "reshape_Q4")).toBeInViewport();
+
+  // Collapsing the group that holds the selected operation keeps it collapsed.
+  await header.click();
+  await expect(header).toHaveAttribute("aria-expanded", "false");
+  await page.waitForTimeout(100);
+  await expect(header).toHaveAttribute("aria-expanded", "false");
+  expect((await store(page)).selectedOp).toBe("reshape_Q4");
+});

@@ -3,6 +3,7 @@ import { useStore } from "../../src/state/store";
 import { parseWorkspaceDocument, serializeWorkspace } from "../../src/state/workspace-document";
 import { fromBox } from "../../src/core/region";
 import { operationGroupSelection } from "../../src/view/operation-groups";
+import { EXAMPLES } from "../../src/examples";
 
 const source = `N = 8
 X = Tensor(N)
@@ -107,7 +108,7 @@ describe("operation groups", () => {
       ...workspace, operationGroups: [{ name: "Independent", nodeIds: [a, b], collapsed: true }, fits],
     })).toBe(true);
     expect(state().operationGroups).toEqual([fits]);
-    expect(state().workspaceNotice).toBe("1 operation group no longer fits this graph and was left out.");
+    expect(state().workspaceNotice).toBe('Operation group "Independent" no longer fits the graph and was removed.');
   });
 
   it("round-trips names, membership, and disclosure in workspace files", () => {
@@ -117,6 +118,8 @@ describe("operation groups", () => {
     const serialized = serializeWorkspace(state());
     state().applyDSL("X = Tensor(2)\nY = relu(X)");
     expect(state().operationGroups).toEqual([]);
+    expect(state().workspaceNotice).toBe('Operation group "Scores" no longer fits the graph and was removed.');
+    useStore.setState({ workspaceNotice: null });
     expect(state().restoreWorkspace(parseWorkspaceDocument(serialized))).toBe(true);
     expect(state().operationGroups).toEqual(expected);
     expect(state().workspaceHistory).toEqual([]);
@@ -125,7 +128,7 @@ describe("operation groups", () => {
     const saved = parseWorkspaceDocument(serialized);
     expect(state().restoreWorkspace({ ...saved, operationGroups: [expected[0], expected[0]] })).toBe(true);
     expect(state().operationGroups).toEqual(expected);
-    expect(state().workspaceNotice).toContain("1 operation group no longer fits");
+    expect(state().workspaceNotice).toBe('Operation group "Scores" no longer fits the graph and was removed.');
     expect(() => parseWorkspaceDocument(serialized.replace('"collapsed": true', '"collapsed": "yes"'))).toThrow("invalid operation groups");
   });
 
@@ -137,8 +140,44 @@ describe("operation groups", () => {
     expect(state().operationGroups).toEqual(expected);
     state().expandNodeInPlace(ids[1]);
     expect(state().operationGroups).toEqual([]);
+    expect(state().workspaceNotice).toBe('Operation group "Scores" no longer fits the graph and was removed.');
     state().undoWorkspace();
     expect(state().operationGroups).toEqual(expected);
     expect(state().resolved?.topo[1].id).toBe(ids[1]);
+  });
+
+  it("keeps groups without the substituted operation through a substitution", () => {
+    const [, , c, d] = state().resolved!.topo.map(({ id }) => id);
+    state().createOperationGroup([c, d], "Tail");
+    const expected = state().operationGroups;
+    state().expandNodeInPlace(ids[1]);
+    expect(state().resolved!.topo.length).toBeGreaterThan(4);
+    expect(state().operationGroups).toEqual(expected);
+    expect(state().workspaceNotice).toBeNull();
+  });
+
+  it("keeps groups that still fit through an edit of the source, and names those removed", () => {
+    const [, , c, d] = state().resolved!.topo.map(({ id }) => id);
+    state().createOperationGroup(ids, "Scores");
+    state().createOperationGroup([c, d], "Tail");
+    state().applyDSL(`${source}E = abs(D)\n`);
+    expect(state().operationGroups.map(({ name }) => name)).toEqual(["Scores", "Tail"]);
+    expect(state().workspaceNotice).toBeNull();
+
+    state().applyDSL(source.replace("C = abs(B)\nD = exp(C)\n", "C = abs(B)\n"));
+    expect(state().operationGroups.map(({ name }) => name)).toEqual(["Scores"]);
+    expect(state().workspaceNotice).toBe('Operation group "Tail" no longer fits the graph and was removed.');
+  });
+
+  it("starts an example without groups even where its operation IDs would fit", () => {
+    const attention = EXAMPLES.find((example) => example.name === "Multi-head attention")!;
+    const decode = EXAMPLES.find((example) => example.name === "KV-cache decode step")!;
+    state().applyDSL(attention.dsl);
+    const k = ["einsum_Kp", "reshape_K4", "permute_dims_Kh"];
+    state().createOperationGroup(k, "K projection");
+    expect(state().operationGroups).toHaveLength(1);
+    state().applyDSL(decode.dsl);
+    expect(k.every((id) => state().resolved!.topo.some((node) => node.id === id))).toBe(true);
+    expect(state().operationGroups).toEqual([]);
   });
 });
