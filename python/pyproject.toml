@@ -14,6 +14,16 @@ dependencies = ["torch>=2.16,<2.17"]
 [project.optional-dependencies]
 test = ["pytest>=8"]
 
+# The exporter runs on CPU only, so torch comes from PyTorch's CPU index rather
+# than PyPI, whose Linux wheel carries CUDA and its nvidia-* dependencies.
+[tool.uv.sources]
+torch = { index = "pytorch-cpu" }
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
 [tool.hatch.build.targets.wheel]
 packages = ["src/tilecone"]
 

@@ -101,14 +101,14 @@ A failed strict capture therefore stops without retrying through FX.
 
 ## Development
 
-From the repository root, in an environment of your choice:
+The package is a [uv](https://docs.astral.sh/uv/) project. `uv.lock` pins torch from PyTorch's
+CPU index. From the repository root:
 
 ```sh
-uv pip install --extra-index-url https://download.pytorch.org/whl/cpu \
-  --index-strategy unsafe-best-match "torch==2.16.0+cpu" -e "./python[test]"
-python -m pytest python
-python python/tests/fixtures.py          # rewrite tests/fixtures/pytorch after a deliberate change
-python python/tests/fixtures.py --check  # fail if they are out of date
+uv sync --project python --extra test    # python/.venv, with tilecone installed editable
+uv run --project python pytest python
+uv run --project python python python/tests/fixtures.py          # rewrite tests/fixtures/pytorch after a deliberate change
+uv run --project python python python/tests/fixtures.py --check  # fail if they are out of date
 npx vitest run tests/pytorch             # read them with the TileCone compiler; needs no Python
 ```
 

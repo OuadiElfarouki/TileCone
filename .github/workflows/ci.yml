@@ -48,10 +48,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: astral-sh/setup-uv@v6
         with:
-          python-version: "3.12"
-      - run: pip install "torch==2.16.0+cpu" --extra-index-url https://download.pytorch.org/whl/cpu
-      - run: pip install "./python[test]"
-      - run: python -m pytest python
-      - run: python python/tests/fixtures.py --check
+          enable-cache: true
+          cache-dependency-glob: python/uv.lock
+      # --locked fails when uv.lock no longer matches pyproject.toml.
+      - run: uv sync --locked --project python --extra test
+      - run: uv run --project python pytest python
+      - run: uv run --project python python python/tests/fixtures.py --check
