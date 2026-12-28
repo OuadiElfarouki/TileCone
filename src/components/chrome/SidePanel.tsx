@@ -331,6 +331,27 @@ function Operations(): React.ReactElement {
   useEffect(() => {
     if (!menu.anchor) setMenuIds([]);
   }, [menu.anchor]);
+  /* An operation chosen elsewhere, on the canvas or by a tile, is revealed here:
+     its collapsed group expands and its row scrolls into view, as a layers panel
+     does for a layer picked on the canvas. Only a change of operation does this,
+     so collapsing the group that holds the selected operation stays collapsed. */
+  useEffect(() => {
+    if (!selectedOp) return;
+    const state = useStore.getState();
+    const group = state.operationGroups.find((item) => item.nodeIds.includes(selectedOp));
+    if (group?.collapsed) state.toggleOperationGroup(group.nodeIds[0]);
+    // Scroll the panel only, and only as far as needed: `scrollIntoView` would
+    // also scroll the page, which in the stacked layout moves the canvas away.
+    const frame = requestAnimationFrame(() => {
+      const row = list.current?.querySelector<HTMLElement>(`.operation-row[data-node-id="${CSS.escape(selectedOp)}"]`);
+      const panel = list.current?.closest<HTMLElement>(".side-panel-scroll");
+      if (!row || !panel || !row.getClientRects().length) return;
+      const box = row.getBoundingClientRect(), view = panel.getBoundingClientRect();
+      if (box.top < view.top) panel.scrollTop -= view.top - box.top;
+      else if (box.bottom > view.bottom) panel.scrollTop += Math.min(box.bottom - view.bottom, box.top - view.top);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [selectedOp]);
 
   /* Groups are listed as blocks, which can move members away from their
      topological neighbours. The store keeps only groups that can all be shown as

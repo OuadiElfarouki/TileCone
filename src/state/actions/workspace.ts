@@ -13,6 +13,7 @@ import { adoptCompiledGraph, analysisWorkerAvailable, compileInWorker, restoreIn
 import { compile } from "../compile-epoch";
 import { planEditOf, samePlanEdit, withCardScales, workspaceSnapshot, WorkspaceSnapshot } from "../history";
 import {
+  carriedOperationGroups,
   experimentWorkspace,
   installedDSLState,
   loadResolvedGraph,
@@ -333,8 +334,13 @@ export const workspaceActions = (set: SetState, get: GetState): Pick<
         warnings: CompilerDiagnostic[] = [],
         adopt?: () => void
       ) => {
+        // The other operations keep their IDs, so groups without the expanded
+        // operation stay; one that held it no longer fits and is removed.
+        const groups = carriedOperationGroups(nextResolved, state.operationGroups);
         const next = {
           ...loadResolvedGraph(nextGraph, nextResolved, worker),
+          operationGroups: groups.operationGroups,
+          ...(groups.notice ? { workspaceNotice: groups.notice } : {}),
           // Expanding an operation leaves the sizes as they were.
           axisTiles: carriedAxisTiles(nextResolved, get().axisTiles),
           diagnostics: warnings,
