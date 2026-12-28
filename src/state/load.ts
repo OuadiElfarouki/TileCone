@@ -12,6 +12,7 @@ import { BaseGraphLayout, readNodeKey } from "../view/graph/graph-scene";
 import { wholeFolds } from "../view/graph/folds";
 import { NodeOffset, NodeOffsets } from "../view/graph/node-layout";
 import { fittingOperationGroups, isOperationGroups, type OperationGroup } from "../view/operation-groups";
+import { groupNodeId, isGroupNodeId } from "../view/graph/collapse";
 import { planesOf, startingTiles } from "../view/tensor/seeds";
 import { defaultViewCfg, remapped, ViewCfg, viewCfgFits } from "../view/tensor/tensor-view";
 import { carriedAxisTiles } from "../view/tensor/axis-grid";
@@ -29,7 +30,7 @@ export function loadResolvedGraph(
   worker?: { graphId: number | null; layout: BaseGraphLayout; graphPx: number }
 ): Pick<
   State,
-  | "graph" | "resolved" | "baseLayout" | "arrangement" | "operationGroups" | "workerGraphId" | "loadError" | "diagnostics" | "selection" | "backwardRes" | "forwardRes"
+  | "graph" | "resolved" | "baseLayout" | "arrangement" | "operationGroups" | "selectedGroup" | "workerGraphId" | "loadError" | "diagnostics" | "selection" | "backwardRes" | "forwardRes"
   | "byTensorRes"
   | "entangled"
   | "perBox" | "focusedBox" | "pinnedBox" | "editBox" | "viewCfgs" | "preview" | "graphPx"
@@ -45,6 +46,7 @@ export function loadResolvedGraph(
     baseLayout: worker?.layout ?? null,
     arrangement: worker ? { direction: worker.layout.direction, folded: worker.layout.folded } : null,
     operationGroups: [],
+    selectedGroup: null,
     workerGraphId: worker?.graphId ?? null,
     loadError: null,
     diagnostics: [],
@@ -355,11 +357,16 @@ export function restoredWorkspaceState(
   if (workspace.draftText !== undefined && typeof workspace.draftText !== "string")
     throw new Error("invalid draft");
   const nodeIds = new Set(resolved.nodes.map((node) => node.id));
+  /* A collapsed group's node is moved like an operation. Its offset is kept while
+     the group exists; one left by a group that no longer does names nothing to
+     place, and as presentation alone it is dropped rather than refusing the rest. */
+  const groupNodes = new Set((base.operationGroups ?? []).map((group) => groupNodeId(group.nodeIds[0])));
   const checkedOffsets = Object.create(null) as NodeOffsets;
   for (const [key, offset] of Object.entries(workspace.nodeOffsets ?? {})) {
     const named = readNodeKey(key);
+    if (named?.kind === "op" && isGroupNodeId(named.id) && !groupNodes.has(named.id)) continue;
     const placed = named !== null &&
-      (named.kind === "tensor" ? !!resolved.tensors[named.id] : nodeIds.has(named.id));
+      (named.kind === "tensor" ? !!resolved.tensors[named.id] : nodeIds.has(named.id) || groupNodes.has(named.id));
     if (!placed ||
         !Number.isFinite(offset.dx) || !Number.isFinite(offset.dy) ||
         Math.abs(offset.dx) > MAX_NODE_OFFSET || Math.abs(offset.dy) > MAX_NODE_OFFSET)

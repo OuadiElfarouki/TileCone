@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { ResolvedGraph } from "../../core/graph";
-import type { Arrangement, BaseGraphLayout } from "../../view/graph/graph-scene";
+import type { BaseGraphLayout, DrawnArrangement } from "../../view/graph/graph-scene";
 import type { CardShapeView } from "../../view/tensor/card-size";
 import { analysisWorkerAvailable, cancelLayout, isAnalysisCancelled, layoutInWorker } from "../../state/analysis-worker-client";
 
@@ -11,8 +11,8 @@ type LayoutRequest = Parameters<typeof layoutInWorker>[0];
 const layoutHere = async ({ graph, graphPx, views, arrangement }: LayoutRequest): Promise<BaseGraphLayout> =>
   (await import("../../worker/layout-jobs")).layoutArtifact(graph, graphPx, views, arrangement);
 
-const keyOf = (arrangement: Arrangement | null): string | null =>
-  arrangement && JSON.stringify([arrangement.direction, arrangement.folded]);
+const keyOf = (arrangement: DrawnArrangement | null): string | null =>
+  arrangement && JSON.stringify({ direction: arrangement.direction, folded: arrangement.folded, collapsed: arrangement.collapsed });
 
 /** Commit only the current layout request. Keep the previous placement usable
  * while a remap runs, and isolate it from the plan/reuse worker queue. `views`
@@ -24,11 +24,12 @@ export function useGraphLayout(
   graphId: number | null,
   graphPx: number,
   views: Record<string, CardShapeView>,
-  arrangement: Arrangement | null,
+  arrangement: DrawnArrangement | null,
 ) {
   const key = keyOf(arrangement);
   const needsLayout = !!graph && (!defaultLayout || Object.keys(views).length > 0 ||
-    // Tensors were folded or shown, or a size edit kept what the new build did not choose.
+    // Tensors were folded or shown, a group collapsed or expanded, or a size edit kept
+    // what the new build did not choose.
     (key !== null && keyOf(defaultLayout) !== key));
   type Request = { graph: ResolvedGraph; views: typeof views; graphPx: number; key: string | null };
   const [completed, setCompleted] = useState<(Request & { layout: BaseGraphLayout }) | null>(null);
@@ -43,10 +44,10 @@ export function useGraphLayout(
     if (!graph || !needsLayout || settled) return;
     let live = true;
     const request = { graph, views, graphPx, key };
-    const [direction, folded] = key ? JSON.parse(key) as [Arrangement["direction"], string[]] : [];
+    const drawn = key ? JSON.parse(key) as DrawnArrangement : null;
     setFailed(null);
     const place = analysisWorkerAvailable() ? layoutInWorker : layoutHere;
-    void place({ ...request, graphId, ...(direction && folded ? { arrangement: { direction, folded } } : {}) }).then((layout) => {
+    void place({ ...request, graphId, ...(drawn ? { arrangement: drawn } : {}) }).then((layout) => {
       if (live) setCompleted({ ...request, layout });
     }).catch((error: unknown) => {
       if (!live) return;

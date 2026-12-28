@@ -7,7 +7,7 @@ import { EXAMPLES } from "../../examples/index";
 import { carriedAxisTiles } from "../../view/tensor/axis-grid";
 import { BaseGraphLayout } from "../../view/graph/graph-scene";
 import { InspectorTab } from "../../view/workspace";
-import { sameGroupEdits, withDisclosure } from "../../view/operation-groups";
+import { selectedGroupGone } from "../../view/operation-groups";
 import { recompute } from "../analysis";
 import { adoptCompiledGraph, analysisWorkerAvailable, compileInWorker, restoreInWorker } from "../analysis-worker-client";
 import { compile } from "../compile-epoch";
@@ -263,11 +263,14 @@ export const workspaceActions = (set: SetState, get: GetState): Pick<
       });
       return;
     }
-    // Group edits only affect the list. Undoing them must leave the active probe
-    // and the plan alone, including their transient focus. Disclosure is not an
-    // undo step, so it neither marks a group edit nor is reverted by one.
-    if (!sameGroupEdits(prev.operationGroups, operationGroups)) {
-      set({ operationGroups: withDisclosure(prev.operationGroups, operationGroups), workspaceHistory: workspaceHistory.slice(0, -1) });
+    // A group edit changes the list and the groups drawn collapsed, nothing else.
+    // Undoing it must leave the active probe and the plan alone, including their
+    // transient focus.
+    if (prev.operationGroups !== operationGroups) {
+      set({
+        operationGroups: prev.operationGroups, workspaceHistory: workspaceHistory.slice(0, -1),
+        ...(selectedGroupGone(get().selectedGroup, prev.operationGroups) ? { selectedGroup: null } : {}),
+      });
       return;
     }
     set({

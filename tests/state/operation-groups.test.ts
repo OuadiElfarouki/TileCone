@@ -34,14 +34,15 @@ describe("operation groups", () => {
     state().toggleOperationGroup(ids[0]);
     state().ungroupOperations(ids[0]);
     expect(state().operationGroups).toEqual([]);
-    // Create, rename and ungroup are steps; the collapse is not.
-    expect(state().workspaceHistory).toHaveLength(history + 3);
+    // Every edit is a step, the collapse included: it redraws the canvas.
+    expect(state().workspaceHistory).toHaveLength(history + 4);
 
     state().undoWorkspace();
     expect(state().operationGroups).toEqual([{ name: "Attention", nodeIds: ids, collapsed: true }]);
-    // Undoing the rename keeps the group collapsed as it is now.
     state().undoWorkspace();
-    expect(state().operationGroups).toEqual([{ name: "Scores", nodeIds: ids, collapsed: true }]);
+    expect(state().operationGroups).toEqual([{ name: "Attention", nodeIds: ids, collapsed: false }]);
+    state().undoWorkspace();
+    expect(state().operationGroups).toEqual([{ name: "Scores", nodeIds: ids, collapsed: false }]);
     state().undoWorkspace();
     expect(state().operationGroups).toEqual([]);
     expect(state().workspaceHistory).toHaveLength(history);
@@ -52,18 +53,43 @@ describe("operation groups", () => {
     expect(state().plan).toBe(plan);
   });
 
-  it("undoes a tile edit made before a collapse, and leaves the collapse", () => {
+  it("undoes a collapse, then the tile edit made before it", () => {
     state().createOperationGroup(ids, "Scores");
     const before = state().selection;
     state().setSelection("B", fromBox([{ lo: 0, hi: 2 }]), "replace");
-    expect(state().selection).not.toBe(before);
     const history = state().workspaceHistory.length;
     state().toggleOperationGroup(ids[0]);
-    expect(state().workspaceHistory).toHaveLength(history);
+    expect(state().workspaceHistory).toHaveLength(history + 1);
 
     state().undoWorkspace();
+    expect(state().operationGroups).toEqual([{ name: "Scores", nodeIds: ids, collapsed: false }]);
+    expect(state().selection).not.toEqual(before);
+    state().undoWorkspace();
     expect(state().selection).toEqual(before);
-    expect(state().operationGroups).toEqual([{ name: "Scores", nodeIds: ids, collapsed: true }]);
+  });
+
+  it("selects a group apart from its operations, and forgets it when the group goes", () => {
+    state().createOperationGroup(ids, "Scores");
+    state().setSelectedOp(ids[1]);
+    state().setSelectedGroup(ids[0]);
+    expect(state()).toMatchObject({ selectedGroup: ids[0], selectedOp: null });
+    state().setSelectedOp(ids[1]);
+    expect(state()).toMatchObject({ selectedGroup: null, selectedOp: ids[1] });
+    state().setSelectedGroup(ids[0]);
+    // A tile chooses the operation that writes it, which ends the group selection.
+    state().setSelection("B", fromBox([{ lo: 0, hi: 2 }]), "replace");
+    expect(state().selectedGroup).toBeNull();
+    state().setSelectedGroup(ids[0]);
+    state().ungroupOperations(ids[0]);
+    expect(state().selectedGroup).toBeNull();
+    state().undoWorkspace();
+    state().setSelectedGroup(ids[0]);
+    // Undoing the tile edit keeps the group; undoing its creation removes it.
+    state().undoWorkspace();
+    expect(state().selectedGroup).toBe(ids[0]);
+    state().undoWorkspace();
+    expect(state().operationGroups).toEqual([]);
+    expect(state().selectedGroup).toBeNull();
   });
 
   it("refuses missing, separated, repeated, and overlapping members", () => {
@@ -129,7 +155,9 @@ describe("operation groups", () => {
     expect(state().restoreWorkspace({ ...saved, operationGroups: [expected[0], expected[0]] })).toBe(true);
     expect(state().operationGroups).toEqual(expected);
     expect(state().workspaceNotice).toBe('Operation group "Scores" no longer fits the graph and was removed.');
-    expect(() => parseWorkspaceDocument(serialized.replace('"collapsed": true', '"collapsed": "yes"'))).toThrow("invalid operation groups");
+    // Groups travel inside the embedded link, whose validation refuses the whole document.
+    expect(serialized).toContain('"c": true');
+    expect(() => parseWorkspaceDocument(serialized.replace('"c": true', '"c": "yes"'))).toThrow("invalid tiles or settings");
   });
 
   it("carries names through a size rerun and recovers them when a graph rewrite is undone", () => {
@@ -179,5 +207,30 @@ describe("operation groups", () => {
     state().applyDSL(decode.dsl);
     expect(k.every((id) => state().resolved!.topo.some((node) => node.id === id))).toBe(true);
     expect(state().operationGroups).toEqual([]);
+  });
+
+  it("restores a moved group node, and drops the offset of a group that is gone", () => {
+    state().createOperationGroup(ids, "Scores");
+    state().toggleOperationGroup(ids[0]);
+    const key = `n:group:${ids[0]}`;
+    useStore.setState({ nodeOffsets: { [key]: { dx: 10, dy: 5 } } });
+    const saved = serializeWorkspace(state());
+    expect(state().restoreWorkspace(parseWorkspaceDocument(saved))).toBe(true);
+    expect(state().nodeOffsets[key]).toEqual({ dx: 10, dy: 5 });
+
+    state().ungroupOperations(ids[0]);
+    expect(state().restoreWorkspace(parseWorkspaceDocument(serializeWorkspace(state())))).toBe(true);
+    expect(state().operationGroups).toEqual([]);
+    expect(state().nodeOffsets[key]).toBeUndefined();
+  });
+
+  it("starts a new group at its laid-out place, not where an ungrouped one was moved", () => {
+    state().createOperationGroup(ids, "Scores");
+    const key = `n:group:${ids[0]}`;
+    useStore.setState({ nodeOffsets: { [key]: { dx: 10, dy: 5 } } });
+    state().ungroupOperations(ids[0]);
+    expect(state().nodeOffsets[key]).toEqual({ dx: 10, dy: 5 });
+    state().createOperationGroup(ids, "Again");
+    expect(state().nodeOffsets[key]).toBeUndefined();
   });
 });

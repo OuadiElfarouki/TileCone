@@ -1,6 +1,6 @@
 import { isPrimaryPress } from "../../../src/components/pointer";
 import { compileDSL } from "../../../src/parse/compiler";
-import { focusOperation } from "../../../src/view/workspace";
+import { focusOperation, focusRequest } from "../../../src/view/workspace";
 import { describe, expect, it } from "vitest";
 import { canSelectOperation, edgePresentation, visibleEntangledTensorIds } from "../../../src/components/graph/GraphView";
 import { canStartGraphPan } from "../../../src/components/graph/useGraphViewport";
@@ -10,6 +10,7 @@ import {
   graphZoomBounds,
   isBackgroundClick,
   lowZoomBound,
+  membersFrame,
   operandFrame,
 } from "../../../src/view/graph/viewport";
 
@@ -233,17 +234,50 @@ describe("framing an operation with its operands", () => {
   });
 });
 
+describe("framing a group", () => {
+  const node = (kind: "op" | "tensor", id: string, x: number, y: number, extra: object = {}) =>
+    ({ kind, id, x, y, w: 40, h: 30, ...extra });
+  const members = [
+    { id: "a", inputs: ["X"], outputs: ["T"] },
+    { id: "b", inputs: ["T"], outputs: ["Y"] },
+  ];
+
+  it("bounds every expanded member and the drawn cards they read and write", () => {
+    const scene = { nodes: [
+      node("tensor", "X", 0, 0), node("op", "a", 0, 100), node("tensor", "T", 0, 200),
+      node("op", "b", 0, 300), node("tensor", "Y", 100, 400), node("tensor", "Far", 900, 900),
+    ] };
+    expect(membersFrame(scene, members)).toEqual({ left: 0, top: 0, width: 140, height: 430 });
+  });
+
+  it("bounds a collapsed group's node, by its key or its calls, without the cards it hides", () => {
+    const scene = { nodes: [
+      node("tensor", "X", 0, 0), node("op", "group:a", 0, 100, { group: "a", calls: ["a", "b"] }),
+      node("tensor", "Y", 0, 200), node("tensor", "Far", 900, 900),
+    ] };
+    expect(membersFrame(scene, members)).toEqual({ left: 0, top: 0, width: 40, height: 230 });
+  });
+
+  it("is null when no member is placed", () => {
+    expect(membersFrame({ nodes: [node("tensor", "X", 0, 0)] }, members)).toBeNull();
+  });
+});
+
 describe("the operation focus goes to", () => {
   const graph = compileDSL("A = Tensor(4, 4, dtype=float32)\nB = Tensor(4, 4, dtype=float32)\nC = matmul(A, B)\nD = relu(C)\n").resolved;
   const opOf = (tensorId: string) => graph.tensors[tensorId].producer!.nodeId;
   const part = (tensorId: string) => ({ tensorId, box: [{ lo: 0, hi: 1 }, { lo: 0, hi: 1 }] });
   const base = {
-    resolved: graph, selectedOp: null, inspectorTab: "dependencies" as const,
+    resolved: graph, selectedOp: null, selectedGroup: null, inspectorTab: "dependencies" as const,
     planTask: null, selection: null, analysisGroup: null,
   };
 
   it("is the selected operation when there is one", () => {
     expect(focusOperation({ ...base, selectedOp: opOf("D"), selection: { parts: [part("C")] } })).toBe(opOf("D"));
+  });
+
+  it("is the selected group's first member, which a collapsed group's node stands for", () => {
+    expect(focusOperation({ ...base, selectedGroup: opOf("C"), selection: { parts: [part("D")] } })).toBe(opOf("C"));
   });
 
   it("falls back to what computes the active tile group, or the inspected task under Plan", () => {
@@ -253,5 +287,12 @@ describe("the operation focus goes to", () => {
 
   it("is none with nothing selected, drawn or inspected", () => {
     expect(focusOperation(base)).toBeNull();
+  });
+
+  it("asks for a selected group as a group, and for anything else as an operation with its operands", () => {
+    expect(focusRequest({ ...base, selectedGroup: opOf("C"), selection: { parts: [part("D")] } }))
+      .toEqual({ kind: "group", id: opOf("C") });
+    expect(focusRequest({ ...base, selectedOp: opOf("D") })).toEqual({ kind: "op", id: opOf("D"), frame: "operands" });
+    expect(focusRequest(base)).toBeNull();
   });
 });

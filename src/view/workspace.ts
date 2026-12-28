@@ -354,24 +354,41 @@ export function operationForTensor(
 }
 
 /**
- * The operation the canvas's focus action frames: the selected one, else the
- * one computing what the inspector describes - the inspected task under Plan,
- * the active tile group under Dependencies. A press in the inspector releases
- * the selected row, and focus should still have the answer on screen to go to.
+ * The operation the canvas's focus action is about: the selected one, else the
+ * selected group's first member, else the one computing what the inspector
+ * describes - the inspected task under Plan, the active tile group under
+ * Dependencies. A press in the inspector releases the selected row, and focus
+ * should still have the answer on screen to go to. A group's key is its first
+ * member; `focusRequest` frames a selected group as a whole.
  */
 export function focusOperation(state: {
   resolved: ResolvedGraph | null;
   selectedOp: string | null;
+  selectedGroup: string | null;
   inspectorTab: InspectorTab;
   planTask: { tensorId: string } | null;
   selection: { parts: SelPart[] } | null;
   analysisGroup: string | null;
 }): string | null {
   if (state.selectedOp !== null) return state.selectedOp;
+  if (state.selectedGroup !== null) return state.selectedGroup;
   const tensorId = state.inspectorTab === "plan"
     ? state.planTask?.tensorId ?? null
     : analysisTarget(state.selection?.parts ?? [], state.analysisGroup, null).tensorId;
   return operationForTensor(state.resolved, tensorId);
+}
+
+/**
+ * What the canvas's focus action (`O`, the focus button) asks the viewport for. A
+ * selected group is framed as a group, all its members rather than its first
+ * one; anything else is the operation `focusOperation` names, with its operands.
+ * The shape matches the store's `FocusRequest`, which this layer cannot import.
+ */
+export function focusRequest(state: Parameters<typeof focusOperation>[0]):
+  { kind: "group"; id: string } | { kind: "op"; id: string; frame: "operands" } | null {
+  if (state.selectedOp === null && state.selectedGroup !== null) return { kind: "group", id: state.selectedGroup };
+  const id = focusOperation(state);
+  return id === null ? null : { kind: "op", id, frame: "operands" };
 }
 
 /** Panel geometry. VS Code semantics: drag to resize between the bounds, drag

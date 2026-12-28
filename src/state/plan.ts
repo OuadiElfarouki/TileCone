@@ -442,6 +442,7 @@ export function inspectTask(
   set({
     workspaceHistory: recordWorkspace(state),
     selectedOp: operationForTensor(resolved, tensorId),
+    selectedGroup: null,
     ...next,
     planLinks: checkedPlanLinks(resolved, next.planTiles, links),
   });

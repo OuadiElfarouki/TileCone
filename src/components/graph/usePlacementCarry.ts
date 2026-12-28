@@ -3,7 +3,7 @@ import type { ResolvedGraph } from "../../core/graph";
 import { useStore } from "../../state/store";
 import { carriedOffsets } from "../../view/graph/carry-placement";
 import type { Rect } from "../../view/graph/graph-geometry";
-import { nodeKey, sameFolds, type BaseGraphLayout, type GraphScene } from "../../view/graph/graph-scene";
+import { nodeKey, sameDrawing, type BaseGraphLayout, type GraphScene } from "../../view/graph/graph-scene";
 
 /**
  * Keeps every node where it was drawn when a new layout replaces the one on
@@ -40,7 +40,7 @@ export function usePlacementCarry({ resolved, baseLayout, layoutPending, scene, 
      reader never left them, a grown card on top of its neighbour. Carry the
      drawn placement across instead, as a size-only run does: every card stays
      where it was drawn, and one that grew is nudged clear.
-     Folding or showing tensors is different: the cards that come back need room
+     Folding or showing tensors, or collapsing or expanding a group, is different: the cards that come back need room
      between the others, so the new placement stands and the offsets apply to it
      untouched. Folding again then gives back exactly the picture before. */
   const layoutSourceRef = useRef<{ resolved: typeof resolved; layout: typeof baseLayout } | null>(null);
@@ -49,7 +49,7 @@ export function usePlacementCarry({ resolved, baseLayout, layoutPending, scene, 
     const previous = layoutSourceRef.current;
     layoutSourceRef.current = { resolved, layout: baseLayout };
     if (placementCarry || !previous || previous.resolved !== resolved || previous.layout === baseLayout) return;
-    if (previous.layout && !sameFolds(previous.layout.folded, baseLayout.folded)) return;
+    if (previous.layout && !sameDrawing(previous.layout, baseLayout)) return;
     carryPlacement(carriedOffsets(drawnRef.current, baseLayout.nodes));
   }, [resolved, baseLayout, layoutPending, placementCarry, carryPlacement]);
   useLayoutEffect(() => {

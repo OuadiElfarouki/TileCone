@@ -109,6 +109,7 @@ export const selectionActions = (set: SetState, get: GetState): Pick<
     set({
       selection: sel,
       selectedOp: sel ? drawnOp : null,
+      ...(sel ? { selectedGroup: null } : {}),
       // Null is a real workspace state: the first selection must be undoable
       // without also rewinding an earlier tensor move.
       workspaceHistory: recordWorkspace(get()),

@@ -322,3 +322,29 @@ describe("the direction moved cards were placed in", () => {
     expect(linkToRestore({ ...LINK, pos: {} }).arrangement).toBeUndefined();
   });
 });
+
+describe("operation groups in a link", () => {
+  const grouped: WorkspaceLink = {
+    ...LINK, groups: [{ n: "Head", ops: ["a", "b"], c: true }, { n: "Tail", ops: ["c", "d", "e"] }],
+  };
+
+  it("round-trip, and restore as store groups with their collapsed state", () => {
+    expect(decodeWorkspace(`#s=${encodeWorkspace(grouped)}`)).toEqual(grouped);
+    expect(linkToRestore(grouped).operationGroups).toEqual([
+      { name: "Head", nodeIds: ["a", "b"], collapsed: true },
+      { name: "Tail", nodeIds: ["c", "d", "e"], collapsed: false },
+    ]);
+    expect(linkToRestore(LINK).operationGroups).toBeUndefined();
+  });
+
+  it.each([
+    ["a group of one operation", [{ n: "One", ops: ["a"] }]],
+    ["an empty name", [{ n: " ", ops: ["a", "b"] }]],
+    ["a collapsed flag other than true", [{ n: "G", ops: ["a", "b"], c: false }]],
+    ["an unknown key", [{ n: "G", ops: ["a", "b"], x: 1 }]],
+    ["a group that is not a record", ["G"]],
+    ["groups that are not a list", { n: "G", ops: ["a", "b"] }],
+  ])("refuses %s", (_name, groups) => {
+    expect(decodeWorkspace(`#s=${btoa(JSON.stringify({ ...LINK, groups }))}`)).toBeNull();
+  });
+});

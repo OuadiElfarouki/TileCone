@@ -6,7 +6,7 @@ import { buildBaseGraphLayout } from "../view/graph/base-layout";
 import { tensorCardSize, type CardShapeView } from "../view/tensor/card-size";
 import { viewAxes } from "../view/tensor/tensor-view";
 import { graphScale, planeExtents } from "../view/tensor/tiling";
-import type { BaseGraphLayout, Arrangement } from "../view/graph/graph-scene";
+import type { BaseGraphLayout, Arrangement, DrawnArrangement } from "../view/graph/graph-scene";
 import type { CompileArtifact } from "./analysis-protocol";
 
 const graphPlanes = (resolved: ResolvedGraph): { rows: number; cols: number }[] =>
@@ -26,7 +26,7 @@ export function layoutArtifact(
   graph: ResolvedGraph,
   graphPx: number,
   views: Record<string, CardShapeView> = {},
-  arrangement?: Arrangement,
+  arrangement?: Arrangement | DrawnArrangement,
 ): BaseGraphLayout {
   if (!arrangement && Object.keys(views).length)
     return layoutArtifact(graph, graphPx, views, layoutArtifact(graph, graphPx));

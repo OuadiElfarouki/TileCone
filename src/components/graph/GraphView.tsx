@@ -5,7 +5,11 @@ import { compareText } from "../../core/order";
 import { useStore } from "../../state/store";
 import { rectsOverlap } from "../../view/graph/graph-geometry";
 import { foldTargets, hiddenTensors, mainCall } from "../../view/graph/folds";
-import { buildGraphScene, nodeKey, sameFolds, type PlacedGraphNode } from "../../view/graph/graph-scene";
+import { buildGraphScene, nodeKey, sameFolds, type DrawnArrangement, type PlacedGraphNode } from "../../view/graph/graph-scene";
+import { foldsWithinGroups } from "../../view/graph/collapse";
+import {
+  activeHidden, approximateTensors, foldCounts, groupNodeTitle, groupOverviewText, tensorRoles,
+} from "../../view/graph/group-activity";
 import {
   OPERAND_FONT_PX,
   OVERVIEW_SCALE,
@@ -14,12 +18,11 @@ import {
   overviewTextScale,
 } from "../../view/graph/overview-labels";
 import { cardShapeView, type CardShapeView } from "../../view/tensor/card-size";
-import { visibleApproximation } from "../../view/tensor/gesture";
 import { paintScale } from "../../view/tensor/grid";
 import { graphRasterAllocation } from "../../view/tensor/raster";
 import { longestShapeLabel } from "../../view/tensor/shape-label";
 import { displayedCards } from "../../view/tensor/resize";
-import { activeCanvasTool, enabledPropResult, focusOperation, graphIsInteractive, involvedTensorIds, layoutMovable, selectedTensorIds } from "../../view/workspace";
+import { activeCanvasTool, enabledPropResult, focusOperation, focusRequest, graphIsInteractive, involvedTensorIds, layoutMovable, selectedTensorIds } from "../../view/workspace";
 import { TensorCard } from "../card/TensorCard";
 import { GridControls } from "../chrome/GridControls";
 import { StudiedTile } from "../inspector/PlanTileControls";
@@ -91,6 +94,9 @@ export function GraphView(): React.ReactElement {
   const entangled = useStore((s) => s.entangled);
   const setSelectedOp = useStore((s) => s.setSelectedOp);
   const selectedOp = useStore((s) => s.selectedOp);
+  const setSelectedGroup = useStore((s) => s.setSelectedGroup);
+  const selectedGroup = useStore((s) => s.selectedGroup);
+  const toggleOperationGroup = useStore((s) => s.toggleOperationGroup);
   const focusOp = useStore(focusOperation);
   const setFocusNode = useStore((s) => s.setFocusNode);
   const storedOffsets = useStore((s) => s.nodeOffsets);
@@ -154,10 +160,18 @@ export function GraphView(): React.ReactElement {
   const recordArrangement = useStore((s) => s.recordArrangement);
   const setFolded = useStore((s) => s.setFolded);
   const planTiles = useStore((s) => s.planTiles);
-  const drawnArrangement = useMemo(() => arrangement && resolved && {
+  const operationGroups = useStore((s) => s.operationGroups);
+  /* Folds still show a tensor while it is needed. A collapsed group is the reader's
+     choice and stays a black box: nothing here expands it, and its node says what of
+     the answer it hides. Folds stop at group boundaries, collapsed or not. */
+  const drawnArrangement = useMemo((): DrawnArrangement | null => arrangement && resolved && {
     ...arrangement,
-    folded: hiddenTensors(resolved, arrangement.folded, selectedTensorIds(selection), planTiles, planView ? contributing : new Set()),
-  }, [resolved, arrangement, selection, planTiles, planView, contributing]);
+    folded: foldsWithinGroups(resolved,
+      hiddenTensors(resolved, arrangement.folded, selectedTensorIds(selection), planTiles, planView ? contributing : new Set()),
+      operationGroups),
+    collapsed: operationGroups.filter((group) => group.collapsed)
+      .map((group) => ({ key: group.nodeIds[0], name: group.name, nodeIds: group.nodeIds })),
+  }, [resolved, arrangement, selection, planTiles, planView, contributing, operationGroups]);
   const { layout: baseLayout, pending: layoutPending, error: layoutError } = useGraphLayout(
     resolved, workerBaseLayout, workerGraphId, graphPx, layoutViews, drawnArrangement,
   );
@@ -167,10 +181,12 @@ export function GraphView(): React.ReactElement {
   }, [baseLayout, layoutPending, recordArrangement]);
 
   /* The Plan view may draw folded tensors, among which offsets carried from the folded
-     layout would scatter the cards. Nothing moves there, so they are only left out. */
-  const nodeOffsets = useMemo(() => planView && offsetsCarried && arrangement && baseLayout &&
-    !sameFolds(arrangement.folded, baseLayout.folded) ? {} : storedOffsets,
-  [planView, offsetsCarried, arrangement, baseLayout, storedOffsets]);
+     layout would scatter the cards. Nothing moves there, so they are only left out.
+     Groups cut folds before the layout sees them, so the comparison is with the folds
+     that remain within groups, not with every stored fold. */
+  const nodeOffsets = useMemo(() => planView && offsetsCarried && arrangement && baseLayout && resolved &&
+    !sameFolds(foldsWithinGroups(resolved, arrangement.folded, operationGroups), baseLayout.folded) ? {} : storedOffsets,
+  [planView, offsetsCarried, arrangement, baseLayout, resolved, operationGroups, storedOffsets]);
 
   /** Resized cards' stored scales, as a stable key. */
   const cardScaleKey = useStore((s) => JSON.stringify(Object.entries(s.viewCfgs).flatMap(([id, cfg]) =>
@@ -209,29 +225,85 @@ export function GraphView(): React.ReactElement {
     for (const node of resolved.nodes)
       if ([...node.inputs, ...node.outputs].some((tensorId) => contributing.has(tensorId)))
         hot.add(node.id);
-    // A folded node is part of the answer when any call it hides is.
-    for (const { id, calls } of baseLayout?.nodes ?? []) if (calls?.some((call) => hot.has(call))) hot.add(id);
+    // A folded node or a collapsed group is part of the answer when any call it hides is.
+    for (const { id, calls, group } of baseLayout?.nodes ?? [])
+      if ((calls ?? (group !== undefined ? [group] : [])).some((call) => hot.has(call))) hot.add(id);
     return hot;
   }, [baseLayout, contributing, hasResult, resolved]);
 
-  /** The folded tensors whose region is an over-approximation, which only the
-   * operation hiding them can say. The Plan view shows every tensor it reaches. */
+  /** The tensors each collapsed group node hides, by node id, as the layout recorded them. */
+  const groupHidden = useMemo(() => new Map((baseLayout?.nodes ?? []).flatMap((node) =>
+    node.group === undefined ? [] : [[node.id, node.hidden ?? []] as const])),
+  [baseLayout]);
+  /** Every tensor's part in the answer, from the same sources as `contributing`,
+   * kept per role so a group node can say why a tensor it hides is active. */
+  const roles = useMemo(() => {
+    const cone = (way: "backward" | "forward") => direction === way || direction === "both"
+      ? [...(enabledPropResult(way === "backward" ? backwardRes : forwardRes, perBox, hiddenBoxes, null, way)?.tensors.keys() ?? [])]
+      : [];
+    return tensorRoles(planView
+      ? {
+          "plan task": planSupply ? [planSupply.task.tensorId] : [],
+          "plan reads": planSupply?.demand.map((d) => d.tensorId) ?? [],
+          "plan computes": planSupply?.computes.map((c) => c.tensorId) ?? [],
+          "plan tiles": Object.keys(planTiles),
+          replay: replay ? replay.frames.flatMap((frame) => [...frame.reach.keys()]) : [],
+        }
+      : {
+          "selected tile": selectedTensorIds(selection),
+          "backward dependency": cone("backward"),
+          "forward dependency": cone("forward"),
+          // Entangled regions are drawn in the Dependencies view only, as the cards do.
+          entangled: visibleEntangled,
+        });
+  }, [backwardRes, direction, forwardRes, hiddenBoxes, perBox, selection, planView, planSupply, planTiles, replay, visibleEntangled]);
+
+  /** The folded tensors, and those a collapsed group hides, whose region is an
+   * over-approximation, which only the node hiding them can say. The Plan view
+   * draws every folded tensor it reaches, so there only group-hidden tensors are
+   * checked, against the regions their cards would mark: the inspected task's
+   * demand and what it computes. */
   const approximateFolds = useMemo(() => {
-    const cones = (["backward", "forward"] as const).map((way) => planView || (direction !== way && direction !== "both") ? null
+    const groupHiddenIds = [...groupHidden.values()].flat();
+    if (planView)
+      return approximateTensors(groupHiddenIds, [...(planSupply?.demand ?? []), ...(planSupply?.computes ?? [])]);
+    const cones = (["backward", "forward"] as const).map((way) => direction !== way && direction !== "both" ? null
       : enabledPropResult(way === "backward" ? backwardRes : forwardRes, perBox, hiddenBoxes, null, way));
-    const linked = planView || !showEntangled ? [] : (entangled ?? []).filter((_, index) => !hiddenBoxes.has(index)).flat();
-    return new Set((baseLayout?.folded ?? []).filter((id) => visibleApproximation(
-      ...cones.map((cone) => cone?.tensors.get(id)?.region),
-      ...linked.filter((entry) => entry.tensorId === id).map((entry) => entry.region),
-    ).approximate));
-  }, [backwardRes, baseLayout, direction, entangled, forwardRes, hiddenBoxes, perBox, planView, showEntangled]);
+    const linked = !showEntangled ? [] : (entangled ?? []).filter((_, index) => !hiddenBoxes.has(index)).flat();
+    const candidates = [...(baseLayout?.folded ?? []), ...groupHiddenIds];
+    return approximateTensors(candidates, [
+      ...candidates.flatMap((id) => cones.map((cone) => ({ tensorId: id, region: cone?.tensors.get(id)?.region }))),
+      ...linked,
+    ]);
+  }, [backwardRes, baseLayout, direction, entangled, forwardRes, groupHidden, hiddenBoxes, perBox, planView, planSupply, showEntangled]);
   /** What an operation node says and stands for. */
   const operationOf = useCallback((placed: PlacedGraphNode) => {
-    const calls = (placed.calls ?? [placed.id]).flatMap((id) => nodeById.get(id) ?? []);
+    const calls = (placed.calls ?? [placed.group ?? placed.id]).flatMap((id) => nodeById.get(id) ?? []);
     const main = mainCall(calls);
     const folds = (baseLayout?.folded ?? []).filter((id) => calls.some((call) => call.inputs.includes(id)));
-    return { calls, main, folds, approximate: folds.some((id) => approximateFolds.has(id)) };
-  }, [approximateFolds, baseLayout, nodeById]);
+    const hidden = groupHidden.get(placed.id) ?? [];
+    return { calls, main, folds, approximate: [...folds, ...hidden].some((id) => approximateFolds.has(id)) };
+  }, [approximateFolds, baseLayout, groupHidden, nodeById]);
+  /** A collapsed group's name, by key. */
+  const groupNames = useMemo(
+    () => new Map(operationGroups.map((group) => [group.nodeIds[0], group.name])),
+    [operationGroups]
+  );
+  /* Each folded or group node's active hidden count and over-approximation mark, as a
+     string. The cones change on every step of a tile drag, while these rarely do; the
+     overview label solver, an all-pairs pass over every node, depends on this key
+     rather than on the role maps, so it runs again only when a label would change. */
+  const activityKey = useMemo(() => JSON.stringify((baseLayout?.nodes ?? []).flatMap((node) => {
+    if (node.kind !== "op" || (node.group === undefined && !node.calls)) return [];
+    const active = node.group === undefined ? 0 : activeHidden(groupHidden.get(node.id) ?? [], roles).length;
+    const approximate = operationOf(node).approximate;
+    return active || approximate ? [[node.id, active, approximate]] : [];
+  })), [baseLayout, groupHidden, roles, operationOf]);
+  const activity = useMemo(
+    () => new Map((JSON.parse(activityKey) as [string, number, boolean][])
+      .map(([id, active, approximate]) => [id, { active, approximate }])),
+    [activityKey]
+  );
 
   const sceneRef = useRef(scene);
   sceneRef.current = scene;
@@ -269,24 +341,37 @@ export function GraphView(): React.ReactElement {
      scale cannot flip a collision that was close enough to matter. */
   const labelScale = paintScale(tf.k);
   const zoomedOut = labelScale < OVERVIEW_SCALE;
-  const overview = useMemo(() => overviewLabels(
-    scene?.nodes ?? [], labelScale,
-    {
-      ...Object.fromEntries(
-        Object.values(resolved?.tensors ?? {}).map((tensor) => [tensor.id, tensor.name])
+  const overview = useMemo(() => {
+    const mark = (id: string, spaced = false) => activity.get(id)?.approximate ? spaced ? " ≈ " : " ≈" : "";
+    const callsOf = (node: PlacedGraphNode) => (node.calls ?? [node.group ?? node.id]).flatMap((id) => nodeById.get(id) ?? []);
+    const groupText = (node: PlacedGraphNode) =>
+      groupOverviewText(groupNames.get(node.group!) ?? node.group!, callsOf(node).length, activity.get(node.id)?.active ?? 0);
+    return overviewLabels(
+      scene?.nodes ?? [], labelScale,
+      {
+        ...Object.fromEntries(
+          Object.values(resolved?.tensors ?? {}).map((tensor) => [tensor.id, tensor.name])
+        ),
+        ...Object.fromEntries(
+          (scene?.nodes ?? []).filter((node) => node.kind === "op").map((node) => {
+            // A group says ≈ after its name and active count when it hides an over-approximation.
+            if (node.group !== undefined) return [node.id, `${groupText(node).full}${mark(node.id)}`];
+            const calls = callsOf(node);
+            return [node.id, `${opLabel(mainCall(calls))}${calls.length > 1 ? ` +${calls.length - 1}` : ""}${mark(node.id, true)}`];
+          })
+        ),
+      },
+      Object.fromEntries(
+        Object.values(resolved?.tensors ?? {}).map((tensor) => [tensor.id, longestShapeLabel(tensor)])
       ),
-      ...Object.fromEntries(
-        (scene?.nodes ?? []).filter((node) => node.kind === "op").map((node) => {
-          const { calls, main, approximate } = operationOf(node);
-          return [node.id, `${opLabel(main)}${calls.length > 1 ? ` +${calls.length - 1}` : ""}${approximate ? " ≈ " : ""}`];
-        })
-      ),
-    },
-    Object.fromEntries(
-      Object.values(resolved?.tensors ?? {}).map((tensor) => [tensor.id, longestShapeLabel(tensor)])
-    ),
-    Object.fromEntries((scene?.nodes ?? []).flatMap((node) => node.calls ? [[node.id, `+${node.calls.length - 1}${operationOf(node).approximate ? " ≈" : ""}`]] : []))
-  ), [scene, labelScale, resolved, operationOf]);
+      /* The short forms, for when the full label collides: a fold's count of folded
+         calls; a group's active hidden count, else its count of operations. A group
+         of one operation has no `calls`. */
+      Object.fromEntries((scene?.nodes ?? []).flatMap((node) => node.group !== undefined
+        ? [[node.id, `${groupText(node).short}${mark(node.id)}`]]
+        : node.calls ? [[node.id, `+${node.calls.length - 1}${mark(node.id)}`]] : []))
+    );
+  }, [scene, labelScale, resolved, nodeById, activity, groupNames]);
 
   const makeRoom = useCallback((id: string) => {
     if (!baseLayout || layoutPending) return;
@@ -302,6 +387,11 @@ export function GraphView(): React.ReactElement {
   };
 
   const foldable = useMemo(() => resolved ? [...foldTargets(resolved).keys()] : [], [resolved]);
+  /* The toggle stores every fold target, so folds cut by a group come back when it is
+     removed; the counts say what the drawing can show. */
+  const folds = useMemo(() => resolved
+    ? foldCounts(resolved, operationGroups, baseLayout?.folded ?? [], [...groupHidden.values()].flat())
+    : { available: 0, folded: 0 }, [resolved, operationGroups, baseLayout, groupHidden]);
   /** Hide every tensor that can fold, or show them all, and fit what results. */
   const toggleFolds = () => {
     if (layoutPending || !arrangement) return;
@@ -314,7 +404,8 @@ export function GraphView(): React.ReactElement {
 
   const operandsShown = operandLabelsLegible(tf.k);
   const focused = focusOp !== null ? nodeById.get(focusOp) : undefined;
-  const focusLabel = focused
+  const focusGroup = selectedOp === null && selectedGroup !== null ? groupNames.get(selectedGroup) : undefined;
+  const focusLabel = focusGroup !== undefined ? `the ${focusGroup} group` : focused
     ? `${focused.outputs.map((id) => resolved.tensors[id]?.name ?? id).join(", ")} = ${opCallLabel(focused)}`
     : "the operation";
   const renderEdges = (layer: EdgePresentation["layer"]) => (
@@ -368,6 +459,134 @@ export function GraphView(): React.ReactElement {
       >
         {renderEdges("behind")}
         {scene.nodes.map((p) => {
+          if (p.kind === "op" && p.group !== undefined) {
+            /* A collapsed group: a black box the reader chose. The app never opens
+               it, so it says what of the answer it hides instead - a count on the
+               node, and each hidden tensor's part in the tooltip. It has no
+               substitute and no fold count, which belong to single operations. */
+            const groupKey = p.group;
+            const name = groupNames.get(groupKey) ?? groupKey;
+            const { calls, approximate } = operationOf(p);
+            const hidden = groupHidden.get(p.id) ?? [];
+            const active = activeHidden(hidden, roles).length;
+            const selected = selectedGroup === groupKey;
+            // A member chosen elsewhere is inside the box: the node says so without
+            // reading as the group itself being selected.
+            const containsSelected = !selected && selectedOp !== null && calls.some((call) => call.id === selectedOp);
+            const toggle = () => toggleOperationGroup(groupKey);
+            const hot = !hasResult || hotNodes.has(p.id);
+            const label = overview.ops.get(p.id);
+            const key = nodeKey("op", p.id);
+            const select = () => setSelectedGroup(groupKey);
+            return (
+              <div
+                key={`n:${p.id}`}
+                className={`op-node group-node${hot ? "" : " dim"}${label ? " overview" : ""}${approximate ? " approximate" : ""}${
+                  selected ? " selected" : containsSelected ? " contains-selected" : ""
+                }${movingNode === key ? " moving" : ""}${blockedNode === key ? " blocked" : ""}`}
+                style={{
+                  left: p.x, top: p.y, width: p.w, height: p.h,
+                  "--view-scale": tf.k,
+                  "--label-scale": overviewTextScale(tf.k),
+                } as React.CSSProperties}
+                title={`${groupNodeTitle(name, calls.length, hidden, roles, (id) => resolved.tensors[id]?.name ?? id, approximateFolds)}${
+                  containsSelected ? "\ncontains the selected operation" : ""}${
+                  moveTool
+                    ? blockedNode === key
+                      ? "\ndrag: blocked by a neighbouring node"
+                      : "\ndrag to reposition"
+                    : "\nthe arrow, a double-click or Shift+Enter expands it"
+                }`}
+                tabIndex={0}
+                role="group"
+                data-node-move={moveTool ? "" : undefined}
+                data-group={groupKey}
+                aria-label={`${name} group, ${calls.length} operations, collapsed${
+                  active ? `, ${active} active hidden tensor${active === 1 ? "" : "s"}` : ""}${
+                  approximate ? ", over-approximated" : ""}${
+                  selected ? ", selected" : containsSelected ? ", contains the selected operation" : ""}`}
+                aria-keyshortcuts={moveTool
+                  ? "Enter Space Shift+Enter ArrowUp ArrowDown ArrowLeft ArrowRight" : "Enter Space Shift+Enter"}
+                onKeyDown={(e) => {
+                  if (!graphIsInteractive(useStore.getState())) return;
+                  if (e.target !== e.currentTarget) return;
+                  // The keyboard's double-click: expanding is as deliberate here.
+                  if (e.key === "Enter" && e.shiftKey) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    toggle();
+                  } else if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    select();
+                  } else nudgeNode(e, "op", p.id);
+                }}
+                onBlur={() => clearBlocked(key)}
+                onClick={(e) => {
+                  if (!graphIsInteractive(useStore.getState())) return;
+                  if (!canSelectOperation(e.target)) return;
+                  e.stopPropagation();
+                  select();
+                }}
+                /* Expanding is the reader's act, so it takes a deliberate gesture;
+                   it is undoable, as the sidebar's disclosure is. */
+                onDoubleClick={(e) => {
+                  if (!graphIsInteractive(useStore.getState())) return;
+                  if (!canSelectOperation(e.target)) return;
+                  e.stopPropagation();
+                  toggle();
+                }}
+                onPointerDownCapture={(e) => {
+                  if (startNodeDrag(e, "op", p.id)) select();
+                }}
+                onPointerDown={(e) => {
+                  if (!graphIsInteractive(useStore.getState())) return;
+                  if (!isPrimaryPress(e) || !canSelectOperation(e.target)) return;
+                  e.preventDefault();
+                  e.stopPropagation();
+                  select();
+                }}
+                {...dragFollow}
+              >
+                {(label || !zoomedOut) && (
+                  <span className="group-text" style={label ? { width: label.w, top: label.dy } : undefined}>
+                    {/* The overview label says the active hidden count before the name,
+                        and the name before the operation count, as `groupOverviewText`
+                        orders them; the solver measured the same text. */}
+                    <span className="group-name">{label
+                      ? label.short
+                        ? active > 0 ? <span className="group-active">{active} active</span> : `${calls.length} ops`
+                        : <>{name}{active > 0 && <> · <span className="group-active">{active} active</span></>}</>
+                      : name}{approximate && (
+                      <span className="op-approx" title="a tensor hidden in this group is highlighted by an over-approximation"> ≈</span>
+                    )}</span>
+                    {/* What the box hides that takes part in the answer, on the count's
+                        line rather than on a corner, where it covered a connector's arrowhead. */}
+                    {!label && (
+                      <span className="group-count">
+                        {calls.length} ops{active > 0 && <> · <span className="group-active">{active} hidden active</span></>}
+                      </span>
+                    )}
+                  </span>
+                )}
+                {/* The visible counterpart of the double-click, drawn as a folded
+                    operation's substitute button is and blocked from selecting the
+                    node in the same way. */}
+                <button
+                  className="expand-btn"
+                  title={`expand ${name}`}
+                  aria-label={`expand ${name}`}
+                  onClick={(ev) => {
+                    ev.stopPropagation();
+                    if (!graphIsInteractive(useStore.getState())) return;
+                    toggle();
+                  }}
+                >
+                  ⌄
+                </button>
+              </div>
+            );
+          }
           if (p.kind === "op") {
             const node = nodeById.get(p.id)!;
             const { calls, main, folds, approximate } = operationOf(p);
@@ -556,7 +775,10 @@ export function GraphView(): React.ReactElement {
           {/* The readable counterpart to fit: one operation and its operands,
               at a scale where their cards can be read. */}
           <button
-            onClick={() => focusOp !== null && setFocusNode({ kind: "op", id: focusOp, frame: "operands" })}
+            onClick={() => {
+              const request = focusRequest(useStore.getState());
+              if (request) setFocusNode(request);
+            }}
             disabled={!interactive || focusOp === null}
             title={focusOp === null
               ? "select an operation or draw a tile to focus on it and its operands"
@@ -573,7 +795,7 @@ export function GraphView(): React.ReactElement {
           </span>
         </div>
           {interactive && <LayoutControls onResetLayout={resetLayout} onToggleFolds={toggleFolds}
-            foldable={foldable.length} folded={arrangement?.folded.length ? baseLayout?.folded.length ?? 0 : null} />}
+            foldable={folds.available} folded={arrangement?.folded.length ? folds.folded : null} />}
         </div>
         {interactive && (planView ? <StudiedTile /> : <GridControls />)}
       </div>

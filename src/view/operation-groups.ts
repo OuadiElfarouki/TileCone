@@ -169,14 +169,6 @@ export function nextGroupName(groups: readonly OperationGroup[]): string {
   return `Group ${n}`;
 }
 
-/** Whether two group lists name the same sets, disclosure aside (it is not undone). */
-export const sameGroupEdits = (a: readonly OperationGroup[], b: readonly OperationGroup[]): boolean =>
-  a === b || (a.length === b.length && a.every((group, i) =>
-    group.name === b[i].name && group.nodeIds.length === b[i].nodeIds.length &&
-    group.nodeIds.every((id, j) => id === b[i].nodeIds[j])));
-
-/** `groups` with the disclosure of the matching groups in `current`. */
-export const withDisclosure = (groups: readonly OperationGroup[], current: readonly OperationGroup[]): readonly OperationGroup[] => {
-  const collapsed = new Map(current.map((group) => [group.nodeIds[0], group.collapsed]));
-  return groups.map((group) => collapsed.has(group.nodeIds[0]) ? { ...group, collapsed: collapsed.get(group.nodeIds[0])! } : group);
-};
+/** Whether the selected group `key` is missing from `groups`. */
+export const selectedGroupGone = (key: string | null, groups: readonly OperationGroup[]): boolean =>
+  key !== null && !groups.some((group) => group.nodeIds[0] === key);

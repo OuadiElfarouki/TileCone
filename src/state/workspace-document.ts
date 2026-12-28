@@ -1,6 +1,5 @@
 import { linkToRestore, parseWorkspaceLink, workspaceToLink, type WorkspaceLink } from "./share";
 import type { State, WorkspaceRestore } from "./types";
-import { isOperationGroups, type OperationGroup } from "../view/operation-groups";
 
 /** Autosave and exported files share one versioned, portable document. */
 export type WorkspaceDocument = {
@@ -8,7 +7,6 @@ export type WorkspaceDocument = {
   version: 1;
   workspace: WorkspaceLink;
   draftText: string;
-  operationGroups?: readonly OperationGroup[];
   scope: { hidden: number[]; group: string | null; pinned: number | null };
 };
 
@@ -30,7 +28,6 @@ export function workspaceDocument(state: State): WorkspaceDocument {
   return {
     format: "tilecone-workspace", version: 1,
     workspace: workspaceToLink(state), draftText: state.draftText,
-    ...(state.operationGroups.length ? { operationGroups: state.operationGroups } : {}),
     scope: { hidden: [...state.hiddenBoxes].sort((a, b) => a - b), group: state.analysisGroup, pinned: state.pinnedBox },
   };
 }
@@ -57,7 +54,6 @@ export function parseWorkspaceDocument(text: string): WorkspaceRestore {
     if (raw.version !== 1) throw new Error("This workspace version is not supported by this app.");
     const link = parseWorkspaceLink(raw.workspace);
     const scope = raw.scope;
-    const { operationGroups } = raw;
     const count = link?.sel?.length ?? 0;
     const indexFits = (index: unknown): index is number => Number.isSafeInteger(index) && (index as number) >= 0 && (index as number) < count;
     if (!link || typeof raw.draftText !== "string" || !scope || typeof scope !== "object" ||
@@ -67,11 +63,8 @@ export function parseWorkspaceDocument(text: string): WorkspaceRestore {
         (scope.pinned !== null && (!indexFits(scope.pinned) || scope.hidden.includes(scope.pinned) ||
           link.sel?.[scope.pinned].t !== scope.group)))
       throw new Error("This workspace contains invalid tiles or settings.");
-    if (operationGroups !== undefined && !isOperationGroups(operationGroups))
-      throw new Error("This workspace contains invalid operation groups.");
     return { ...linkToRestore(link), draftText: raw.draftText,
-      hiddenBoxes: scope.hidden, analysisGroup: scope.group, pinnedBox: scope.pinned,
-      ...(operationGroups ? { operationGroups } : {}) };
+      hiddenBoxes: scope.hidden, analysisGroup: scope.group, pinnedBox: scope.pinned };
   }
   const link = parseWorkspaceLink(value);
   if (!link) throw new Error("This file is not a valid TileCone workspace.");

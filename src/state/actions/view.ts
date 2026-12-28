@@ -34,6 +34,7 @@ export const viewActions = (set: SetState, get: GetState): Pick<
   | "clearAxisTiles"
   | "setFocusNode"
   | "setSelectedOp"
+  | "setSelectedGroup"
 > => ({
   setDragging: (v) => set({ dragging: v }),
 
@@ -187,5 +188,7 @@ export const viewActions = (set: SetState, get: GetState): Pick<
 
   setFocusNode: (node) => set({ focusNode: node }),
 
-  setSelectedOp: (nodeId) => set({ selectedOp: nodeId }),
+  // An operation and a group are never selected together.
+  setSelectedOp: (nodeId) => set(nodeId ? { selectedOp: nodeId, selectedGroup: null } : { selectedOp: null }),
+  setSelectedGroup: (key) => set(key ? { selectedGroup: key, selectedOp: null } : { selectedGroup: null }),
 });

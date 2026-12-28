@@ -4,10 +4,11 @@ import { act, expect, snapshot, test } from "./fixtures";
 
 type Groups = { name: string; nodeIds: string[]; collapsed: boolean }[];
 const store = (page: Page) => page.evaluate(() => {
-  const s = (window as unknown as { __TILECONE__: { getState(): { operationGroups: Groups; selectedOp: string | null } } })
-    .__TILECONE__.getState();
-  return JSON.parse(JSON.stringify({ groups: s.operationGroups, selectedOp: s.selectedOp })) as
-    { groups: Groups; selectedOp: string | null };
+  const s = (window as unknown as {
+    __TILECONE__: { getState(): { operationGroups: Groups; selectedOp: string | null; selectedGroup: string | null } };
+  }).__TILECONE__.getState();
+  return JSON.parse(JSON.stringify({ groups: s.operationGroups, selectedOp: s.selectedOp, selectedGroup: s.selectedGroup })) as
+    { groups: Groups; selectedOp: string | null; selectedGroup: string | null };
 });
 
 const list = (page: Page) => page.locator(".operation-list");
@@ -15,6 +16,10 @@ const row = (page: Page, id: string) => list(page).locator(`.operation-row[data-
 const marked = (page: Page) => list(page).locator(".operation-row.range-selected");
 const menu = (page: Page) => page.getByRole("menu", { name: "operation options" });
 const item = (page: Page, name: string) => menu(page).getByRole("menuitem", { name, exact: true });
+// A group's header holds two buttons: the arrow that collapses it and the name that selects it.
+const heading = (page: Page, name: string) => list(page).locator(".operation-group-heading", { hasText: name });
+const arrow = (page: Page, name: string) => heading(page, name).locator(".operation-group-disclosure");
+const label = (page: Page, name: string) => heading(page, name).locator(".operation-group-label");
 
 test("operations marked with Ctrl-click form a named group that undo and Escape treat correctly", async ({ page }) => {
   await act(page, "loadExampleAsync", EXAMPLES.findIndex((e) => e.name === "Multi-head attention"));
@@ -44,9 +49,8 @@ test("operations marked with Ctrl-click form a named group that undo and Escape 
   await expect(name).toHaveValue("Group 1");
   await name.fill("Q projection");
   await name.press("Enter");
-  const header = list(page).locator(".operation-group-toggle", { hasText: "Q projection" });
-  await expect(header).toBeFocused();
-  await expect(header).toHaveAttribute("aria-expanded", "true");
+  await expect(label(page, "Q projection")).toBeFocused();
+  await expect(arrow(page, "Q projection")).toHaveAttribute("aria-expanded", "true");
   await expect(marked(page)).toHaveCount(0);
   // One entry from creating the group and one from renaming it, the blur after Enter adding none.
   await expect.poll(async () => (await snapshot(page)).history).toBe(history + 2);
@@ -54,18 +58,20 @@ test("operations marked with Ctrl-click form a named group that undo and Escape 
     { name: "Q projection", nodeIds: ["einsum_Qp", "reshape_Q4", "permute_dims_Qh"], collapsed: false },
   ]);
 
-  // Collapsing is not an edit, and undoing the rename keeps the group collapsed.
-  await header.click();
+  // Collapsing redraws the group as one box on the canvas, so it is an undo step
+  // of its own, undone before the rename.
+  await arrow(page, "Q projection").click();
   await expect(row(page, "einsum_Qp")).toHaveCount(0);
-  expect((await snapshot(page)).history).toBe(history + 2);
+  await expect.poll(async () => (await snapshot(page)).history).toBe(history + 3);
   await page.keyboard.press("Control+z");
   await expect.poll(async () => (await store(page)).groups).toEqual([
-    { name: "Group 1", nodeIds: ["einsum_Qp", "reshape_Q4", "permute_dims_Qh"], collapsed: true },
+    { name: "Q projection", nodeIds: ["einsum_Qp", "reshape_Q4", "permute_dims_Qh"], collapsed: false },
   ]);
-  const restored = list(page).locator(".operation-group-toggle", { hasText: "Group 1" });
-  await expect(restored).toHaveAttribute("aria-expanded", "false");
-  await restored.click();
   await expect(row(page, "einsum_Qp")).toBeVisible();
+  await page.keyboard.press("Control+z");
+  await expect.poll(async () => (await store(page)).groups).toEqual([
+    { name: "Group 1", nodeIds: ["einsum_Qp", "reshape_Q4", "permute_dims_Qh"], collapsed: false },
+  ]);
   await page.keyboard.press("Control+z");
   await expect.poll(async () => (await store(page)).groups).toEqual([]);
 
@@ -104,27 +110,40 @@ test("operations marked with Ctrl-click form a named group that undo and Escape 
   expect((await store(page)).selectedOp).toBe("einsum_Qp");
 });
 
-test("an operation chosen on the canvas expands its collapsed group and shows its row", async ({ page }) => {
+test("an operation chosen on the canvas leaves its collapsed group closed and shows its header", async ({ page }) => {
   await act(page, "loadExampleAsync", EXAMPLES.findIndex((e) => e.name === "Multi-head attention"));
   await expect.poll(async () => (await snapshot(page)).draftText).toContain("H = 4");
   await page.locator("details.operations-section > summary").click();
   const members = ["einsum_Qp", "reshape_Q4", "permute_dims_Qh"];
   await act(page, "createOperationGroup", members, "Q projection");
-  const header = list(page).locator(".operation-group-toggle", { hasText: "Q projection" });
-  await header.click();
-  await expect(header).toHaveAttribute("aria-expanded", "false");
+  const group = list(page).locator(".operation-group", { has: page.locator(".operation-group-heading", { hasText: "Q projection" }) });
+  await arrow(page, "Q projection").click();
+  await expect(arrow(page, "Q projection")).toHaveAttribute("aria-expanded", "false");
   await expect(row(page, "reshape_Q4")).toHaveCount(0);
 
-  // The canvas and tile edits choose an operation through the store's selected operation.
+  // The canvas and tile edits choose an operation through the store's selected
+  // operation. A collapsed group stays closed; its header is lit and shown instead.
   await act(page, "setSelectedOp", "reshape_Q4");
-  await expect(header).toHaveAttribute("aria-expanded", "true");
-  await expect(row(page, "reshape_Q4")).toHaveClass(/\bselected\b/);
-  await expect(row(page, "reshape_Q4")).toBeInViewport();
-
-  // Collapsing the group that holds the selected operation keeps it collapsed.
-  await header.click();
-  await expect(header).toHaveAttribute("aria-expanded", "false");
+  await expect(group).toHaveClass(/\bcontains-selected\b/);
+  await expect(group).not.toHaveClass(/(^|\s)selected\b/);
+  await expect(label(page, "Q projection")).toHaveAttribute("aria-label", /contains selected operation/);
+  await expect(heading(page, "Q projection")).toBeInViewport();
   await page.waitForTimeout(100);
-  await expect(header).toHaveAttribute("aria-expanded", "false");
-  expect((await store(page)).selectedOp).toBe("reshape_Q4");
+  await expect(arrow(page, "Q projection")).toHaveAttribute("aria-expanded", "false");
+  await expect(row(page, "reshape_Q4")).toHaveCount(0);
+
+  // Clicking the name selects the group as a whole, in place of the operation.
+  await label(page, "Q projection").click();
+  await expect.poll(async () => (await store(page)).selectedGroup).toBe("einsum_Qp");
+  expect((await store(page)).selectedOp).toBeNull();
+  await expect(label(page, "Q projection")).toHaveAttribute("aria-current", "true");
+  await expect(arrow(page, "Q projection")).toHaveAttribute("aria-expanded", "false");
+
+  // Double-clicking the name opens the group; probing a member then selects that operation.
+  await label(page, "Q projection").dblclick();
+  await expect(arrow(page, "Q projection")).toHaveAttribute("aria-expanded", "true");
+  await row(page, "reshape_Q4").click();
+  await expect.poll(async () => (await store(page)).selectedOp).toBe("reshape_Q4");
+  expect((await store(page)).selectedGroup).toBeNull();
+  await expect(row(page, "reshape_Q4")).toHaveClass(/\bselected\b/);
 });

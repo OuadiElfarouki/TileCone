@@ -352,6 +352,7 @@ export const planActions = (set: SetState, get: GetState): Pick<
     set({
       workspaceHistory: recordWorkspace(state),
       selectedOp: next.planTask ? operationForTensor(state.resolved, next.planTask.tensorId) : state.selectedOp,
+      ...(next.planTask ? { selectedGroup: null } : {}),
       ...next,
     });
   },

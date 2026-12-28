@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import type { ResolvedGraph } from "../../core/graph";
 import { useStore } from "../../state/store";
-import { sameFolds, type BaseGraphLayout, type GraphScene } from "../../view/graph/graph-scene";
+import { sameDrawing, type BaseGraphLayout, type GraphScene } from "../../view/graph/graph-scene";
 import {
   centredOn,
   fittedTransform,
@@ -9,6 +9,7 @@ import {
   heldOffset,
   isBackgroundClick,
   lowZoomBound,
+  membersFrame,
   operandFrame,
   ZOOM_EPSILON,
   type Insets,
@@ -69,6 +70,8 @@ export function useGraphViewport({ resolved, baseLayout, layoutPending, scene, s
   const focusNode = useStore((s) => s.focusNode);
   const setFocusNode = useStore((s) => s.setFocusNode);
   const setSelectedOp = useStore((s) => s.setSelectedOp);
+  const setSelectedGroup = useStore((s) => s.setSelectedGroup);
+  const operationGroups = useStore((s) => s.operationGroups);
   const setDragging = useStore((s) => s.setDragging);
   const [tf, setTf] = useState<Transform>(INITIAL_TRANSFORM);
   const [viewport, setViewport] = useState({ width: 0, height: 0 });
@@ -160,7 +163,7 @@ export function useGraphViewport({ resolved, baseLayout, layoutPending, scene, s
     movedRef.current = false;
   }, [zoomBounds, cancelGlide, movedRef, sceneRef]);
 
-  /* Folding or showing tensors arranges the graph again. An untouched overview is
+  /* Folding or showing tensors, or collapsing or expanding a group, arranges the graph again. An untouched overview is
      fitted to it below; a view the reader has set stays on what it was showing. */
   const arrangedRef = useRef<{ resolved: typeof resolved; layout: BaseGraphLayout; scene: GraphScene } | null>(null);
   useLayoutEffect(() => {
@@ -168,7 +171,7 @@ export function useGraphViewport({ resolved, baseLayout, layoutPending, scene, s
     const previous = arrangedRef.current;
     arrangedRef.current = { resolved, layout: baseLayout, scene };
     const el = containerRef.current;
-    if (!el || !movedRef.current || previous?.resolved !== resolved || sameFolds(previous!.layout.folded, baseLayout.folded)) return;
+    if (!el || !movedRef.current || previous?.resolved !== resolved || sameDrawing(previous!.layout, baseLayout)) return;
     const held = heldOffset(previous!.scene.nodes, scene.nodes, tfRef.current, { width: el.clientWidth, height: el.clientHeight });
     if (!held) return;
     cancelGlide();
@@ -265,13 +268,32 @@ export function useGraphViewport({ resolved, baseLayout, layoutPending, scene, s
   useEffect(() => {
     // A tile just drawn on a folded tensor is about to bring its card back.
     if (!focusNode || layoutPending) return;
+    const el = containerRef.current;
+    /* A group is framed whole: collapsed, its node; expanded, every member and the
+       cards they read and write, so neither state frames just its first member. */
+    if (focusNode.kind === "group") {
+      const group = operationGroups.find((candidate) => candidate.nodeIds[0] === focusNode.id);
+      const members = (group?.nodeIds ?? [focusNode.id]).flatMap((id) => nodeById.get(id) ?? []);
+      const frame = sceneRef.current ? membersFrame(sceneRef.current, members) : null;
+      if (!frame || !el) return;
+      glideTo(fittedTransform(frame, { width: el.clientWidth, height: el.clientHeight }, zoomBounds, overlayInsets(el)));
+      movedRef.current = true;
+      setFocusNode(null);
+      return;
+    }
+    /* A member of a collapsed group, or a tensor the group hides, is framed by the
+       group's node: the group stays a black box, so it is never expanded to show it. */
+    const groupNode = baseLayout?.nodes.find((node) => {
+      if (node.group === undefined) return false;
+      const members = node.calls ?? [node.group];
+      return focusNode.kind === "op" ? members.includes(focusNode.id) : !!node.hidden?.includes(focusNode.id);
+    });
     // A tensor or operation without a node of its own is inside a folded one.
-    const id = focusNode.kind === "tensor" && baseLayout?.folded.includes(focusNode.id)
+    const id = groupNode ? groupNode.id : focusNode.kind === "tensor" && baseLayout?.folded.includes(focusNode.id)
       ? resolved?.consumers[focusNode.id]?.[0]?.nodeId : focusNode.id;
     const kind = id === focusNode.id ? focusNode.kind : "op";
     const target = sceneRef.current?.nodes.find((node) =>
       (node.kind === "tensor") === (kind === "tensor") && (node.id === id || !!node.calls?.includes(id ?? "")));
-    const el = containerRef.current;
     if (target && el) {
       const viewportSize = { width: el.clientWidth, height: el.clientHeight };
       const calls = focusNode.kind === "op" && focusNode.frame === "operands"
@@ -293,7 +315,7 @@ export function useGraphViewport({ resolved, baseLayout, layoutPending, scene, s
       // arrives before the scene has the node stays pending.
       setFocusNode(null);
     }
-  }, [focusNode, setFocusNode, glideTo, nodeById, resolved, baseLayout, layoutPending, zoomBounds, movedRef, sceneRef, tfRef]);
+  }, [focusNode, setFocusNode, glideTo, nodeById, operationGroups, resolved, baseLayout, layoutPending, zoomBounds, movedRef, sceneRef, tfRef]);
 
   const onWheel = (e: WheelEvent) => {
     // Popover fields and their scrollable lists own the wheel, including at
@@ -376,8 +398,8 @@ export function useGraphViewport({ resolved, baseLayout, layoutPending, scene, s
   };
   /* `release` is the pointer-up that ended the gesture, absent when it was
      cancelled. A release that travelled no further than a click was one, and a
-     click on empty canvas lets the selected operation go; a pan or a zoom keeps
-     it, since moving the view is not choosing anything else. */
+     click on empty canvas lets the selected operation or group go; a pan or a zoom
+     keeps it, since moving the view is not choosing anything else. */
   const endPan = (release?: { clientX: number; clientY: number }) => {
     const p = panRef.current;
     if (!p) return;
@@ -386,6 +408,7 @@ export function useGraphViewport({ resolved, baseLayout, layoutPending, scene, s
     applyPan();
     if (graphIsInteractive(useStore.getState()) && release && isBackgroundClick(p, release)) {
       if (useStore.getState().selectedOp !== null) setSelectedOp(null);
+      if (useStore.getState().selectedGroup !== null) setSelectedGroup(null);
       useStore.getState().releaseEditBox();
     }
     panRef.current = null;
