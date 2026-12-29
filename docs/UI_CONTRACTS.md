@@ -607,7 +607,8 @@ read. A direction that followed the window would move every card while the reade
 Ctrl/Cmd-click `Q4` and `Qh`, and right-click one of them. Press Escape to close the menu and again to clear the selection. Repeat the
 selection with Tab and Ctrl/Cmd+Enter, open the menu with Shift+F10, and choose **Group**.
 Type a name, then fold and unfold it with its arrow and with **Fold on canvas** / **Unfold on canvas** in its menu, click its name, rename and ungroup it. Also try `Qp` with `Scores`,
-`Kp` with `Qp`, a Shift-click from `Qp` to `Qh`, and Ctrl/Cmd-click on a group's name. Undo the
+`Kp` with `Qp`, a Shift-click from `Qp` to `Qh`, Ctrl/Cmd-click on a group's name, and right-click
+an unmarked row and an unmarked canvas node. Undo the
 edits, and reopen a saved workspace with a folded group.
 
 **Expect.** Ctrl/Cmd-click toggles individual rows and Shift-click (Shift+Enter) marks the
@@ -621,7 +622,9 @@ before it clears the probe, and marks made elsewhere scroll their row, or their 
 group's header, into view in the panel without opening the section or the group. As in file
 managers and layer panels, the first Ctrl/Cmd-click after a plain click also marks the
 plain-clicked row, so clicking `Qp` and Ctrl-clicking `Q4` and `Qh` marks all three; a plain
-click alone marks nothing. **Group** requires
+click alone marks nothing. Right-click on a row or node that is not marked opens its menu without
+marking it, with **Group** disabled; the marks stay as they were. One operation cannot form a
+group, and a mark on it would show a selection that nothing can act on. **Group** requires
 two or more ungrouped operations connected through tensors among themselves, with no other
 operation between them; otherwise it is disabled and the menu says why, naming the operations
 in between (`Q4, Qh` for `Qp` with `Scores`) or calling the selection independent (`Kp` with
@@ -694,29 +697,41 @@ move, so the reader keeps their place in a picture they may have arranged by han
 ### E11c · Marks and moves on the canvas follow what is drawn
 
 **Do.** On Multi-head attention, unfold the graph and group `Qp`, `Q4` and `Qh`. Ctrl/Cmd-drag `Qp`
-far below its frame. Ctrl/Cmd-drag the frame's label, then, under the move tool, its empty area.
-Ctrl/Cmd-click `Qp` and `Q4` and Ctrl/Cmd-drag `Q4`. Shift-drag from empty canvas over `Qp`, once
+far below its frame, then fast across another frame through the gap between its members. Ctrl/Cmd-drag
+the frame's label, then, under the move tool, its empty area, pressing Shift during the drag and
+releasing the mouse before Shift.
+Ctrl/Cmd-click `Qp` and `Q4` and Ctrl/Cmd-drag `Q4`, then the `Qp` tensor card; right-click that card
+and the `Q4` card. Shift-drag from empty canvas over `Qp`, once
 pressing Escape before the release. Fold the group, focus its node under the move tool and press
 an arrow. Fold the graph again, click the Q projection's fold node and Ctrl/Cmd-click `Scores`; then
-click `Scores`, click empty canvas and Ctrl/Cmd-click the fold node. Open the Plan view and inspect
+click `Scores`, click empty canvas and Ctrl/Cmd-click the fold node. Click the fold node again and
+Shift-click `Kp`, then `Vp`. Click `Qp`, press Escape and Shift-click `Scores`. Open the Plan view and inspect
 a task.
 **Expect.** A member's move stops where its frame would grow over another node, and the stored
-offset is the drawn displacement. The label and, where a press can move things, the frame's empty
+offset is the drawn displacement. A node stops at a frame however fast it is dragged. A Shift
+pressed during a drag does not keep the drag from ending on release: one undo step, and nothing
+is left moving. The label and, where a press can move things, the frame's empty
 area move everything the frame holds as one undo step; Shift there still draws the rectangle. A
 move continues from what is drawn, also where an offset carried from another arrangement had the
-frame's members drawn back. A drag on a marked node moves every marked
-node and the tensors the marks' preview shows, and nothing else; the marks stay. A Shift-drag draws
+frame's members drawn back. A drag on a marked node, or on a tensor the
+marks' preview shows, moves every marked node and those tensors, and nothing else; the marks stay.
+The previewed tensor's right-click opens the group menu on the marks, while a tensor outside the
+preview keeps its card's view menu. A Shift-drag draws
 a dashed rectangle and marks the operations of every node it touches (Ctrl/Cmd adds them); Escape
 drops it and the marks are unchanged. The arrows move the folded group and keep the group
 selected, not an operation. The fold node's plain click and a Ctrl/Cmd-click on `Scores` mark all
-four operations, as two Ctrl/Cmd-clicks do; after the click away only the fold's three are marked.
+four operations, as two Ctrl/Cmd-clicks do; after the click away only the fold's three are marked. Both Shift-clicks range from the whole fold.
+After Escape lets go of `Qp`, the Shift-click marks `Scores` alone.
 In the Plan view the Operations list dims and lights the same operations as the canvas.
 **Why.** The picture is never a lie: an offset that the scene then draws elsewhere is a stored
 position nobody can see, and a frame over an outside node says it holds it. A move checked against
 nodes alone missed the frame, which grows with its members. A seed is what the reader clicked, so a
 fold node seeds all of what it shows, and it lasts only while that click's probe does; a dismissed
-probe that joins the next marks is a selection the reader cannot see. Two views of one answer
-light the same operations.
+probe that joins the next marks, or starts the next range, is a selection the reader cannot
+see. A move's result must not depend on how often the pointer reports, and a gesture that began
+must end. Two views of one answer
+light the same operations. Everything drawn with the marks' trail answers a drag and a right-click
+alike, so a tensor that looks part of the marks does not move alone or open an unrelated menu.
 
 ### E12 · A graph too long to read is drawn folded, and says so
 **Do.** Load **Multi-head attention**, then **Reshape trap**. In the first, press `+2` on an operation, undo, and

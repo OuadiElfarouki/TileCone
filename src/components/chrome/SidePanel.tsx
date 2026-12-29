@@ -354,7 +354,6 @@ function Operations(): React.ReactElement {
   const seedMarks = useStore((s) => s.seedOperationMarks);
   const toggleMarks = useStore((s) => s.toggleOperationMarks);
   const markRange = useStore((s) => s.markOperationRange);
-  const markOperations = useStore((s) => s.markOperations);
   const clearMarks = useStore((s) => s.clearOperationMarks);
   const renamingGroup = useStore((s) => s.renamingGroup);
   const setRenamingGroup = useStore((s) => s.setRenamingGroup);
@@ -546,8 +545,8 @@ function Operations(): React.ReactElement {
         onKeyDown={markingKeys([node.id])}
         onContextMenu={groupable ? (event) => {
           if (macCtrlClick([node.id], event)) return;
-          // The menu acts on the marks when the row is one of them, else on the row alone.
-          if (!marked) fromList(() => markOperations([node.id], false));
+          // The menu acts on the marks when the row is one of them, else on the row
+          // alone, which it does not mark: one operation cannot form a group.
           openMenu(event, marked ? marks.ids : [node.id]);
         } : undefined}
       >

@@ -78,9 +78,12 @@ export function GroupFrames({
         const mark = unitMark(marks, unit);
         const renaming = renamingGroup?.surface === "canvas" && renamingGroup.key === key;
         const select = () => setSelectedGroup(key);
-        const handlers = nodeHandlers(frameMoveKey(key), { unit, select, group: true, moves: nodes });
-        /* The body answers only presses on itself, the label's own bubbling up to it,
-           and leaves Shift to the canvas, where a Shift-drag draws the marking rectangle. */
+        const handlers = nodeHandlers(frameMoveKey(key), { unit, select, moves: nodes });
+        /* Which gesture a press starts is decided at the press: the body answers only
+           presses on itself, not the label's bubbling up to it, and leaves a Shift
+           press to the canvas, where a Shift-drag draws the marking rectangle. What
+           follows a press goes to the drag, which takes only the pointer it holds,
+           so a modifier pressed or released mid-drag cannot keep it from ending. */
         const own = <E extends React.SyntheticEvent>(handler?: (e: E) => void) =>
           handler && ((e: E) => {
             if (e.target === e.currentTarget && !(e as unknown as { shiftKey?: boolean }).shiftKey) handler(e);
@@ -101,10 +104,7 @@ export function GroupFrames({
             onPointerDown={own(handlers.onPointerDown)}
             onClick={own(handlers.onClick)}
             onContextMenu={own(handlers.onContextMenu)}
-            onPointerMove={own(dragFollow.onPointerMove)}
-            onPointerUp={own(dragFollow.onPointerUp)}
-            onPointerCancel={own(dragFollow.onPointerCancel)}
-            onLostPointerCapture={own(dragFollow.onLostPointerCapture)}
+            {...dragFollow}
           >
             <div
               className="group-frame-label"

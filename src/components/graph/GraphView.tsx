@@ -327,11 +327,11 @@ export function GraphView(): React.ReactElement {
     nudgeNode, clearBlocked, dragFollow, isDraggingNode, isResizing } = useGraphGestures({
       sceneRef, baseLayoutRef, tfRef, movedRef, interactive,
     });
-  const { preview, menu, groupMenu, nodeHandlers, markingKeyDown } = useOperationMarking(startNodeDrag);
+  const { preview, menu, groupMenu, nodeHandlers, markingKeyDown, marksMenuCapture } = useOperationMarking(startNodeDrag);
   const { containerRef, tf, viewport, panning, fit, zoomBy, refitAfterLayout, atFloor, panHandlers } = useGraphViewport({
     resolved, baseLayout, layoutPending, scene: placedScene, sceneRef, nodeById, tfRef, movedRef, keepViewRef, isResizing,
   });
-  const { markRect, handlers: canvasHandlers } = useMarkingRectangle({ containerRef, tfRef, sceneRef, panHandlers });
+  const { markRect, handlers: canvasHandlers } = useMarkingRectangle({ containerRef, tfRef, sceneRef, baseLayoutRef, panHandlers });
 
   // Canvas backing-store multiplier, bucketed to powers of two so that zooming
   // reallocates only at bucket crossings. Fine paint buckets separately bound redraws.
@@ -563,7 +563,7 @@ export function GraphView(): React.ReactElement {
                   } else nudgeNode(e, key, { select });
                 }}
                 onBlur={() => clearBlocked(key)}
-                {...nodeHandlers(key, { unit, select, group: true })}
+                {...nodeHandlers(key, { unit, select })}
                 {...dragFollow}
               >
                 {/* Rename group chosen from the canvas menu edits the name here. */}
@@ -763,7 +763,10 @@ export function GraphView(): React.ReactElement {
                 if (e.target === e.currentTarget) nudgeNode(e, key);
               }}
               onBlur={() => clearBlocked(key)}
+              /* A drag on a tensor the marks would hide moves the marks with it
+                 (see useGraphGestures), and its right-click opens their menu. */
               onPointerDownCapture={(e) => startNodeDrag(e, key)}
+              onContextMenuCapture={foldPreview ? marksMenuCapture : undefined}
               {...dragFollow}
             >
               <TensorCard

@@ -271,7 +271,16 @@ describe("operation marks", () => {
     state().toggleOperationMarks([C]);
     state().clearOperationMarks();
     expect(marks()).toEqual([]);
-    expect(state().operationMarks.anchor).toBe(C);
+    expect(state().operationMarks.anchor).toEqual([C]);
+  });
+
+  it("start no range from a probe that was dismissed", () => {
+    state().setSelectedOp(ids[0]);
+    state().seedOperationMarks([ids[0]]);
+    // Escape with nothing marked lets go of the probe.
+    state().setSelectedOp(null);
+    state().markOperationRange([C], false);
+    expect(marks()).toEqual([C]);
   });
 
   it("mark the operations between the anchor and a Shift-click", () => {

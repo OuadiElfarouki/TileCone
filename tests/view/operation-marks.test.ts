@@ -31,6 +31,21 @@ describe("operation marks", () => {
     expect([...rangeMarks(graph, [], seededMarks([B, C]), [A], false).ids].sort()).toEqual([A, B, C].sort());
   });
 
+  it("drops the anchor a plain click set when its probe is dismissed, and keeps one that marking set", () => {
+    expect(liveSeed(seededMarks([A]), null).anchor).toBeNull();
+    expect(rangeMarks(graph, [], liveSeed(seededMarks([A]), null), [C], false).ids).toEqual([C]);
+    const marked = { ...toggledMarks(graph, NO_MARKS, [B]), seed: [A] };
+    expect(liveSeed(marked, null).anchor).toEqual([B]);
+  });
+
+  it("reshapes a range from all of a fold node at every Shift-click", () => {
+    const once = rangeMarks(graph, [], seededMarks([B, C]), [A], false);
+    const twice = rangeMarks(graph, [], once, [D], false);
+    expect(twice.anchor).toEqual([B, C]);
+    // D shares no path with B or C, so the range is the fold and D, not one of the fold's operations.
+    expect([...twice.ids].sort()).toEqual([B, C, D].sort());
+  });
+
   it("unmarks a unit all marked, and marks all of one partly marked", () => {
     const marked = toggledMarks(graph, NO_MARKS, [A, B]);
     expect(toggledMarks(graph, marked, [A, B]).ids).toEqual([]);
@@ -45,7 +60,7 @@ describe("operation marks", () => {
     const anchored = toggledMarks(graph, NO_MARKS, [A]);
     expect(rangeMarks(graph, [], anchored, [C], false).ids).toEqual([A, B, C]);
     const withD = toggledMarks(graph, NO_MARKS, [D]);
-    expect(rangeMarks(graph, [], { ...withD, anchor: A }, [C], true).ids).toEqual([D, A, B, C]);
+    expect(rangeMarks(graph, [], { ...withD, anchor: [A] }, [C], true).ids).toEqual([D, A, B, C]);
   });
 
   it("widens a range or rectangle to whole folded groups", () => {
@@ -56,12 +71,12 @@ describe("operation marks", () => {
   });
 
   it("drops what a fold hides, the anchor and seed included", () => {
-    const marks = { ids: [A, B], anchor: B, seed: [B] };
+    const marks = { ids: [A, B], anchor: [B], seed: [B] };
     expect(marksWithout(marks, [B])).toEqual({ ids: [A], anchor: null, seed: null });
   });
 
   it("tells a node whether all, some or none of its operations are marked", () => {
-    const marks = { ids: [A], anchor: A, seed: null };
+    const marks = { ids: [A], anchor: [A], seed: null };
     expect(unitMark(marks, [A])).toBe("all");
     expect(unitMark(marks, [A, B])).toBe("some");
     expect(unitMark(marks, [C])).toBe("none");

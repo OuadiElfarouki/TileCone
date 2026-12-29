@@ -132,6 +132,35 @@ test("a frame's label moves the whole group as one undo step", async ({ page }) 
   await expect.poll(async () => (await drawn(page))["n:einsum_Qp"]).toEqual(before["n:einsum_Qp"]);
 });
 
+test("a frame drag ends on release even when Shift is pressed during it", async ({ page }) => {
+  await openAttention(page);
+  await act(page, "createOperationGroup", Q, "Q projection");
+  await expect(frame(page, Q[0])).toHaveCount(1);
+  await act(page, "setCanvasTool", "move");
+  const history = (await snapshot(page)).history;
+  // A point inside the frame that no node or label covers.
+  const inside = await page.evaluate((key) => {
+    const box = document.querySelector<HTMLElement>(`.group-frame[data-group="${key}"]`)!.getBoundingClientRect();
+    for (let y = box.bottom - 3; y > box.top; y -= 3)
+      for (let x = box.left + 3; x < box.right; x += 3)
+        if (document.elementFromPoint(x, y)?.matches(".group-frame")) return { x, y };
+    return null;
+  }, Q[0]);
+  expect(inside).not.toBeNull();
+  await page.mouse.move(inside!.x, inside!.y);
+  await page.mouse.down();
+  await page.mouse.move(inside!.x, inside!.y - 6, { steps: 3 });
+  await page.keyboard.down("Shift");
+  await page.mouse.move(inside!.x, inside!.y - 12, { steps: 3 });
+  await page.mouse.up();
+  await page.keyboard.up("Shift");
+
+  await expect(frame(page, Q[0])).not.toHaveClass(/\bmoving\b/);
+  expect(await page.evaluate(() =>
+    (window as unknown as { __TILECONE__: { getState(): { dragging: boolean } } }).__TILECONE__.getState().dragging)).toBe(false);
+  await expect.poll(async () => (await snapshot(page)).history).toBe(history + 1);
+});
+
 test("a drag on a marked node moves the marked set and the tensors its group would hide", async ({ page }) => {
   await openAttention(page);
   await node(page, "einsum_Qp").click({ position: corner, modifiers: ["ControlOrMeta"] });
@@ -151,6 +180,33 @@ test("a drag on a marked node moves the marked set and the tensors its group wou
   for (const key of ["n:permute_dims_Qh", "t:Q4"]) expect(Math.abs(after[key].y - before[key].y), key).toBeLessThan(1);
   expect(await marks(page)).toEqual(["einsum_Qp", "reshape_Q4"]);
   expect((await snapshot(page)).history).toBe(history + 1);
+});
+
+test("a tensor the marks would hide moves the marked set and opens the marks' menu", async ({ page }) => {
+  await openAttention(page);
+  await node(page, "einsum_Qp").click({ position: corner, modifiers: ["ControlOrMeta"] });
+  await node(page, "reshape_Q4").click({ position: corner, modifiers: ["ControlOrMeta"] });
+  await expect(card(page, "Qp")).toHaveClass(/fold-preview/);
+  const before = await drawn(page);
+  const from = before["t:Qp"];
+  await ctrlDrag(page, { x: from.x + corner.x, y: from.y + corner.y }, { x: 0, y: -10 });
+
+  const after = await drawn(page);
+  const shift = after["t:Qp"].y - before["t:Qp"].y;
+  expect(shift).toBeLessThan(0);
+  for (const key of ["n:einsum_Qp", "n:reshape_Q4", "t:Qp"]) expect(Math.abs(after[key].y - before[key].y - shift), key).toBeLessThan(1);
+  for (const key of ["n:permute_dims_Qh", "t:Q4"]) expect(Math.abs(after[key].y - before[key].y), key).toBeLessThan(1);
+
+  // Its right-click opens the group menu on the marks, not the card's view menu.
+  await card(page, "Qp").click({ button: "right", position: corner });
+  const menu = page.getByRole("menu", { name: "operation options" });
+  await expect(menu.getByRole("menuitem", { name: "Group", exact: true })).toBeVisible();
+  await expect(page.getByRole("menu", { name: "Qp view" })).toHaveCount(0);
+  expect(await marks(page)).toEqual(["einsum_Qp", "reshape_Q4"]);
+  // A tensor outside the marks keeps its own menu.
+  await page.keyboard.press("Escape");
+  await card(page, "Q4").click({ button: "right", position: corner });
+  await expect(page.getByRole("menu", { name: "Q4 view" })).toBeVisible();
 });
 
 test("Shift-drag on empty canvas marks the operations it touches, and Escape cancels it", async ({ page }) => {

@@ -34,8 +34,6 @@ export type MarkTarget = {
   unit: readonly string[];
   select: () => void;
   seed?: () => void;
-  /** A folded group's node or a frame's label: its menu is the group's, as on its Operations header. */
-  group?: boolean;
   /** What a drag moves when not the node alone: a frame moves everything it holds. */
   moves?: readonly string[];
 };
@@ -58,6 +56,7 @@ export function useOperationMarking(startNodeDrag: StartNodeDrag): {
   nodeHandlers: (key: string, target: MarkTarget) => Pick<React.HTMLAttributes<HTMLElement>,
     "onPointerDownCapture" | "onPointerDown" | "onClick" | "onContextMenu">;
   markingKeyDown: (e: React.KeyboardEvent<HTMLElement>, unit: readonly string[]) => boolean;
+  marksMenuCapture: (e: React.MouseEvent<HTMLElement>) => void;
 } {
   const interactive = useStore(graphIsInteractive);
   const resolved = useStore((s) => s.resolved);
@@ -108,16 +107,29 @@ export function useOperationMarking(startNodeDrag: StartNodeDrag): {
     target.select();
   };
 
-  const openMenu = (e: React.MouseEvent<HTMLElement>, unit: readonly string[], group = false) => {
+  const openMenu = (e: React.MouseEvent<HTMLElement>, unit: readonly string[]) => {
     const state = useStore.getState();
-    /* The menu acts on the marks when the node is one of them. Otherwise an
-       operation is marked alone, as an unselected file is on right-click, while a
-       group's menu acts on the group and leaves the marks as they are: the same
-       rule as its Operations header, so one group behaves alike on both surfaces. */
+    /* The menu acts on the marks when the node is one of them, else on the node
+       alone. Right-click never marks: one operation cannot form a group, so
+       marking it would show a selection that nothing can act on. A group's node or
+       frame offers the group's own entries, as its Operations header does. */
     const all = unitMark(state.operationMarks, unit) === "all";
-    if (!all && !group) state.markOperations(unit, false);
     e.currentTarget.focus({ preventScroll: true });
     setMenuIds(all ? state.operationMarks.ids : unit);
+    if (state.renamingGroup?.surface === "canvas") state.setRenamingGroup(null);
+    menu.onContextMenu(e);
+  };
+
+  /** A right-click on a tensor that grouping the marks would hide: it is drawn as
+   * part of the marks, so it opens their menu, not the card's view menu. Call it
+   * in the capture phase so the card never sees the event. */
+  const marksMenuCapture = (e: React.MouseEvent<HTMLElement>) => {
+    if (!graphIsInteractive(useStore.getState()) || inField(e.target) || !groupable) return;
+    const state = useStore.getState();
+    if (!state.operationMarks.ids.length) return;
+    e.stopPropagation();
+    e.currentTarget.focus({ preventScroll: true });
+    setMenuIds(state.operationMarks.ids);
     if (state.renamingGroup?.surface === "canvas") state.setRenamingGroup(null);
     menu.onContextMenu(e);
   };
@@ -178,7 +190,7 @@ export function useOperationMarking(startNodeDrag: StartNodeDrag): {
         e.preventDefault();
         return;
       }
-      openMenu(e, target.unit, target.group);
+      openMenu(e, target.unit);
     },
   });
 
@@ -193,6 +205,6 @@ export function useOperationMarking(startNodeDrag: StartNodeDrag): {
     return true;
   };
 
-  return { preview, menu, groupMenu, nodeHandlers, markingKeyDown };
+  return { preview, menu, groupMenu, nodeHandlers, markingKeyDown, marksMenuCapture };
 }
 
