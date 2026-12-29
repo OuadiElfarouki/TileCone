@@ -849,8 +849,19 @@ textarea.source.error-state { border-color: var(--err); outline-color: var(--err
 .group-active { color: var(--accent); font-weight: 500; }
 /* The disclosure arrow sits on the right edge rather than in flow: at the overview
    zoom the label is taken out of flow, and an arrow left in the middle of the box
-   would take the press that selects the group. */
-.group-node > .expand-btn { position: absolute; right: 2px; top: 50%; transform: translateY(-50%); }
+   would take the press that selects the group.
+   Zoomed out, the arrow is enlarged against `--label-scale`, as the overview label
+   is, or its glyph shrank to a 2-3 px target at the fitted zoom. Its box is capped
+   at the right 35% of the node's width, so the rest of the node still selects and
+   moves the group; it may reach above and below a thin node, over empty canvas. */
+.group-node > .expand-btn {
+  position: absolute; right: 0; top: 50%; transform: translateY(-50%);
+  display: flex; align-items: center; justify-content: center; padding: 0; overflow: hidden;
+  font-size: calc(var(--t-base) / var(--label-scale, 1)); line-height: 1;
+  width: min(18px / var(--label-scale, 1), 35%);
+  /* Never past half the gap kept between nodes, so it cannot take a neighbour's press. */
+  height: min(max(100%, 18px / var(--label-scale, 1)), 100% + 18px);
+}
 /* Room on both sides for the arrow, so the centred text is cut before reaching it. */
 .op-node.group-node { padding-inline: 18px; }
 /* A folded group's name, edited in place from the canvas menu. */
@@ -862,8 +873,8 @@ textarea.source.error-state { border-color: var(--err); outline-color: var(--err
 .graph-canvas.move-tool .op-node > .group-name-field { pointer-events: auto; }
 
 /* An unfolded group's frame: a muted outline and a faint fill behind its members.
-   The body takes no pointer, so cards, tiles and panning work through it; only
-   the label does. The line is sized against `--label-scale`, as the group stack
+   The body takes no pointer, so cards, tiles and panning work through it, except
+   where a press can move things (below); the label always does. The line is sized against `--label-scale`, as the group stack
    is, so it stays visible at the opening zoom. The label's font size and box are
    set in world px by the view (`frameLabelBox`), counter-scaled when zoomed out. */
 .group-frame {
@@ -874,6 +885,17 @@ textarea.source.error-state { border-color: var(--err); outline-color: var(--err
   background: color-mix(in srgb, var(--muted) 4%, transparent);
 }
 .group-frame.dim { opacity: var(--dim-soft); }
+/* A block move refused by a neighbour, as a node's is. */
+.group-frame.blocked { --frame-ink: var(--warn-ink); }
+/* Where a press can move things, the frame's empty area is a handle for the whole
+   block, as its label is; elsewhere it lets presses through to pan and draw tiles. */
+.graph-canvas.move-tool .group-frame { pointer-events: auto; cursor: grab; }
+/* Shift-drag on empty canvas: the operations it touches are marked on release.
+   The border width is set in world px by the view, so it draws one screen px. */
+.mark-rect {
+  position: absolute; box-sizing: border-box; pointer-events: none;
+  border: 1px dashed var(--accent); background: color-mix(in srgb, var(--accent) 6%, transparent);
+}
 /* A folding group's frame, drawn only while it shrinks onto the group's node. */
 .group-ghost {
   position: absolute; box-sizing: border-box; pointer-events: none; border-radius: 6px;

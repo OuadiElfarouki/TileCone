@@ -20,7 +20,8 @@ import { seedTile } from "../../view/tensor/tile-spec";
 import { overlayTokens, withHints } from "../../view/dsl-highlight";
 import { sameParameterizedSource, sourceParams } from "../../view/params";
 import { ParamControls } from "./ParamControls";
-import { graphIsInteractive, involvedTensorIds } from "../../view/workspace";
+import { graphIsInteractive } from "../../view/workspace";
+import { useLitTensors } from "../hooks/useLitTensors";
 import type { SourceSpan } from "../../parse/source";
 import type { CompilerDiagnostic } from "../../parse/compiler";
 
@@ -346,12 +347,6 @@ function Operations(): React.ReactElement {
   const selectedOp = useStore((s) => s.selectedOp);
   const selectedGroupKey = useStore((s) => s.selectedGroup);
   const setSelectedGroup = useStore((s) => s.setSelectedGroup);
-  const backwardRes = useStore((s) => s.backwardRes);
-  const forwardRes = useStore((s) => s.forwardRes);
-  const direction = useStore((s) => s.direction);
-  const selection = useStore((s) => s.selection);
-  const perBox = useStore((s) => s.perBox);
-  const hiddenBoxes = useStore((s) => s.hiddenBoxes);
   const setSelection = useStore((s) => s.setSelection);
   const groups = useStore((s) => s.operationGroups);
   const toggleGroup = useStore((s) => s.toggleOperationGroup);
@@ -363,6 +358,9 @@ function Operations(): React.ReactElement {
   const clearMarks = useStore((s) => s.clearOperationMarks);
   const renamingGroup = useStore((s) => s.renamingGroup);
   const setRenamingGroup = useStore((s) => s.setRenamingGroup);
+  /* The set the canvas lights, Plan view and replay included, so hiding a cone or
+     inspecting a task dims the same operations here as there. */
+  const involved = useLitTensors();
   const [menuIds, setMenuIds] = useState<readonly string[]>(NO_IDS);
   const list = useRef<HTMLDivElement>(null);
   const groupHeaders = useRef(new Map<string, HTMLButtonElement>());
@@ -434,9 +432,6 @@ function Operations(): React.ReactElement {
   if (!resolved) return <p className="hint">no graph</p>;
   if (!interactive) return <p className="hint">Run the source to load operations.</p>;
 
-  /* The same set the canvas lights, so hiding a cone dims its operations here
-     too rather than leaving the list on the union of both directions. */
-  const involved = involvedTensorIds(selection, backwardRes, forwardRes, perBox, hiddenBoxes, direction);
   // A single operation cannot form a group, so the list offers no grouping at all.
   const groupable = resolved.topo.length >= 2;
   const renamingKey = renamingGroup?.surface === "list" ? renamingGroup.key : null;
@@ -545,7 +540,7 @@ function Operations(): React.ReactElement {
         onClick={(event) => {
           if (markingClick([node.id], event)) return;
           // A plain click probes, clears the marks and seeds the next Ctrl/Cmd-click.
-          fromList(() => seedMarks(node.id));
+          fromList(() => seedMarks([node.id]));
           probe(node.id, outputs[0].id);
         }}
         onKeyDown={markingKeys([node.id])}

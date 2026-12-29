@@ -427,8 +427,9 @@ export function useGraphViewport({ resolved, baseLayout, layoutPending, scene, s
     if (graphIsInteractive(useStore.getState()) && release && isBackgroundClick(p, release)) {
       if (useStore.getState().selectedOp !== null) setSelectedOp(null);
       if (useStore.getState().selectedGroup !== null) setSelectedGroup(null);
-      // Clicking away lets go of the marks too, as in other tools; Escape drops them alone.
-      useStore.getState().clearOperationMarks();
+      // Clicking away lets go of the marks too, as in other tools, with the anchor and
+      // seed of the probe it dismissed; Escape drops the marks alone.
+      useStore.getState().clearOperationMarks(true);
       useStore.getState().releaseEditBox();
     }
     panRef.current = null;

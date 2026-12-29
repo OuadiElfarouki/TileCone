@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { EXAMPLES } from "../../../src/examples/index";
 import { compileDSL } from "../../../src/parse/compiler";
-import { foldsWithinGroups, groupHiddenTensors, groupNodeId } from "../../../src/view/graph/collapse";
+import { drawnFoldsOf, foldsWithinGroups, groupHiddenTensors, groupNodeId } from "../../../src/view/graph/collapse";
 import { layoutArtifact } from "../../../src/worker/layout-jobs";
 
 const graphOf = (source: string) => compileDSL(source).resolved;
@@ -53,6 +53,23 @@ describe("folds at group boundaries", () => {
     const [linear, add] = graph.topo.map(({ id }) => id);
     expect(foldsWithinGroups(graph, ["P", "b"], [{ nodeIds: [add, graph.topo[2].id] }])).toEqual([]);
     expect(foldsWithinGroups(graph, ["P", "b"], [{ nodeIds: [linear, add] }])).toEqual(["P", "b"]);
+  });
+
+  it("leaves out of the drawn folds those a folded group hides, which change nothing drawn", () => {
+    const folded = ["Qp", "Q4"];
+    expect(drawnFoldsOf(attention, folded, [{ nodeIds: Q, collapsed: false }])).toEqual(folded);
+    expect(drawnFoldsOf(attention, folded, [{ nodeIds: Q, collapsed: true }])).toEqual([]);
+    // Whether a hidden tensor is needed, and so unfolded, makes no difference to the picture.
+    expect(drawnFoldsOf(attention, ["Q4"], [{ nodeIds: Q, collapsed: true }]))
+      .toEqual(drawnFoldsOf(attention, folded, [{ nodeIds: Q, collapsed: true }]));
+  });
+
+  it("draws the same layout without the folds a folded group hides", () => {
+    const at = (folded: readonly string[]) => layoutArtifact(attention, 1, {}, {
+      direction: "LR", folded, collapsed: [collapsed(Q[0], Q)],
+    });
+    const raw = ["Qp", "Q4"];
+    expect(at(drawnFoldsOf(attention, raw, [{ nodeIds: Q, collapsed: true }])).nodes).toEqual(at(raw).nodes);
   });
 });
 

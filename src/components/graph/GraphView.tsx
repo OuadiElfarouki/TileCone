@@ -6,7 +6,7 @@ import { useStore } from "../../state/store";
 import { rectsOverlap } from "../../view/graph/graph-geometry";
 import { foldTargets, hiddenTensors, mainCall } from "../../view/graph/folds";
 import { buildGraphScene, nodeKey, sameFolds, type DrawnArrangement, type PlacedGraphNode } from "../../view/graph/graph-scene";
-import { foldsWithinGroups } from "../../view/graph/collapse";
+import { drawnFoldsOf } from "../../view/graph/collapse";
 import {
   activeHidden, approximateTensors, foldCounts, groupNodeTitle, groupOverviewText, tensorRoles,
 } from "../../view/graph/group-activity";
@@ -22,7 +22,7 @@ import { paintScale } from "../../view/tensor/grid";
 import { graphRasterAllocation } from "../../view/tensor/raster";
 import { longestShapeLabel } from "../../view/tensor/shape-label";
 import { displayedCards } from "../../view/tensor/resize";
-import { activeCanvasTool, enabledPropResult, focusOperation, focusRequest, graphIsInteractive, involvedTensorIds, layoutMovable, selectedTensorIds } from "../../view/workspace";
+import { activeCanvasTool, enabledPropResult, focusOperation, focusRequest, graphIsInteractive, layoutMovable, selectedTensorIds } from "../../view/workspace";
 import { TensorCard } from "../card/TensorCard";
 import { GridControls } from "../chrome/GridControls";
 import { StudiedTile } from "../inspector/PlanTileControls";
@@ -33,6 +33,8 @@ import { useMoveModifier } from "../hooks/useMoveModifier";
 import { useGraphGestures } from "./useGraphGestures";
 import { INITIAL_TRANSFORM, useGraphViewport, type Transform } from "./useGraphViewport";
 import { focusWhenDrawn } from "./focus-when-drawn";
+import { useMarkingRectangle } from "./useMarkingRectangle";
+import { useLitTensors } from "../hooks/useLitTensors";
 import { useArrangeTween } from "./useArrangeTween";
 import { usePlacementCarry } from "./usePlacementCarry";
 import { canSelectOperation, useOperationMarking } from "./useOperationMarking";
@@ -121,28 +123,10 @@ export function GraphView(): React.ReactElement {
   // always computed, and a hot edge should mean "the cone you asked for".
   const planView = useStore((s) => s.inspectorTab === "plan");
   const planSupply = useStore((s) => s.planSupply);
-  // The replay's frames, not its playback: they change once per replay rather
-  // than on every step, so the graph does not re-render with each run.
+  // The replay's frames, not its playback, for the roles below.
   const replay = useStore((s) => (s.inspectorTab === "plan" ? s.replayPlayback?.replay ?? null : null));
-  const contributing = useMemo(
-    () =>
-      // The Plan view lights the inspected task's tensor, the ones it reads and
-      // the untiled ones it computes, so the graph shows what the cards show.
-      // A replay adds what its runs reach, which at depth reaches past them.
-      planView
-        ? new Set([
-            ...(planSupply
-              ? [
-                  planSupply.task.tensorId,
-                  ...planSupply.demand.map((d) => d.tensorId),
-                  ...planSupply.computes.map((c) => c.tensorId),
-                ]
-              : []),
-            ...(replay ? replay.frames.flatMap((frame) => [...frame.reach.keys()]) : []),
-          ])
-        : involvedTensorIds(selection, backwardRes, forwardRes, perBox, hiddenBoxes, direction),
-    [backwardRes, direction, forwardRes, hiddenBoxes, perBox, selection, planView, planSupply, replay]
-  );
+  // The same set the Operations list lights (`useLitTensors`).
+  const contributing = useLitTensors();
 
   const hasResult = contributing.size > 0;
   const visibleEntangled = useMemo(
@@ -173,10 +157,11 @@ export function GraphView(): React.ReactElement {
   const operationGroups = useStore((s) => s.operationGroups);
   /* Folds still show a tensor while it is needed. A collapsed group is the reader's
      choice and stays a black box: nothing here expands it, and its node says what of
-     the answer it hides. Folds stop at group boundaries, collapsed or not. */
+     the answer it hides. Folds stop at group boundaries, collapsed or not, and the
+     ones a folded group hides are left out, as they change nothing drawn. */
   const drawnArrangement = useMemo((): DrawnArrangement | null => arrangement && resolved && {
     ...arrangement,
-    folded: foldsWithinGroups(resolved,
+    folded: drawnFoldsOf(resolved,
       hiddenTensors(resolved, arrangement.folded, selectedTensorIds(selection), planTiles, planView ? contributing : new Set()),
       operationGroups),
     collapsed: operationGroups.filter((group) => group.collapsed)
@@ -195,9 +180,9 @@ export function GraphView(): React.ReactElement {
   /* The Plan view may draw folded tensors, among which offsets carried from the folded
      layout would scatter the cards. Nothing moves there, so they are only left out.
      Groups cut folds before the layout sees them, so the comparison is with the folds
-     that remain within groups, not with every stored fold. */
+     drawn (`drawnFoldsOf`), not with every stored fold. */
   const nodeOffsets = useMemo(() => planView && offsetsCarried && arrangement && baseLayout && resolved &&
-    !sameFolds(foldsWithinGroups(resolved, arrangement.folded, operationGroups), baseLayout.folded) ? {} : storedOffsets,
+    !sameFolds(drawnFoldsOf(resolved, arrangement.folded, operationGroups), baseLayout.folded) ? {} : storedOffsets,
   [planView, offsetsCarried, arrangement, baseLayout, resolved, operationGroups, storedOffsets]);
 
   /** Resized cards' stored scales, as a stable key. */
@@ -346,6 +331,7 @@ export function GraphView(): React.ReactElement {
   const { containerRef, tf, viewport, panning, fit, zoomBy, refitAfterLayout, atFloor, panHandlers } = useGraphViewport({
     resolved, baseLayout, layoutPending, scene: placedScene, sceneRef, nodeById, tfRef, movedRef, keepViewRef, isResizing,
   });
+  const { markRect, handlers: canvasHandlers } = useMarkingRectangle({ containerRef, tfRef, sceneRef, panHandlers });
 
   // Canvas backing-store multiplier, bucketed to powers of two so that zooming
   // reallocates only at bucket crossings. Fine paint buckets separately bound redraws.
@@ -481,7 +467,7 @@ export function GraphView(): React.ReactElement {
         e.preventDefault();
         e.stopPropagation();
       }}
-      {...panHandlers}
+      {...canvasHandlers}
     >
       <div
         className="graph-inner"
@@ -500,9 +486,15 @@ export function GraphView(): React.ReactElement {
         <GroupFrames
           frames={scene.frames} labels={frameLabels} placed={overview.frames} viewScale={tf.k}
           hot={(unit) => !hasResult || unit.some((id) => hotNodes.has(id))}
-          nodeHandlers={nodeHandlers} markingKeyDown={markingKeyDown} hint={markingHint}
+          nodeHandlers={nodeHandlers} markingKeyDown={markingKeyDown} nudgeNode={nudgeNode} dragFollow={dragFollow} clearBlocked={clearBlocked}
+          movingNode={movingNode} blockedNode={blockedNode} hint={markingHint}
         />
         {renderEdges("behind")}
+        {markRect && (
+          <div className="mark-rect" aria-hidden style={{
+            left: markRect.x, top: markRect.y, width: markRect.w, height: markRect.h, borderWidth: 1 / tf.k,
+          }} />
+        )}
         {scene.nodes.map((p) => {
           if (p.kind === "op" && p.group !== undefined) {
             /* A collapsed group: a black box the reader chose. The app never opens
@@ -568,10 +560,10 @@ export function GraphView(): React.ReactElement {
                     e.preventDefault();
                     e.stopPropagation();
                     select();
-                  } else nudgeNode(e, "op", p.id);
+                  } else nudgeNode(e, key, { select });
                 }}
                 onBlur={() => clearBlocked(key)}
-                {...nodeHandlers(p.id, { unit, select, group: true })}
+                {...nodeHandlers(key, { unit, select, group: true })}
                 {...dragFollow}
               >
                 {/* Rename group chosen from the canvas menu edits the name here. */}
@@ -676,15 +668,16 @@ export function GraphView(): React.ReactElement {
                     e.preventDefault();
                     e.stopPropagation();
                     // The keyboard's plain click: it probes and clears the marks.
-                    seedOperationMarks(main.id);
+                    seedOperationMarks(unit);
                     setSelectedOp(main.id);
-                  } else nudgeNode(e, "op", p.id);
+                  } else nudgeNode(e, key, { select: () => setSelectedOp(main.id) });
                 }}
                 onBlur={() => clearBlocked(key)}
-                {...nodeHandlers(p.id, {
+                {...nodeHandlers(key, {
                   unit,
                   select: () => setSelectedOp(main.id),
-                  seed: () => seedOperationMarks(main.id),
+                  // The whole node, as a Ctrl/Cmd-click on it would mark.
+                  seed: () => seedOperationMarks(unit),
                 })}
                 {...dragFollow}
               >
@@ -767,10 +760,10 @@ export function GraphView(): React.ReactElement {
                 : {})}
               title={blockedNode === key ? `${t.name} is blocked by a neighbouring node` : undefined}
               onKeyDown={(e) => {
-                if (e.target === e.currentTarget) nudgeNode(e, "tensor", p.id);
+                if (e.target === e.currentTarget) nudgeNode(e, key);
               }}
               onBlur={() => clearBlocked(key)}
-              onPointerDownCapture={(e) => startNodeDrag(e, "tensor", p.id)}
+              onPointerDownCapture={(e) => startNodeDrag(e, key)}
               {...dragFollow}
             >
               <TensorCard

@@ -4,14 +4,16 @@ import { operationsBetween, type OperationGroup } from "./operation-groups";
 /**
  * The operations the reader has marked to group, shared by the Operations list
  * and the canvas. Marks are separate from the probe (`selectedOp`): marking never
- * moves a tile. `anchor` is where a Shift-click range starts; `seed` is the
- * operation a plain click last probed, which the first Ctrl/Cmd-click after it
- * also marks, as file managers and layer panels do.
+ * moves a tile. `anchor` is where a Shift-click range starts; `seed` is what a
+ * plain click last probed, which the first Ctrl/Cmd-click after it also marks, as
+ * file managers and layer panels do. The seed is the whole unit clicked: a fold
+ * node's operations, or one operation row. It holds only while the probe is in it
+ * (`liveSeed`), so a dismissed probe is not marked later.
  */
 export type OperationMarks = {
   ids: readonly string[];
   anchor: string | null;
-  seed: string | null;
+  seed: readonly string[] | null;
 };
 
 export const NO_MARKS: OperationMarks = { ids: [], anchor: null, seed: null };
@@ -33,8 +35,13 @@ export function wholeFoldedGroups(ids: readonly string[], groups: readonly Opera
   return widened;
 }
 
-/** A plain click: it probes `id`, marks nothing, and clears the marks. */
-export const seededMarks = (id: string): OperationMarks => ({ ids: [], anchor: id, seed: id });
+/** A plain click on a unit: it probes the unit, marks nothing, and clears the marks. */
+export const seededMarks = (unit: readonly string[]): OperationMarks =>
+  unit.length ? { ids: [], anchor: unit[0], seed: [...unit] } : NO_MARKS;
+
+/** The marks with their seed only while the probe is one of its operations. */
+export const liveSeed = (marks: OperationMarks, probe: string | null): OperationMarks =>
+  marks.seed === null || (probe !== null && marks.seed.includes(probe)) ? marks : { ...marks, seed: null };
 
 /**
  * Ctrl/Cmd-click on a unit: an operation row, or every operation a canvas node
@@ -48,8 +55,8 @@ export function toggledMarks(graph: ResolvedGraph, marks: OperationMarks, unit: 
   const anchor = ids[0];
   if (ids.every((id) => marks.ids.includes(id)))
     return { ids: marks.ids.filter((id) => !ids.includes(id)), anchor, seed: null };
-  const seed = marks.seed;
-  const start = !marks.ids.length && seed !== null && known.has(seed) && !ids.includes(seed) ? [seed] : marks.ids;
+  const seed = marks.seed?.filter((id) => known.has(id) && !ids.includes(id)) ?? [];
+  const start = !marks.ids.length && seed.length ? seed : marks.ids;
   return { ids: union(start, ids), anchor, seed: null };
 }
 
@@ -65,7 +72,10 @@ export function rangeMarks(
 ): OperationMarks {
   if (!unit.length) return marks;
   const anchor = marks.anchor ?? unit[0];
-  const range = unit.reduce<string[]>((acc, id) => union(acc, operationsBetween(graph, anchor, id)), []);
+  // A range from a plain-clicked fold node starts from all of it, as it was drawn.
+  const from = marks.seed?.includes(anchor) ? marks.seed : [anchor];
+  const range = unit.reduce<string[]>((acc, id) =>
+    from.reduce((within, start) => union(within, operationsBetween(graph, start, id)), acc), []);
   const widened = wholeFoldedGroups(union(range, unit), groups);
   return { ids: add ? union(marks.ids, widened) : widened, anchor, seed: null };
 }
@@ -81,11 +91,12 @@ export function rectangleMarks(
 /** The marks without `ids`: what folding a group, which hides its rows, leaves. */
 export function marksWithout(marks: OperationMarks, ids: readonly string[]): OperationMarks {
   const gone = new Set(ids);
-  if (!marks.ids.some((id) => gone.has(id)) && !gone.has(marks.anchor ?? "") && !gone.has(marks.seed ?? "")) return marks;
+  const seedGone = marks.seed?.some((id) => gone.has(id)) ?? false;
+  if (!marks.ids.some((id) => gone.has(id)) && !gone.has(marks.anchor ?? "") && !seedGone) return marks;
   return {
     ids: marks.ids.filter((id) => !gone.has(id)),
     anchor: marks.anchor !== null && gone.has(marks.anchor) ? null : marks.anchor,
-    seed: marks.seed !== null && gone.has(marks.seed) ? null : marks.seed,
+    seed: seedGone ? null : marks.seed,
   };
 }
 

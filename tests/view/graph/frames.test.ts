@@ -95,6 +95,17 @@ describe("moving a set", () => {
     expect(frameConflicts(after, frames)).toEqual([]);
     expect(went.y).toBeLessThan(0);
   });
+
+  it("slides a diagonal move along a frame rather than stopping it", () => {
+    const nodes = [box("op", "a", 0, 0), box("op", "b", 60, 0), box("op", "z", 200, 0)];
+    const frames = [{ key: "a", nodes: ["n:a", "n:b"] }];
+    // b dragged right and down: the frame would reach z along x, while nothing limits y.
+    const went = constrainSetMotion(nodes, new Set(["n:b"]), { x: 200, y: 50 }, frames);
+    expect(went.x).toBeLessThan(200);
+    expect(went.y).toBe(50);
+    const after = nodes.map((node) => node.id === "b" ? { ...node, x: node.x + went.x, y: node.y + went.y } : node);
+    expect(frameConflicts(after, frames)).toEqual([]);
+  });
 });
 
 describe("rectangle", () => {

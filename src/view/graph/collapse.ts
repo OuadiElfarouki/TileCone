@@ -70,3 +70,21 @@ export function foldsWithinGroups(
     return region(producer) === region(into);
   }));
 }
+
+/**
+ * The folds the canvas draws: `foldsWithinGroups`, less the tensors a folded group
+ * hides. A folded group's node stands for all its members whatever folds lie
+ * inside it, so such a fold changes nothing drawn; leaving it out keeps a picture
+ * that is the same from counting as a new layout when a tensor inside the group
+ * becomes needed or stops being needed. The stored folds keep it for unfolding.
+ */
+export function drawnFoldsOf(
+  graph: ResolvedGraph, folded: readonly string[], groups: readonly { nodeIds: readonly string[]; collapsed?: boolean }[]
+): string[] {
+  const within = foldsWithinGroups(graph, folded, groups);
+  const folds = groups.filter((group) => group.collapsed);
+  if (!folds.length) return within;
+  const targets = foldTargets(graph);
+  const concealed = new Set(folds.flatMap((group) => groupHiddenTensors(graph, group.nodeIds, targets)));
+  return within.filter((tensor) => !concealed.has(tensor));
+}

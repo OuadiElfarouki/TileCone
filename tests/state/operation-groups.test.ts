@@ -241,11 +241,37 @@ describe("operation marks", () => {
 
   it("are kept apart from the probe and from undo", () => {
     state().setSelectedOp(ids[0]);
-    state().seedOperationMarks(ids[0]);
+    state().seedOperationMarks([ids[0]]);
     state().toggleOperationMarks([ids[1]]);
     expect(marks()).toEqual(ids);
     expect(state().selectedOp).toBe(ids[0]);
     expect(state().workspaceHistory).toHaveLength(0);
+  });
+
+  it("do not take in a probe that was dismissed before the next Ctrl/Cmd-click", () => {
+    state().setSelectedOp(ids[0]);
+    state().seedOperationMarks([ids[0]]);
+    // A click away clears the probe and the marks with their seed.
+    state().setSelectedOp(null);
+    state().clearOperationMarks(true);
+    state().toggleOperationMarks([C]);
+    expect(marks()).toEqual([C]);
+    // A probe cleared some other way leaves a seed that no longer counts.
+    state().clearOperationMarks(true);
+    state().setSelectedOp(ids[0]);
+    state().seedOperationMarks([ids[0]]);
+    state().setSelectedOp(null);
+    state().toggleOperationMarks([C]);
+    expect(marks()).toEqual([C]);
+  });
+
+  it("are dropped alone by Escape, which keeps where a range starts", () => {
+    state().setSelectedOp(ids[0]);
+    state().seedOperationMarks([ids[0]]);
+    state().toggleOperationMarks([C]);
+    state().clearOperationMarks();
+    expect(marks()).toEqual([]);
+    expect(state().operationMarks.anchor).toBe(C);
   });
 
   it("mark the operations between the anchor and a Shift-click", () => {

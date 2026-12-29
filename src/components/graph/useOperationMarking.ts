@@ -36,12 +36,12 @@ export type MarkTarget = {
   seed?: () => void;
   /** A folded group's node or a frame's label: its menu is the group's, as on its Operations header. */
   group?: boolean;
-  /** A frame's label, which moves nothing: a press on it is only ever a click. */
-  fixed?: boolean;
+  /** What a drag moves when not the node alone: a frame moves everything it holds. */
+  moves?: readonly string[];
 };
 
 type StartNodeDrag = (
-  e: React.PointerEvent<HTMLElement>, kind: "op", id: string, onRelease?: (dragged: boolean) => void
+  e: React.PointerEvent<HTMLElement>, key: string, onRelease?: (dragged: boolean) => void, moving?: readonly string[]
 ) => boolean;
 
 /**
@@ -55,7 +55,7 @@ export function useOperationMarking(startNodeDrag: StartNodeDrag): {
   preview: MarkPreview;
   menu: OptionsMenuState;
   groupMenu: { spec: MenuSpec<OperationGroupAction>; handlers: MenuHandlers<OperationGroupAction> };
-  nodeHandlers: (id: string, target: MarkTarget) => Pick<React.HTMLAttributes<HTMLElement>,
+  nodeHandlers: (key: string, target: MarkTarget) => Pick<React.HTMLAttributes<HTMLElement>,
     "onPointerDownCapture" | "onPointerDown" | "onClick" | "onContextMenu">;
   markingKeyDown: (e: React.KeyboardEvent<HTMLElement>, unit: readonly string[]) => boolean;
 } {
@@ -122,7 +122,8 @@ export function useOperationMarking(startNodeDrag: StartNodeDrag): {
     menu.onContextMenu(e);
   };
 
-  const nodeHandlers = (id: string, target: MarkTarget) => ({
+  /** `key` is what a drag moves: a scene key, or `frame:<group key>` with `target.moves`. */
+  const nodeHandlers = (key: string, target: MarkTarget) => ({
     /* A press that the move gesture takes - the move tool, or Ctrl/Cmd borrowing
        it - is decided on release: inside the click slop it was a click, and a
        modified click marks; beyond it, it moved the node and marks nothing. A
@@ -133,11 +134,11 @@ export function useOperationMarking(startNodeDrag: StartNodeDrag): {
       const modifiers = { ctrlKey: e.ctrlKey, metaKey: e.metaKey, shiftKey: e.shiftKey };
       const modified = ctrlOf(modifiers) || modifiers.shiftKey;
       const markable = canSelectOperation(e.target);
-      const started = !target.fixed && startNodeDrag(e, "op", id, (dragged) => {
+      const started = startNodeDrag(e, key, (dragged) => {
         if (dragged) return;
         if (!modified) plain(target);
         else if (markable) mark(modifiers, target.unit);
-      });
+      }, target.moves);
       if (!started) return;
       pressTaken.current = true;
       // Moving a node selects it, so the list shows which one is being placed.

@@ -504,15 +504,18 @@ export type State = {
   renameOperationGroup: (firstNodeId: string, name: string) => void;
   toggleOperationGroup: (firstNodeId: string) => void;
   ungroupOperations: (firstNodeId: string) => void;
-  /** Plain click on an operation: marks nothing, clears the marks, and seeds the next Ctrl/Cmd-click. */
-  seedOperationMarks: (id: string) => void;
+  /** Plain click on a unit (an operation row, or what a canvas node stands for): marks
+   * nothing, clears the marks, and seeds the next Ctrl/Cmd-click while it is probed. */
+  seedOperationMarks: (unit: readonly string[]) => void;
   /** Ctrl/Cmd-click on a unit (a row, or the operations a canvas node stands for). */
   toggleOperationMarks: (unit: readonly string[]) => void;
   /** Shift-click on a unit: the operations between the anchor and it; `add` keeps the marks. */
   markOperationRange: (unit: readonly string[], add: boolean) => void;
   /** A rectangle's operations; `add` keeps the marks. */
   markOperations: (ids: readonly string[], add: boolean) => void;
-  clearOperationMarks: () => void;
+  /** Escape: the marks go and the probe's seed stays. With `dismiss`, a click away,
+   * the anchor and seed go too. */
+  clearOperationMarks: (dismiss?: boolean) => void;
   setRenamingGroup: (renaming: { key: string; surface: "list" | "canvas" } | null) => void;
   /** Move the whole selection along one axis, clamped to the tensor.
    * `record` false appends no undo entry : used for auto-repeat, so holding an
@@ -655,6 +658,8 @@ export type State = {
   commitNodeMove: (key: string, before: NodeOffset) => void;
   /** One undo step for nodes moved together, each from its offset in `before`. */
   commitNodeMoves: (before: Readonly<Record<string, NodeOffset>>) => void;
+  /** Sets several nodes' offsets in one update, as a set move does each frame. */
+  setNodeOffsets: (offsets: Readonly<Record<string, NodeOffset>>) => void;
   /** Restore Dagre's generated placement as one undoable workspace action. */
   resetNodeLayout: () => void;
   /** Install offsets that keep a size-only run's nodes in place; no undo step. */

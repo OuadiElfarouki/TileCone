@@ -93,43 +93,47 @@ export function keepFramesClean(
 /**
  * How far a set of nodes may move together by `delta`, in world px. Each axis is
  * swept for every moving node against the nodes that stay, and the set takes the
- * shortest distance any of them could go, so it moves rigidly. The result is then
+ * shortest distance any of them could go, so it moves rigidly. Each axis is then
  * shortened until no frame holds a node it does not own and no two frames meet,
- * because a frame grows with a member dragged out of it.
+ * because a frame grows with a member dragged out of it. The axes are taken one
+ * after the other, x first, so a diagonal move that meets a frame slides along it
+ * as it does along a node.
  */
 export function constrainSetMotion(
   nodes: readonly PlacedGraphNode[], moving: ReadonlySet<string>, delta: { x: number; y: number },
   frames: readonly GroupFrame[] = []
 ): { x: number; y: number } {
   const movers = nodes.filter((node) => moving.has(keyOf(node)));
-  const blockers = nodes.filter((node) => !moving.has(keyOf(node)));
   if (!movers.length) return { x: 0, y: 0 };
-  const along = (requested: { x: number; y: number }, pick: "x" | "y") => movers.reduce((shortest, node) => {
-    const moved = constrainRectMotion(node, requested, blockers);
-    const went = moved[pick] - node[pick];
-    return Math.abs(went) < Math.abs(shortest) ? went : shortest;
-  }, requested[pick]);
-  const x = delta.x ? along({ x: delta.x, y: 0 }, "x") : 0;
-  const shifted = nodes.map((node) => moving.has(keyOf(node)) ? { ...node, x: node.x + x } : node);
-  const y = delta.y ? movers.reduce((shortest, node) => {
-    const start = { ...node, x: node.x + x };
-    const moved = constrainRectMotion(start, { x: 0, y: delta.y }, shifted.filter((other) => !moving.has(keyOf(other))));
-    const went = moved.y - start.y;
-    return Math.abs(went) < Math.abs(shortest) ? went : shortest;
-  }, delta.y) : 0;
-  if (!frames.length || (x === 0 && y === 0)) return { x, y };
-
-  const at = (t: number) => nodes.map((node) =>
-    moving.has(keyOf(node)) ? { ...node, x: node.x + x * t, y: node.y + y * t } : node);
+  const at = (dx: number, dy: number) => nodes.map((node) =>
+    moving.has(keyOf(node)) ? { ...node, x: node.x + dx, y: node.y + dy } : node);
   // A scene already in conflict is not made the mover's fault.
-  if (frameConflicts(nodes, frames).length) return { x, y };
-  if (!frameConflicts(at(1), frames).length) return { x, y };
-  let clean = 0, dirty = 1;
-  for (let step = 0; step < 12; step++) {
-    const mid = (clean + dirty) / 2;
-    if (frameConflicts(at(mid), frames).length) dirty = mid; else clean = mid;
-  }
-  return { x: x * clean, y: y * clean };
+  const framed = frames.length > 0 && !frameConflicts(nodes, frames).length;
+  /** The longest part of `went` along one axis that keeps the frames clean. */
+  const clean = (went: number, place: (t: number) => PlacedGraphNode[]): number => {
+    if (!framed || went === 0 || !frameConflicts(place(1), frames).length) return went;
+    let ok = 0, bad = 1;
+    for (let step = 0; step < 12; step++) {
+      const mid = (ok + bad) / 2;
+      if (frameConflicts(place(mid), frames).length) bad = mid; else ok = mid;
+    }
+    return went * ok;
+  };
+  /** How far the set may go along one axis from `start`, against the nodes that stay. */
+  const sweep = (start: readonly PlacedGraphNode[], requested: number, pick: "x" | "y"): number => {
+    if (requested === 0) return 0;
+    const blockers = start.filter((node) => !moving.has(keyOf(node)));
+    const request = pick === "x" ? { x: requested, y: 0 } : { x: 0, y: requested };
+    return start.filter((node) => moving.has(keyOf(node))).reduce((shortest, node) => {
+      const went = constrainRectMotion(node, request, blockers)[pick] - node[pick];
+      return Math.abs(went) < Math.abs(shortest) ? went : shortest;
+    }, requested);
+  };
+  const sweptX = sweep(nodes, delta.x, "x");
+  const x = clean(sweptX, (t) => at(sweptX * t, 0));
+  const sweptY = sweep(at(x, 0), delta.y, "y");
+  const y = clean(sweptY, (t) => at(x, sweptY * t));
+  return { x, y };
 }
 
 /** The operation nodes a rectangle touches, as scene nodes. */

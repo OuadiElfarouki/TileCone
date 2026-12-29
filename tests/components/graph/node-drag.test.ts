@@ -238,11 +238,11 @@ describe("moving a node by keyboard", () => {
   beforeEach(() => useStore.getState().setCanvasTool("move"));
 
   it("nudges a card one step per press, each its own undo entry", () => {
-    const props = cardProps();
     const depth = useStore.getState().workspaceHistory.length;
 
-    props.onKeyDown!(arrow("ArrowRight"));
-    props.onKeyDown!(arrow("ArrowDown"));
+    // Each press is rendered before the next, as in the app: a move starts from the drawn scene.
+    cardProps().onKeyDown!(arrow("ArrowRight"));
+    cardProps().onKeyDown!(arrow("ArrowDown"));
     const moved = Object.values(useStore.getState().nodeOffsets)[0];
     expect(moved.dx).toBeGreaterThan(0);
     expect(moved.dy).toBeGreaterThan(0);
@@ -467,7 +467,7 @@ describe("marking operations on the canvas", () => {
 
   it("marks the range on a Shift press under the move tool that does not move", () => {
     useStore.getState().setCanvasTool("move");
-    useStore.getState().seedOperationMarks("elementwise_Z");
+    useStore.getState().seedOperationMarks(["elementwise_Z"]);
     const props = operationProps();
     props.onPointerDownCapture!(pointer(0, { shiftKey: true }));
     props.onPointerUp!(pointer(1, { shiftKey: true }));
