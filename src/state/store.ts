@@ -30,12 +30,12 @@ function initialTheme(): Theme {
  *  The generated layout is what a link should reproduce, plus whatever the
  *  author moved, and not which tool their own canvas was in. */
 function initialCanvasTool(): CanvasTool {
-  if (typeof window === "undefined") return "select";
+  if (typeof window === "undefined") return "tiles";
   try {
-    return window.localStorage.getItem("tilecone.canvasTool") === "move" ? "move" : "select";
+    return window.localStorage.getItem("tilecone.canvasTool") === "arrange" ? "arrange" : "tiles";
   } catch {
-    // Storage is optional; the select default is the complete fallback.
-    return "select";
+    // Storage is optional; the Tiles default is the complete fallback.
+    return "tiles";
   }
 }
 

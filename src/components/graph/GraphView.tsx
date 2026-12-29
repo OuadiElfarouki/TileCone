@@ -113,7 +113,7 @@ export function GraphView(): React.ReactElement {
   const setFocusNode = useStore((s) => s.setFocusNode);
   const storedOffsets = useStore((s) => s.nodeOffsets);
   const offsetsCarried = useStore((s) => s.offsetsCarried);
-  const moveTool = useStore((s) => activeCanvasTool(s) === "move");
+  const arranging = useStore((s) => activeCanvasTool(s) === "arrange");
   const movable = useStore((s) => layoutMovable(s.inspectorTab));
   // Holding Ctrl/Cmd shows the move cursor only where a drag could follow.
   const moveHeld = useMoveModifier() && movable;
@@ -327,7 +327,7 @@ export function GraphView(): React.ReactElement {
     nudgeNode, clearBlocked, dragFollow, isDraggingNode, isResizing } = useGraphGestures({
       sceneRef, baseLayoutRef, tfRef, movedRef, interactive,
     });
-  const { preview, menu, groupMenu, nodeHandlers, markingKeyDown, marksMenuCapture } = useOperationMarking(startNodeDrag);
+  const { preview, menu, groupMenu, nodeHandlers, markingKeyDown } = useOperationMarking(startNodeDrag);
   const { containerRef, tf, viewport, panning, fit, zoomBy, refitAfterLayout, atFloor, panHandlers } = useGraphViewport({
     resolved, baseLayout, layoutPending, scene: placedScene, sceneRef, nodeById, tfRef, movedRef, keepViewRef, isResizing,
   });
@@ -457,7 +457,7 @@ export function GraphView(): React.ReactElement {
   return (
     <div
       ref={containerRef}
-      className={`graph-canvas${interactive ? "" : " inactive"}${panning ? " panning" : ""}${interactive && (moveTool || moveHeld) ? " move-tool" : ""}`}
+      className={`graph-canvas${interactive ? "" : " inactive"}${panning ? " panning" : ""}${interactive && (arranging || moveHeld) ? " move-tool" : ""}`}
       /* On macOS a Ctrl press is also a right-click, so a borrowed move would
          open the card's menu over the node being dragged. */
       // A press ends a group edit's animation, so it acts on the placed scene.
@@ -535,7 +535,7 @@ export function GraphView(): React.ReactElement {
                 title={`${groupNodeTitle(name, calls.length, hidden, roles, (id) => resolved.tensors[id]?.name ?? id, approximateFolds)}${
                   containsSelected ? "\ncontains the selected operation" : ""}${
                   inTheWay ? "\nlies between the marked operations" : ""}${markingHint}${
-                  moveTool
+                  arranging
                     ? blockedNode === key
                       ? "\ndrag: blocked by a neighbouring node"
                       : "\ndrag to reposition"
@@ -543,7 +543,7 @@ export function GraphView(): React.ReactElement {
                 }`}
                 tabIndex={0}
                 role="group"
-                data-node-move={moveTool ? "" : undefined}
+                data-node-move={arranging ? "" : undefined}
                 data-group={groupKey}
                 data-unit={unit.join(" ")}
                 aria-label={`${name} group, ${calls.length} operations, folded${
@@ -551,7 +551,7 @@ export function GraphView(): React.ReactElement {
                   approximate ? ", over-approximated" : ""}${
                   selected ? ", selected" : containsSelected ? ", contains the selected operation" : ""}${
                   markLabel(mark, inTheWay)}`}
-                aria-keyshortcuts={`${moveTool ? "Enter Space ArrowUp ArrowDown ArrowLeft ArrowRight" : "Enter Space"} ${MARKING_KEYS}`}
+                aria-keyshortcuts={`${arranging ? "Enter Space ArrowUp ArrowDown ArrowLeft ArrowRight" : "Enter Space"} ${MARKING_KEYS}`}
                 onKeyDown={(e) => {
                   if (!graphIsInteractive(useStore.getState())) return;
                   if (e.target !== e.currentTarget) return;
@@ -639,27 +639,27 @@ export function GraphView(): React.ReactElement {
                 } as React.CSSProperties}
                 /* The registry name stays in the tooltip beside the attributes:
                    the card says what was written, the title says what runs. The
-                   move tool adds a line rather than replacing them: the
+                   Arrange tool adds a line rather than replacing them: the
                    operation is still the subject, dragging is just now available. */
                 title={`${calls.length > 1
                   ? calls.map((call) => `${call.outputs.map((id) => resolved.tensors[id].name).join(", ")} = ${opCallLabel(call)}`).join("\n")
                   : `${node.op}\n${JSON.stringify(node.attrs)}`}${
                   inTheWay ? "\nlies between the marked operations" : ""}${markingHint}${
-                  moveTool
+                  arranging
                     ? blockedNode === key
                       ? "\ndrag: blocked by a neighbouring node"
                       : "\ndrag to reposition"
                     : ""
                 }`}
-                /* Selection is always available; the move tool adds movement. */
+                /* Selection is always available; Arrange adds movement. */
                 tabIndex={0}
                 role="group"
-                data-node-move={moveTool ? "" : undefined}
+                data-node-move={arranging ? "" : undefined}
                 data-op={p.id}
                 data-unit={unit.join(" ")}
                 aria-label={`${opCallLabel(main)} operation${calls.length > 1 ? ` with ${calls.length - 1} folded` : ""}${selected ? ", selected" : ""}${
                   markLabel(mark, inTheWay)}`}
-                aria-keyshortcuts={`${moveTool ? "Enter Space ArrowUp ArrowDown ArrowLeft ArrowRight" : "Enter Space"} ${MARKING_KEYS}`}
+                aria-keyshortcuts={`${arranging ? "Enter Space ArrowUp ArrowDown ArrowLeft ArrowRight" : "Enter Space"} ${MARKING_KEYS}`}
                 onKeyDown={(e) => {
                   if (!graphIsInteractive(useStore.getState())) return;
                   if (e.target !== e.currentTarget) return;
@@ -746,10 +746,10 @@ export function GraphView(): React.ReactElement {
               style={foldPreview
                 ? { left: p.x, top: p.y, width: p.w, height: p.h, "--label-scale": overviewTextScale(tf.k), ...arrange.nodeStyle(key) } as React.CSSProperties
                 : { left: p.x, top: p.y, width: p.w, height: p.h, ...arrange.nodeStyle(key) }}
-              /* Under the move tool the card itself is the keyboard target, as
+              /* Under Arrange the card itself is the keyboard target, as
                  an operation is: Tab reaches it and the arrows move it. Under
-                 the select tool it takes no focus, so Tab goes to its name. */
-              {...(moveTool
+                 the Tiles tool it takes no focus, so Tab goes to its name. */
+              {...(arranging
                 ? {
                     tabIndex: 0,
                     role: "group",
@@ -764,9 +764,8 @@ export function GraphView(): React.ReactElement {
               }}
               onBlur={() => clearBlocked(key)}
               /* A drag on a tensor the marks would hide moves the marks with it
-                 (see useGraphGestures), and its right-click opens their menu. */
+                 (see useGraphGestures), and its menu offers the marks' actions too. */
               onPointerDownCapture={(e) => startNodeDrag(e, key)}
-              onContextMenuCapture={foldPreview ? marksMenuCapture : undefined}
               {...dragFollow}
             >
               <TensorCard
@@ -778,6 +777,7 @@ export function GraphView(): React.ReactElement {
                 rasterize={raster.visible.has(t.id)}
                 rasterPixels={raster.pixelsPerCard}
                 crowded={crowded.has(t.id)}
+                withMarks={foldPreview}
                 onResizeStart={startResize}
                 onResizeKeyDown={resizeByKey}
                 onMakeRoom={layoutPending ? undefined : makeRoom}

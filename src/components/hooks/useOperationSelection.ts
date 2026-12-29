@@ -14,16 +14,6 @@ export function dismissOperationOnPointer(event: Pick<PointerEvent, "target">): 
   dismiss();
 }
 
-export function dismissOperationOnKey(event: Pick<KeyboardEvent, "key"> & Partial<Pick<KeyboardEvent, "target">>): void {
-  if (event.key !== "Escape") return;
-  if ((event.target as Element | null)?.closest?.('[data-operation-group-edit], [role="menu"][aria-label="operation options"]')) return;
-  /* Marks are the reader's work in progress and the probe is what they are
-     reading, so a press with marks lets go of the marks alone. `useKeyboard`
-     clears them, in its order of modes, so that one press does one thing. */
-  if (useStore.getState().operationMarks.ids.length) return;
-  dismiss();
-}
-
 /** An operation or a group: whichever the reader chose. */
 function dismiss(): void {
   const state = useStore.getState();
@@ -31,18 +21,14 @@ function dismiss(): void {
   if (state.selectedGroup !== null) state.setSelectedGroup(null);
 }
 
-/** Clear the visual selection without consuming another control's cancel or click.
- * A press elsewhere leaves the marks: they survive panel clicks, such as those in
- * the plan panel, and only Escape, a plain click on an operation or a graph
- * change clears them. */
+/** Clear the visual selection without consuming another control's click. A press
+ * elsewhere leaves the marks: they survive panel clicks, such as those in the plan
+ * panel, and only Escape, a plain click on an operation or a graph change clears
+ * them. Escape is `useKeyboard`'s, so that it ends one thing per press. */
 export function useOperationSelection(): void {
   useEffect(() => {
-    // Capture also sees presses and Escape handled by fields, menus or drags.
+    // Capture also sees presses handled by fields, menus or drags.
     document.addEventListener("pointerdown", dismissOperationOnPointer, true);
-    document.addEventListener("keydown", dismissOperationOnKey, true);
-    return () => {
-      document.removeEventListener("pointerdown", dismissOperationOnPointer, true);
-      document.removeEventListener("keydown", dismissOperationOnKey, true);
-    };
+    return () => document.removeEventListener("pointerdown", dismissOperationOnPointer, true);
   }, []);
 }

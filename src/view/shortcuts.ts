@@ -81,7 +81,7 @@ export const SHORTCUTS = {
   escape: {
     id: "escape",
     label: "Esc",
-    action: "cancel a gesture, leave the move tool, unpin a tile, or leave a field",
+    action: "cancel a gesture, return from Arrange to Tiles, let go of a selection, unpin a tile, or leave a field",
     keys: ["Escape"],
   },
   undo: {
@@ -182,7 +182,7 @@ export const SHORTCUT_GROUPS = [
   {
     title: "Layout",
     items: [SHORTCUTS.borrowMove, SHORTCUTS.moveNode, SHORTCUTS.moveNodeFast],
-    note: "The arrows apply while the Move tool is on: Tab to a card or an operation.",
+    note: "The arrows apply while Arrange is on: Tab to a card or an operation.",
   },
   { title: "Panels", items: [SHORTCUTS.leftPanel, SHORTCUTS.rightPanel] },
   { title: "Source", items: [SHORTCUTS.run] },

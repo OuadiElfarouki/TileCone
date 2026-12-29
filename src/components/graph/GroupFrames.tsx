@@ -4,6 +4,7 @@ import { frameCountText, frameLabelContent, type FrameLabel } from "../../view/g
 import type { PlacedFrame } from "../../view/graph/frames";
 import { overviewTextScale } from "../../view/graph/overview-labels";
 import { unitMark } from "../../view/operation-marks";
+import { pressGesture } from "../../view/canvas-gestures";
 import { activeCanvasTool, graphIsInteractive } from "../../view/workspace";
 import { CanvasGroupName } from "./CanvasGroupName";
 import { focusWhenDrawn } from "./focus-when-drawn";
@@ -27,8 +28,8 @@ export const labelSelector = (key: string) => `.group-frame-label[data-group="${
  * arrow folds it. Rename group chosen from the canvas edits the name in place.
  *
  * The label also moves the group as a block, everything the frame holds, as a
- * node moves: with the move tool or a Ctrl/Cmd-drag, and by the arrows under the
- * move tool. Where a press could move something (`.move-tool` on the canvas) the
+ * node moves: with Arrange or a Ctrl/Cmd-drag, and by the arrows under the
+ * Arrange tool. Where a press could move something (`.move-tool` on the canvas) the
  * frame's empty area takes presses too and moves the block the same way.
  */
 export function GroupFrames({
@@ -60,7 +61,7 @@ export function GroupFrames({
   const renamingGroup = useStore((s) => s.renamingGroup);
   const setSelectedGroup = useStore((s) => s.setSelectedGroup);
   const toggleOperationGroup = useStore((s) => s.toggleOperationGroup);
-  const moveTool = useStore((s) => activeCanvasTool(s) === "move");
+  const arranging = useStore((s) => activeCanvasTool(s) === "arrange");
   const labelByKey = new Map(labels.map((label) => [label.key, label]));
 
   return (
@@ -86,7 +87,8 @@ export function GroupFrames({
            so a modifier pressed or released mid-drag cannot keep it from ending. */
         const own = <E extends React.SyntheticEvent>(handler?: (e: E) => void) =>
           handler && ((e: E) => {
-            if (e.target === e.currentTarget && !(e as unknown as { shiftKey?: boolean }).shiftKey) handler(e);
+            const keys = e as unknown as React.MouseEvent;
+            if (e.target === e.currentTarget && pressGesture(useStore.getState(), "frame", keys).drag === "move") handler(e);
           });
         return (
           <div
@@ -121,7 +123,7 @@ export function GroupFrames({
                 selected ? ", selected" : containsSelected ? ", contains the selected operation" : ""}${
                 mark === "all" ? ", marked" : mark === "some" ? ", partly marked" : ""}`}
               aria-keyshortcuts={`Enter Space Control+Enter Meta+Enter Shift+Enter Shift+F10${
-                moveTool ? " ArrowUp ArrowDown ArrowLeft ArrowRight" : ""}`}
+                arranging ? " ArrowUp ArrowDown ArrowLeft ArrowRight" : ""}`}
               onBlur={() => clearBlocked(frameMoveKey(key))}
               title={`${name}: ${frameCountText(count)}${containsSelected ? "\ncontains the selected operation" : ""}${hint}\nthe arrow folds it`}
               onKeyDown={(e) => {

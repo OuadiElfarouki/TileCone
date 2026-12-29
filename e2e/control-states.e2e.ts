@@ -8,7 +8,7 @@ const cursorOver = (page: Page, tensor: string) => style(page.locator(`[data-ten
 
 test("a disabled button is faded and does not answer the pointer", async ({ page }) => {
   await act(page, "setInspectorTab", "plan");
-  const move = page.locator(".layout-controls button").first();
+  const move = page.getByRole("button", { name: "arrange", exact: true });
   await expect(move).toBeDisabled();
   const border = await style(move, "border-top-color");
   await move.hover({ force: true });
@@ -77,7 +77,7 @@ test("the cursor over a node says what a press does", async ({ page }) => {
   await expect.poll(() => cursorOver(page, "Y")).toBe("pointer");
 
   await act(page, "setInspectorTab", "selection");
-  await page.locator(".layout-controls button").first().click();
+  await page.getByRole("button", { name: "arrange", exact: true }).click();
   const card = page.locator('.card-slot[data-tensor="Y"], .card-slot:has([data-tensor="Y"])').first();
   await expect.poll(() => style(card, "cursor")).toBe("grab");
   const box = (await card.boundingBox())!;

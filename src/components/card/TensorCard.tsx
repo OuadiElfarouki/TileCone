@@ -5,7 +5,7 @@ import { elementCount } from "../../core/shapes";
 import { useStore } from "../../state/store";
 import { formatBytes } from "../../view/format";
 import { coversAxesLine, OVERVIEW_SCALE, overviewTextScale } from "../../view/graph/overview-labels";
-import type { MenuHandlers } from "../../view/menu";
+import { withMarksMenu, type MenuHandlers } from "../../view/menu";
 import { viewTags } from "../../view/tensor/card-size";
 import { DECK_ROOM_PX, DECK_STEP_PX, deckSheets } from "../../view/tensor/deck";
 import { canvasTile } from "../../view/tensor/axis-grid";
@@ -32,8 +32,12 @@ import { CardGridDialog, CardScaleDialog } from "./CardDialogs";
 import { useCardGesture } from "./useCardGesture";
 import { useCardPaint } from "./useCardPaint";
 import { useLensPaint } from "./useLensPaint";
+import { focusOperationNode } from "../graph/focus-when-drawn";
+import { useOperationGroupMenu } from "../hooks/useOperationGroupMenu";
 
 export { cardSize } from "../../view/tensor/card-size";
+
+const NO_IDS: readonly string[] = [];
 
 function TensorCardView({
   tensor,
@@ -44,6 +48,7 @@ function TensorCardView({
   rasterize = true,
   rasterPixels,
   crowded = false,
+  withMarks = false,
   onResizeStart,
   onResizeKeyDown,
   onMakeRoom,
@@ -58,6 +63,8 @@ function TensorCardView({
   rasterPixels?: number;
   /** The card overlaps another node, so making room is offered. */
   crowded?: boolean;
+  /** Grouping the marked operations would hide this tensor, so it is drawn with them. */
+  withMarks?: boolean;
   onResizeStart?: (event: React.PointerEvent<HTMLElement>, id: string, corner: ResizeCorner) => void;
   onResizeKeyDown?: (event: React.KeyboardEvent, id: string, corner: ResizeCorner) => void;
   onMakeRoom?: (id: string) => void;
@@ -211,6 +218,17 @@ function TensorCardView({
     ...cardGridMenu(rank > 0, !!ownTile, planView),
     { kind: "separator" as const },
     ...cardDisplayMenu(shape, cfg, graphPx, movable, resizing, crowded, !!onMakeRoom)];
+  /* A tensor drawn with the marks offers what the marks do above its own entries:
+     it looks part of them, and it is still this tensor. */
+  const markedIds = useStore((s) => (withMarks ? s.operationMarks.ids : NO_IDS));
+  const marksMenu = useOperationGroupMenu(markedIds, "canvas", focusOperationNode);
+  const menuSpec = withMarks
+    ? withMarksMenu(marksMenu.spec, markedIds.length, viewSpec, tensor.name)
+    : viewSpec;
+  const menuHandlers = {
+    action: { ...viewHandlers.action, ...marksMenu.handlers.action },
+    choice: viewHandlers.choice,
+  };
   /* The shading is scaled to this lens's own largest count, so the
    card states that count: two tiles' strongest shades can stand for
    8 uses and for 64. */
@@ -247,9 +265,9 @@ function TensorCardView({
         "--view-scale": viewScale,
         "--label-scale": overviewTextScale(viewScale),
       } as React.CSSProperties}
-      onContextMenu={viewSpec.length ? viewMenu.onContextMenu : undefined}
+      onContextMenu={menuSpec.length ? viewMenu.onContextMenu : undefined}
     >
-      <OptionsMenu menu={viewMenu} label={`${tensor.name} view`} spec={viewSpec} handlers={viewHandlers} />
+      <OptionsMenu menu={viewMenu} label={`${tensor.name} view`} spec={menuSpec} handlers={menuHandlers} />
       {scaleEditor !== null && interactive && <CardScaleDialog name={tensor.name} scale={scaleEditor}
         onClose={() => setScaleEditor(null)}
         onApply={(scale) => { useStore.getState().setCardScale(tensor.id, scale); setScaleEditor(null); }} />}

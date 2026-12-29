@@ -373,14 +373,13 @@ export type State = {
    */
   placementCarry: boolean;
   /**
-   * What a press on a card or an operation does. `select` keeps the graph's
-   * placement fixed while tiles are drawn and operations picked; `move` makes
-   * every node furniture, dragged from anywhere on it, for laying a graph out
-   * to be looked at or shown. Holding Ctrl/Cmd borrows `move` for one gesture
+   * What the canvas edits. `tiles` keeps the graph's placement fixed while tiles
+   * are drawn on the tensors; `arrange` moves nodes from anywhere on them and
+   * draws nothing. Holding Ctrl/Cmd borrows `arrange` for one gesture
    * without changing this.
    */
   canvasTool: CanvasTool;
-  /** Transient resize mode; the Move tool remains selected when it ends. */
+  /** Transient resize mode; the Arrange tool remains selected when it ends. */
   resizingTensor: string | null;
   setResizingTensor: (id: string | null) => void;
   setCardScale: (id: string, scale: number, record?: boolean) => void;

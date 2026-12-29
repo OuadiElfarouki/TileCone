@@ -23,3 +23,8 @@ export function focusWhenDrawn(selector: string, origin: Element | null): void {
   };
   requestAnimationFrame(step);
 }
+
+/** Focus an operation's node on the next frame: where focus goes when the group holding it is ungrouped. */
+export const focusOperationNode = (id: string): void => {
+  requestAnimationFrame(() => document.querySelector<HTMLElement>(`.op-node[data-op="${CSS.escape(id)}"]`)?.focus());
+};

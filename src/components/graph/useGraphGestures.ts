@@ -13,10 +13,10 @@ import { resizeScale, type ResizeCorner } from "../../view/tensor/resize";
 import type { NodeOffset, NodeOffsets } from "../../view/graph/node-layout";
 import { useStore } from "../../state/store";
 import { useFrameThrottle } from "../hooks/useFrameThrottle";
-import { activeCanvasTool, graphIsInteractive, layoutMovable } from "../../view/workspace";
+import { pressGesture } from "../../view/canvas-gestures";
+import { activeCanvasTool, graphIsInteractive } from "../../view/workspace";
 import { matchesShortcut, SHORTCUTS } from "../../view/shortcuts";
 import { isPrimaryPress } from "../pointer";
-import { borrowsMoveTool } from "../hooks/useMoveModifier";
 
 /** What one move carries: the scene keys that move together, the scene as it
  * was when the move began, and the frames the move must keep clean. `from` is the
@@ -174,19 +174,16 @@ export function useGraphGestures({ sceneRef, baseLayoutRef, tfRef, movedRef, int
     // this DOM node and must keep its own pointer gestures.
     if (!e.currentTarget.contains(e.target as Node)) return false;
     if ((e.target as HTMLElement | null)?.closest?.("[data-card-resize]")) return false;
-    // The tool is read here rather than captured, so switching it mid-session
-    // takes effect on the next press. The modifier comes off the press itself,
-    // and borrows nothing where the layout cannot move.
+    // Read here rather than captured, so a change of tool takes effect on the next press.
     const state = useStore.getState();
-    if (!layoutMovable(state.inspectorTab)) return false;
-    if (activeCanvasTool(state) !== "move" && !borrowsMoveTool(e)) return false;
+    if (pressGesture(state, readNodeKey(key)?.kind === "tensor" ? "tensor" : "operation", e).drag !== "move") return false;
     const motion = motionFor(key, moving);
     if (!motion) return false;
     e.preventDefault();
     e.stopPropagation();
-    // Cancelling the press also cancels native focus. Under Move, subsequent
+    // Cancelling the press also cancels native focus. Under Arrange, subsequent
     // arrow presses should fine-tune the node that was just dragged.
-    if (activeCanvasTool(useStore.getState()) === "move") {
+    if (activeCanvasTool(useStore.getState()) === "arrange") {
       e.currentTarget.focus({ preventScroll: true });
     }
     e.currentTarget.setPointerCapture(e.pointerId);
@@ -407,7 +404,7 @@ export function useGraphGestures({ sceneRef, baseLayoutRef, tfRef, movedRef, int
     if (!graphIsInteractive(useStore.getState())) return;
     const step = ARROW_DELTAS[e.key];
     if (!step || e.ctrlKey || e.metaKey || e.altKey) return;
-    if (activeCanvasTool(useStore.getState()) !== "move") return;
+    if (activeCanvasTool(useStore.getState()) !== "arrange") return;
     const motion = motionFor(key, target.moving);
     if (!motion) return;
     e.preventDefault();

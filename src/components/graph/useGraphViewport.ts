@@ -39,7 +39,7 @@ const GLIDE_MS = 320;
 
 /** Elements that own their pointer gesture instead of panning the viewport. */
 const GRAPH_PAN_BLOCKERS =
-  ".card-slot, .op-node, .group-frame-label, .zoom-controls, .layout-controls, .grid-controls, .view-mode-switch, .shape-reading, .canvas-controls-slot";
+  ".card-slot, .op-node, .group-frame-label, .zoom-controls, .layout-controls, .grid-controls, .view-mode-switch, .tool-switch, .shape-reading, .canvas-controls-slot";
 
 /** @internal DOM-light hit-test seam for the graph interaction tests. */
 export function canStartGraphPan(target: unknown): boolean {

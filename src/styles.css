@@ -708,10 +708,12 @@ textarea.source.error-state { border-color: var(--err); outline-color: var(--err
   .view-mode-hint { order: 1; }
   .canvas-controls-slot { order: 2; }
   .shape-reading { margin-left: auto; }
+  /* Its two values say what it is, and the corner is shared with the tool. */
+  .shape-reading .setup-kicker { display: none; }
 }
 /* How every card writes its shape, at the end of the bar and clear of the view
    switch: it changes what is written, not what a press does. */
-.shape-reading {
+.shape-reading, .tool-switch {
   display: inline-flex; align-items: center; gap: 4px; flex: none; padding: 3px 6px;
   pointer-events: auto; border: 1px solid var(--line); border-radius: var(--r); background: var(--panel);
 }
@@ -869,7 +871,7 @@ textarea.source.error-state { border-color: var(--err); outline-color: var(--err
   width: 100%; min-width: 0; padding: 1px 4px; border: 1px solid var(--accent); border-radius: 3px;
   background: var(--panel); color: var(--ink); font: inherit; text-align: center;
 }
-/* The field keeps the pointer under the move tool, so a press in it places the caret rather than moving the node. */
+/* The field keeps the pointer under Arrange, so a press in it places the caret rather than moving the node. */
 .graph-canvas.move-tool .op-node > .group-name-field { pointer-events: auto; }
 
 /* An unfolded group's frame: a muted outline and a faint fill behind its members.
@@ -981,7 +983,7 @@ textarea.source.error-state { border-color: var(--err); outline-color: var(--err
 .card-slot.moving { z-index: 5; opacity: 1; }
 /* Focus is shown on the grid's own border, with the card's other states. */
 .card-slot:focus-visible { outline: none; opacity: 1; }
-/* The move tool, chosen or borrowed with Ctrl/Cmd: a press anywhere on a node
+/* Arrange, chosen or borrowed with Ctrl/Cmd: a press anywhere on a node
    moves it. What is inside a node stops taking the pointer, so the grid's hover
    preview, a slider or the name's popover cannot answer a press that is about to
    move the whole node. The card plate itself still takes it, which keeps its

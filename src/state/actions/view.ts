@@ -58,7 +58,7 @@ export const viewActions = (set: SetState, get: GetState): Pick<
 
   setTheme: (theme) => set({ theme }),
 
-  setCanvasTool: (tool) => set({ canvasTool: tool, ...(tool === "select" ? { resizingTensor: null } : {}) }),
+  setCanvasTool: (tool) => set({ canvasTool: tool, ...(tool === "tiles" ? { resizingTensor: null } : {}) }),
 
   setViewCfg: (tensorId, cfg) => {
     const state = get();

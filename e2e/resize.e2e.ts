@@ -24,7 +24,7 @@ async function dragHandle(page: Page, tensor: string, dx: number, dy: number) {
 
 test.beforeEach(async ({ page }) => {
   await runSource(page, SOURCE);
-  await act(page, "setCanvasTool", "move");
+  await act(page, "setCanvasTool", "arrange");
 });
 
 test("a resize grows live, moves its neighbours, and cancels to where it began", async ({ page }) => {

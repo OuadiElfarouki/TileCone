@@ -3,7 +3,7 @@ import { useStore } from "../../state/store";
 import { matchesShortcut, SHORTCUTS } from "../../view/shortcuts";
 import { followedSliders } from "../../view/tensor/replay-slice";
 import { hiddenAxisPositioned, viewAxes } from "../../view/tensor/tensor-view";
-import { activeCanvasTool, analysisTarget, focusRequest, graphIsInteractive, InspectorTab, keyboardTile } from "../../view/workspace";
+import { analysisTarget, escapeLevel, focusRequest, graphIsInteractive, InspectorTab, keyboardTile } from "../../view/workspace";
 import { activePlanTrail } from "../../state/plan";
 
 const isTyping = (el: EventTarget | null) => {
@@ -91,9 +91,9 @@ export function useKeyboard({
       const s = useStore.getState();
 
       /**
-       * Escape backs out of the innermost active mode. It never destroys the
-       * selection - clearing the tiles is the right panel's "clear all", an
-       * explicit act, not a side effect of pressing cancel.
+       * Escape ends the innermost thing in effect, and one press ends one thing
+       * (`escapeLevel`). It never removes a tile - clearing the tiles is the right
+       * panel's "clear all", an explicit act, not a side effect of pressing cancel.
        */
       if (matchesShortcut(e, SHORTCUTS.escape)) {
         if (shortcutsOpen) {
@@ -107,53 +107,29 @@ export function useKeyboard({
           return;
         }
         // An open menu cancels itself. A focused node does not: it takes the
-        // arrows, not Escape, so the press still reaches the move tool below.
+        // arrows, not Escape, so the press still reaches the levels below.
         if (el?.closest?.('[role="listbox"], [role="menu"]')) return;
-        // The reuse lens is an overlay on one card; taking it down comes first.
-        if (s.reuseLens !== null) {
-          e.preventDefault();
-          s.setReuseLens(null);
-          return;
-        }
-        // Resizing ends first; the Move tool it selected stays in effect.
-        if (s.resizingTensor !== null) {
-          e.preventDefault();
-          s.setResizingTensor(null);
-          return;
-        }
-        // A rubber-band or a node drag cancels itself, and that is the whole of
-        // the press - it must not also leave the move tool the drag was made in.
+        // A tile, node, resize or rectangle drag cancels itself, and a dropped
+        // panel closes itself; that is the whole of the press.
         if (s.dragging || e.defaultPrevented) return;
-        // Marks are the newest thing the reader built on the canvas or in the
-        // list; letting go of them is the whole press, so the tool, the task and
-        // the probe wait for the next one.
-        if (s.operationMarks.ids.length) {
-          // Not consumed: a popover over the canvas still closes on the same press.
-          s.clearOperationMarks();
-          return;
+        const level = escapeLevel(s);
+        if (level === null) return;
+        e.preventDefault();
+        switch (level) {
+          case "lens": return s.setReuseLens(null);
+          case "resize": return s.setResizingTensor(null);
+          case "marks": return s.clearOperationMarks();
+          case "tool": return s.setCanvasTool("tiles");
+          case "task":
+            // The tilings stay: clearing those is the panel's explicit act.
+            s.selectPlanTask(null);
+            break;
+          case "selection":
+            if (graphIsInteractive(s)) s.clearFocus();
         }
-        if (!graphIsInteractive(s)) return;
-        if (activeCanvasTool(s) === "move") {
-          // The tool is the mode the canvas is in, so it goes before anything
-          // the canvas is pointing at: one press puts it back to drawing. In
-          // the Plan view no tool is in effect but select, so Escape goes on
-          // to the task.
-          e.preventDefault();
-          s.setCanvasTool("select");
-          return;
-        }
-        if (s.inspectorTab === "plan" && s.planTask) {
-          // The innermost thing the Plan view is pointing at. The tilings stay:
-          // clearing those is the panel's explicit act, as clearing tiles is.
-          e.preventDefault();
-          s.selectPlanTask(null);
-          return;
-        }
-        if (s.pinnedBox !== null || s.focusedBox !== null || s.editBox !== null) {
-          s.clearFocus();
-          return;
-        }
-        return; // nothing active: do nothing
+        if (s.selectedOp !== null) s.setSelectedOp(null);
+        if (s.selectedGroup !== null) s.setSelectedGroup(null);
+        return;
       }
 
       // A modal shortcut reference is not a translucent route to the workspace

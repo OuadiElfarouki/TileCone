@@ -104,7 +104,7 @@ export function cardDisplayMenu(shape: readonly number[], cfg: ViewCfg, graphPx:
   const text = scaleRatioLabel(shape, cfg, graphPx) ?? "×1";
   const resizable = cardCanResize(shape, cfg, graphPx);
   const resizeTitle = !movable ? "the Plan view keeps graph placement fixed"
-    : !resizable ? "this view has a fixed canvas size" : "enter Move and drag a right corner to resize; Escape or clicking elsewhere finishes resizing";
+    : !resizable ? "this view has a fixed canvas size" : "enter Arrange and drag a right corner to resize; Escape or clicking elsewhere finishes resizing";
   return [
     { kind: "info", label: `display scale ${text}`,
       title: "Relative to the graph's scale, so lengths compare with other cards only at ×1; display size changes no tensor dimensions or analysis." },

@@ -350,14 +350,21 @@ inside the field, and `Ctrl/Cmd + Enter` runs the draft.
 **Why.** Panel toggles do not modify field contents, so they stay global. Everything else defers
 to the field.
 
-### D7 · Escape has one order of precedence
+### D7 · Escape has one order of precedence, and one press ends one thing
 **Do.** Open the shortcut sheet and press `Esc`. Then start a drag and press `Esc` mid-gesture.
-Then press `Esc` with a tile pinned. In the Plan view, press `Esc` with a task inspected.
-**Expect.** In order: the dialog closes; the in-progress gesture cancels leaving the prior state
-intact; in the Plan view the inspected task is released while every tiling stays; the pin
-releases. Escape never clears the whole selection and never clears a tiling.
+Under **arrange**, select an operation, Ctrl/Cmd-click a second one, drag a node and press `Esc`
+mid-drag, then three times more. Press `Esc` with a tile pinned. In the Plan view, press `Esc` with
+a task inspected. Press `Esc` in a source field with an operation selected.
+**Expect.** In order: the dialog, menu or field closes; the gesture in progress cancels, leaving the
+prior state intact; the reuse lens or a resize ends; the marks clear; **arrange** returns to
+**tiles**; the inspected task is released while every tiling stays; the tile or operation is let go.
+Each press does only the first that applies: cancelling a drag or leaving **arrange** keeps the
+selected operation. A tile or task goes together with the operation it lit. Escape never clears the
+whole selection and never clears a tiling.
 **Why.** Clearing tiles is the inspector's explicit "clear all", and clearing a tiling is the plan
-list's. Cancel must not be a destructive action wearing a cancel label.
+list's. Cancel must not be a destructive action wearing a cancel label. The selection used to go with
+whatever else a press ended, because a second listener let go of it: cancelling a drag also lost the
+operation being placed.
 
 ### D8 · Hiding removes paint and nothing else
 **Do.** Focus a tile and press `h`. Draw another tile on the same tensor, undo that, and remove a
@@ -456,39 +463,45 @@ user is reading.
 **Why.** The layer split is by meaning: only connectors in the current answer earn the right to
 cross the data. Dim means "not part of this answer", not "faint mark over your data".
 
-### E3 · Nodes move from anywhere, under the move tool
-**Do.** With the select tool, drag across a card's header and across its canvas, and press an
+### E3 · One tool edits tiles, the other arranges the graph
+**Do.** With **tiles** on, drag across a card's header and across its canvas, and press an
 operation. Hold Ctrl (Cmd on macOS) and drag a card by its canvas and an operation by its label.
-Then switch **move** on in the layout group, hover a card and an operation, drag a card by its
-canvas, header and name, and right-click it. Press `Esc` mid-drag, then again. Under select,
+Then choose **arrange** beside the view switch, click a card, hover a card and an operation, drag a
+card by its canvas, header and name, and right-click it. Press `Esc` mid-drag, then again. Press Alt
+during a drawing drag, and Ctrl between pressing and releasing an operation. Under **tiles**,
 right-click a card and close its menu.
-**Expect.** Under select, nothing moves: the canvas draws a tile and the operation is selected.
-Beside **move** the layout group reads `or ⌘-drag` on macOS and iOS and `or Ctrl-drag` elsewhere;
-the hint is gone while **move** is on, and in a graph with something to fold, where the fold button has its place and the
-tooltip of **move** says it. While Ctrl/Cmd is held the cursor over every node is a grab hand, and the drags move the nodes
-without drawing a tile; releasing the key returns to select. Under move, the node under the pointer
-takes a grey border - a card's grid outline, an operation's box - which stays grey while it moves
-and replaces the accent of a selected node rather than ringing it a second time. A press
-anywhere on a card or operation moves it, the canvas shows no hover preview, and a right-click
-still opens the card's menu. Under either tool a card whose menu or size dialog is open takes the
-same grey border, at full opacity even when dimmed, and loses it when the menu closes. Tab reaches cards and operations only under move, and the arrows move
-them. The first `Esc` cancels the drag and keeps the tool; the second returns to select.
-**Why.** A small grip is a target that vanishes at low zoom, and a header drag competes with the
-clicks the header owns. One tool decides what a press does, and the held modifier borrows it for a
-single gesture, as design tools do. Borrowing is the common way to move one node, so it is written
-on the canvas rather than left in a tooltip, in the key that works there: Ctrl+click on macOS is a
-right-click and opens the card menu.
+**Expect.** The switch shows which tool is on, and the line beside it says what a press does. A
+graph opens in **tiles**; a tool chosen before is remembered. Under **tiles** nothing moves: the
+canvas draws a tile and the operation is selected. The layout group reads `⌘-drag moves` on macOS
+and iOS and `Ctrl-drag moves` elsewhere, except in a graph with something to fold, where the fold
+button has its place and the tooltip of **arrange** says it. While Ctrl/Cmd is held the cursor over
+every node is a grab hand, and the drags move the nodes without drawing a tile. Under **arrange** no
+press draws, cuts or moves a tile. The node under the pointer takes a grey border - a card's grid
+outline, an operation's box - which stays grey while it moves and replaces the accent of a selected
+node rather than ringing it a second time. A press anywhere on a card or operation moves it, the
+canvas shows no hover preview, and a right-click still opens the card's menu. Under either tool a
+card whose menu or size dialog is open takes the same grey border, at full opacity even when dimmed,
+and loses it when the menu closes. Tab reaches cards only under **arrange**, and the arrows move the
+focused node. The first `Esc` cancels the drag and keeps the tool; the second returns to **tiles**. A
+key pressed or released during a gesture changes nothing: the drag still draws, the operation is
+selected and not marked.
+**Why.** Every press on a tensor under **tiles** edits the analysis, so arranging a graph with it
+left stray tiles behind. Two tools are enough: a separate tool for selecting would be **arrange**
+without its drag. **tiles** is where the canvas rests because reading what a tile needs is what the
+app is for. A small grip is a target that vanishes at low zoom, and a header drag competes with the
+clicks the header owns. Borrowing is the common way to move one node, so it is written on the canvas
+in the key that works there: Ctrl+click on macOS is a right-click and opens the card menu.
 
 ### E3b · Nothing moves in the Plan view
-**Do.** Switch **move** on, then open the Plan view. Press and drag a card and an operation, with and
-without Ctrl/Cmd held, Tab toward a card, press the arrows, and hover **move** and **reset**. Then
+**Do.** Choose **arrange**, then open the Plan view. Press and drag a card and an operation, with and
+without Ctrl/Cmd held, Tab toward a card, press the arrows, press **tiles**, and hover **arrange** and **reset**. Then
 return to Dependencies.
-**Expect.** In the Plan view **move** reads unpressed and both it and **reset** are disabled, each
+**Expect.** In the Plan view **tiles** reads pressed, and **arrange** and **reset** are disabled, each
 with a tooltip saying the Plan view keeps the arrangement, and the modifier hint is not shown. No press, modifier or arrow moves a node,
 holding Ctrl/Cmd shows no grab cursor, a card takes no Tab stop, and `Esc` releases the inspected
-task. Back under Dependencies, **move** is pressed again and nodes move as before.
+task. Back under Dependencies, **arrange** is pressed again and nodes move as before.
 **Why.** The Plan view is where tiles are drawn and tasks inspected on the arrangement as it
-stands; a press there divides a tensor or picks a task. The move preference is the reader's, so
+stands; a press there divides a tensor or picks a task. The tool preference is the reader's, so
 the view suspends it rather than switching it off.
 
 ### E3a · Only the primary button starts a gesture
@@ -698,11 +711,11 @@ move, so the reader keeps their place in a picture they may have arranged by han
 
 **Do.** On Multi-head attention, unfold the graph and group `Qp`, `Q4` and `Qh`. Ctrl/Cmd-drag `Qp`
 far below its frame, then fast across another frame through the gap between its members. Ctrl/Cmd-drag
-the frame's label, then, under the move tool, its empty area, pressing Shift during the drag and
+the frame's label, then, under **arrange**, its empty area, pressing Shift during the drag and
 releasing the mouse before Shift.
 Ctrl/Cmd-click `Qp` and `Q4` and Ctrl/Cmd-drag `Q4`, then the `Qp` tensor card; right-click that card
 and the `Q4` card. Shift-drag from empty canvas over `Qp`, once
-pressing Escape before the release. Fold the group, focus its node under the move tool and press
+pressing Escape before the release. Fold the group, focus its node under **arrange** and press
 an arrow. Fold the graph again, click the Q projection's fold node and Ctrl/Cmd-click `Scores`; then
 click `Scores`, click empty canvas and Ctrl/Cmd-click the fold node. Click the fold node again and
 Shift-click `Kp`, then `Vp`. Click `Qp`, press Escape and Shift-click `Scores`. Open the Plan view and inspect
@@ -715,8 +728,8 @@ area move everything the frame holds as one undo step; Shift there still draws t
 move continues from what is drawn, also where an offset carried from another arrangement had the
 frame's members drawn back. A drag on a marked node, or on a tensor the
 marks' preview shows, moves every marked node and those tensors, and nothing else; the marks stay.
-The previewed tensor's right-click opens the group menu on the marks, while a tensor outside the
-preview keeps its card's view menu. A Shift-drag draws
+The previewed tensor's menu offers what the marks do, headed by how many are marked, above its own
+entries, headed by its name; a tensor outside the preview has only its own. A Shift-drag draws
 a dashed rectangle and marks the operations of every node it touches (Ctrl/Cmd adds them); Escape
 drops it and the marks are unchanged. The arrows move the folded group and keep the group
 selected, not an operation. The fold node's plain click and a Ctrl/Cmd-click on `Scores` mark all
@@ -731,7 +744,8 @@ probe that joins the next marks, or starts the next range, is a selection the re
 see. A move's result must not depend on how often the pointer reports, and a gesture that began
 must end. Two views of one answer
 light the same operations. Everything drawn with the marks' trail answers a drag and a right-click
-alike, so a tensor that looks part of the marks does not move alone or open an unrelated menu.
+alike, so a tensor that looks part of the marks does not move alone or lack their actions. It is still a
+tensor, so its own entries stay in the same menu.
 
 ### E12 · A graph too long to read is drawn folded, and says so
 **Do.** Load **Multi-head attention**, then **Reshape trap**. In the first, press `+2` on an operation, undo, and
@@ -1168,7 +1182,7 @@ both themes.
 ### I1a · One look and one response per kind of control
 **Do.** Hover, hold, Tab to and disable one control of each kind, in both views and both themes. Open
 **axes**, press Escape, open it again and press on a card. Type in a parameter field and press
-Escape. With **move** on, drag a card.
+Escape. With **arrange** on, drag a card.
 **Expect.** A button takes the pointer cursor, a darker border on hover and a grey fill while held;
 disabled, it is faded with the default cursor and does not react. An option or toggle in force wears
 the 2px accent frame; the Dependencies/Plan switch alone is filled, because it changes what the whole
@@ -1178,7 +1192,7 @@ steps has ▴/▾ beside it, the same pair for parameters and tile extents (C5d)
 hairline and a round handle with a horizontal resize cursor; the cards' are smaller and grey at rest.
 Menus and dropped panels float on a shadow and close on Escape or a press elsewhere. Over a tensor the
 cursor is a crosshair where a drag draws, a pointer where a press picks a plan task and the default on
-a graph input in Plan. A node shows an open hand under **move** and a closed one while it is dragged.
+a graph input in Plan. A node shows an open hand under **arrange** and a closed one while it is dragged.
 **Why.** A control is learned once. When the same kind looked or answered differently by section,
 each section had to be tried to find out what it did, and a disabled button that still reacted
 looked broken. The rules live at the top of `styles.css`, so a new control gets them by default.

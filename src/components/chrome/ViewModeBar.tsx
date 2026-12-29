@@ -1,6 +1,7 @@
 import React from "react";
 import { useStore } from "../../state/store";
-import { canvasHint, InspectorTab } from "../../view/workspace";
+import { activeCanvasTool, canvasHint, layoutMovable, type InspectorTab } from "../../view/workspace";
+import { moveModifierKey } from "../hooks/useMoveModifier";
 import { CANVAS_SLOT_ID } from "./OnCanvas";
 import { ShapeReading } from "./ShapeReading";
 
@@ -20,6 +21,41 @@ export const VIEWS = [
     hint: "how a declared tiling divides the work: exact for that tiling, or bounded",
   },
 ] as const satisfies readonly { id: InspectorTab; label: string; hint: string }[];
+
+/**
+ * What the canvas edits, beside the view and the line saying what a press does.
+ * Tiles is where the canvas rests: Escape returns to it, and the Plan view, which
+ * keeps the arrangement as it stands, has no other.
+ */
+function ToolSwitch(): React.ReactElement {
+  const tool = useStore(activeCanvasTool);
+  const movable = useStore((s) => layoutMovable(s.inspectorTab));
+  const setCanvasTool = useStore((s) => s.setCanvasTool);
+  return (
+    <div className="tool-switch" role="group" aria-label="canvas tool">
+      <button
+        className={`mini toggle${tool === "tiles" ? " on" : ""}`}
+        aria-pressed={tool === "tiles"}
+        // Pressed already in the Plan view, where it must not forget the remembered tool.
+        onClick={() => { if (tool !== "tiles") setCanvasTool("tiles"); }}
+        title="draw and edit tiles on the tensors (Esc)"
+      >
+        tiles
+      </button>
+      <button
+        className={`mini toggle${tool === "arrange" ? " on" : ""}`}
+        aria-pressed={tool === "arrange"}
+        disabled={!movable}
+        onClick={() => setCanvasTool("arrange")}
+        title={movable
+          ? `move cards, operations and groups from anywhere on them, without drawing a tile. Hold ${moveModifierKey()} to move one without switching`
+          : "the Plan view keeps cards and operations where they are; switch to Dependencies to arrange them"}
+      >
+        arrange
+      </button>
+    </div>
+  );
+}
 
 /**
  * The Dependencies / Plan switch, on the canvas it changes.
@@ -43,6 +79,7 @@ export function ViewModeBar(): React.ReactElement {
       inspectorTab: s.inspectorTab,
       canvasTool: s.canvasTool,
       planTiled: Object.keys(s.planTiles).length > 0,
+      groupable: (s.resolved?.topo.length ?? 0) >= 2,
     })
   );
   return (
@@ -62,6 +99,7 @@ export function ViewModeBar(): React.ReactElement {
             </button>
           ))}
         </div>
+        <ToolSwitch />
         <span className="view-mode-hint" role="status">
           {hint}
         </span>

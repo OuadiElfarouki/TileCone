@@ -131,17 +131,17 @@ test("operations marked with Ctrl-click form a named group that undo and Escape 
   await page.keyboard.press("Escape");
   await expect.poll(async () => (await store(page)).selectedOp).toBeNull();
 
-  // One press does one thing: with the move tool on, Escape first lets go of the
+  // One press does one thing: with the Arrange tool on, Escape first lets go of the
   // marks and keeps the tool, then puts the tool back.
-  await act(page, "setCanvasTool", "move");
+  await act(page, "setCanvasTool", "arrange");
   await act(page, "toggleOperationMarks", ["einsum_Qp", "reshape_Q4"]);
   await page.keyboard.press("Escape");
   expect(await marks(page)).toEqual([]);
   expect(await page.evaluate(() => (window as unknown as { __TILECONE__: { getState(): { canvasTool: string } } })
-    .__TILECONE__.getState().canvasTool)).toBe("move");
+    .__TILECONE__.getState().canvasTool)).toBe("arrange");
   await page.keyboard.press("Escape");
   await expect.poll(() => page.evaluate(() => (window as unknown as { __TILECONE__: { getState(): { canvasTool: string } } })
-    .__TILECONE__.getState().canvasTool)).toBe("select");
+    .__TILECONE__.getState().canvasTool)).toBe("tiles");
 });
 
 test("a group's name marks its members, and its header shows how many are marked", async ({ page }) => {
