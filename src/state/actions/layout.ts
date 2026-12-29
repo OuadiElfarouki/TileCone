@@ -72,6 +72,7 @@ export const layoutActions = (set: SetState, get: GetState): Pick<
   | "setNodeOffset"
   | "commitNodeMove"
   | "commitNodeMoves"
+  | "setNodeOffsets"
   | "resetNodeLayout"
   | "carryPlacement"
   | "recordArrangement"
@@ -165,6 +166,15 @@ export const layoutActions = (set: SetState, get: GetState): Pick<
     const nodeOffsets = idRecord(get().nodeOffsets);
     if (Math.abs(offset.dx) < 1e-6 && Math.abs(offset.dy) < 1e-6) delete nodeOffsets[key];
     else nodeOffsets[key] = offset;
+    set({ nodeOffsets });
+  },
+
+  setNodeOffsets: (offsets) => {
+    const nodeOffsets = idRecord(get().nodeOffsets);
+    for (const [key, offset] of Object.entries(offsets)) {
+      if (Math.abs(offset.dx) < 1e-6 && Math.abs(offset.dy) < 1e-6) delete nodeOffsets[key];
+      else nodeOffsets[key] = offset;
+    }
     set({ nodeOffsets });
   },
 

@@ -675,7 +675,9 @@ reduced motion), without the view moving; undo gives back the earlier positions 
 from the arrow to the node or the frame's label. Zoomed out, the label keeps
 `≈` first, then the active count, then the name, then "N ops", as a fold's name gives way to its
 count; where nothing fits, the node's stacked outline still marks it as a group. Its arrow also
-unfolds it. With the group selected, `O` frames the node, or, once unfolded, all its members and
+unfolds it, and is enlarged against the label floor as the label is, within the right 35% of the
+node's width and no taller than the node and half the gap kept between nodes: at the fitted zoom a fixed-size arrow was a 2-3 px target, and a larger fixed box
+would cover the node and take the press that selects and moves the group. With the group selected, `O` frames the node, or, once unfolded, all its members and
 their tensors. Every figure, list and tile is the
 same folded and unfolded. No fold crosses the group's edge: with the graph folded, the `Qp`
 card is drawn and its operation stays outside the group's node.
@@ -688,6 +690,33 @@ node says what it hides instead, so the picture is still never a lie. A group is
 own because the last of its operations is not what it stands for. Disclosure moves only the group, and shows the
 move, so the reader keeps their place in a picture they may have arranged by hand.
 
+
+### E11c · Marks and moves on the canvas follow what is drawn
+
+**Do.** On Multi-head attention, unfold the graph and group `Qp`, `Q4` and `Qh`. Ctrl/Cmd-drag `Qp`
+far below its frame. Ctrl/Cmd-drag the frame's label, then, under the move tool, its empty area.
+Ctrl/Cmd-click `Qp` and `Q4` and Ctrl/Cmd-drag `Q4`. Shift-drag from empty canvas over `Qp`, once
+pressing Escape before the release. Fold the group, focus its node under the move tool and press
+an arrow. Fold the graph again, click the Q projection's fold node and Ctrl/Cmd-click `Scores`; then
+click `Scores`, click empty canvas and Ctrl/Cmd-click the fold node. Open the Plan view and inspect
+a task.
+**Expect.** A member's move stops where its frame would grow over another node, and the stored
+offset is the drawn displacement. The label and, where a press can move things, the frame's empty
+area move everything the frame holds as one undo step; Shift there still draws the rectangle. A
+move continues from what is drawn, also where an offset carried from another arrangement had the
+frame's members drawn back. A drag on a marked node moves every marked
+node and the tensors the marks' preview shows, and nothing else; the marks stay. A Shift-drag draws
+a dashed rectangle and marks the operations of every node it touches (Ctrl/Cmd adds them); Escape
+drops it and the marks are unchanged. The arrows move the folded group and keep the group
+selected, not an operation. The fold node's plain click and a Ctrl/Cmd-click on `Scores` mark all
+four operations, as two Ctrl/Cmd-clicks do; after the click away only the fold's three are marked.
+In the Plan view the Operations list dims and lights the same operations as the canvas.
+**Why.** The picture is never a lie: an offset that the scene then draws elsewhere is a stored
+position nobody can see, and a frame over an outside node says it holds it. A move checked against
+nodes alone missed the frame, which grows with its members. A seed is what the reader clicked, so a
+fold node seeds all of what it shows, and it lasts only while that click's probe does; a dismissed
+probe that joins the next marks is a selection the reader cannot see. Two views of one answer
+light the same operations.
 
 ### E12 · A graph too long to read is drawn folded, and says so
 **Do.** Load **Multi-head attention**, then **Reshape trap**. In the first, press `+2` on an operation, undo, and

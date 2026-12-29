@@ -4,12 +4,17 @@ import { frameCountText, frameLabelContent, type FrameLabel } from "../../view/g
 import type { PlacedFrame } from "../../view/graph/frames";
 import { overviewTextScale } from "../../view/graph/overview-labels";
 import { unitMark } from "../../view/operation-marks";
-import { graphIsInteractive } from "../../view/workspace";
+import { activeCanvasTool, graphIsInteractive } from "../../view/workspace";
 import { CanvasGroupName } from "./CanvasGroupName";
 import { focusWhenDrawn } from "./focus-when-drawn";
 import type { useOperationMarking } from "./useOperationMarking";
+import type { useGraphGestures } from "./useGraphGestures";
 
 type Marking = ReturnType<typeof useOperationMarking>;
+type Gestures = ReturnType<typeof useGraphGestures>;
+
+/** What a move of a frame is keyed by, beside the scene's node keys. */
+export const frameMoveKey = (key: string) => `frame:${key}`;
 
 export const labelSelector = (key: string) => `.group-frame-label[data-group="${CSS.escape(key)}"]`;
 
@@ -20,8 +25,15 @@ export const labelSelector = (key: string) => `.group-frame-label[data-group="${
  * and states of a folded group's node: a click selects the group, Ctrl/Cmd-click
  * and Shift-click mark its operations, right-click opens the group menu, and the
  * arrow folds it. Rename group chosen from the canvas edits the name in place.
+ *
+ * The label also moves the group as a block, everything the frame holds, as a
+ * node moves: with the move tool or a Ctrl/Cmd-drag, and by the arrows under the
+ * move tool. Where a press could move something (`.move-tool` on the canvas) the
+ * frame's empty area takes presses too and moves the block the same way.
  */
-export function GroupFrames({ frames, labels, placed, viewScale, hot, nodeHandlers, markingKeyDown, hint }: {
+export function GroupFrames({
+  frames, labels, placed, viewScale, hot, nodeHandlers, markingKeyDown, nudgeNode, dragFollow, clearBlocked, movingNode, blockedNode, hint,
+}: {
   frames: readonly PlacedFrame[];
   labels: readonly FrameLabel[];
   /** Where the overview solver put each label, when the view is zoomed out. */
@@ -31,6 +43,13 @@ export function GroupFrames({ frames, labels, placed, viewScale, hot, nodeHandle
   hot: (unit: readonly string[]) => boolean;
   nodeHandlers: Marking["nodeHandlers"];
   markingKeyDown: Marking["markingKeyDown"];
+  nudgeNode: Gestures["nudgeNode"];
+  /** What follows a press that started a move: the handle that took the press holds the pointer. */
+  dragFollow: Gestures["dragFollow"];
+  clearBlocked: Gestures["clearBlocked"];
+  /** The move in progress and the last one refused, by move key (`frameMoveKey` for a frame). */
+  movingNode: string | null;
+  blockedNode: string | null;
   /** The marking gestures, for the tooltip; empty where nothing can be marked. */
   hint: string;
 }): React.ReactElement {
@@ -41,11 +60,12 @@ export function GroupFrames({ frames, labels, placed, viewScale, hot, nodeHandle
   const renamingGroup = useStore((s) => s.renamingGroup);
   const setSelectedGroup = useStore((s) => s.setSelectedGroup);
   const toggleOperationGroup = useStore((s) => s.toggleOperationGroup);
+  const moveTool = useStore((s) => activeCanvasTool(s) === "move");
   const labelByKey = new Map(labels.map((label) => [label.key, label]));
 
   return (
     <>
-      {frames.map(({ key, rect }) => {
+      {frames.map(({ key, rect, nodes }) => {
         const label = labelByKey.get(key);
         const group = groups.find((candidate) => candidate.nodeIds[0] === key);
         if (!label || !group) return null;
@@ -58,17 +78,33 @@ export function GroupFrames({ frames, labels, placed, viewScale, hot, nodeHandle
         const mark = unitMark(marks, unit);
         const renaming = renamingGroup?.surface === "canvas" && renamingGroup.key === key;
         const select = () => setSelectedGroup(key);
+        const handlers = nodeHandlers(frameMoveKey(key), { unit, select, group: true, moves: nodes });
+        /* The body answers only presses on itself, the label's own bubbling up to it,
+           and leaves Shift to the canvas, where a Shift-drag draws the marking rectangle. */
+        const own = <E extends React.SyntheticEvent>(handler?: (e: E) => void) =>
+          handler && ((e: E) => {
+            if (e.target === e.currentTarget && !(e as unknown as { shiftKey?: boolean }).shiftKey) handler(e);
+          });
         return (
           <div
             key={key}
             className={`group-frame${hot(unit) ? "" : " dim"}${
               selected ? " selected" : containsSelected ? " contains-selected" : ""}${
-              mark === "all" ? " marked" : mark === "some" ? " marked-some" : ""}`}
+              mark === "all" ? " marked" : mark === "some" ? " marked-some" : ""}${
+              movingNode === frameMoveKey(key) ? " moving" : ""}${blockedNode === frameMoveKey(key) ? " blocked" : ""}`}
             data-group={key}
             style={{
               left: rect.x, top: rect.y, width: rect.w, height: rect.h,
               "--label-scale": overviewTextScale(viewScale),
             } as React.CSSProperties}
+            onPointerDownCapture={own(handlers.onPointerDownCapture)}
+            onPointerDown={own(handlers.onPointerDown)}
+            onClick={own(handlers.onClick)}
+            onContextMenu={own(handlers.onContextMenu)}
+            onPointerMove={own(dragFollow.onPointerMove)}
+            onPointerUp={own(dragFollow.onPointerUp)}
+            onPointerCancel={own(dragFollow.onPointerCancel)}
+            onLostPointerCapture={own(dragFollow.onLostPointerCapture)}
           >
             <div
               className="group-frame-label"
@@ -84,18 +120,21 @@ export function GroupFrames({ frames, labels, placed, viewScale, hot, nodeHandle
               aria-label={`${name} group, ${count} operations, unfolded${
                 selected ? ", selected" : containsSelected ? ", contains the selected operation" : ""}${
                 mark === "all" ? ", marked" : mark === "some" ? ", partly marked" : ""}`}
-              aria-keyshortcuts="Enter Space Control+Enter Meta+Enter Shift+Enter Shift+F10"
+              aria-keyshortcuts={`Enter Space Control+Enter Meta+Enter Shift+Enter Shift+F10${
+                moveTool ? " ArrowUp ArrowDown ArrowLeft ArrowRight" : ""}`}
+              onBlur={() => clearBlocked(frameMoveKey(key))}
               title={`${name}: ${frameCountText(count)}${containsSelected ? "\ncontains the selected operation" : ""}${hint}\nthe arrow folds it`}
               onKeyDown={(e) => {
                 if (!graphIsInteractive(useStore.getState())) return;
                 if (e.target !== e.currentTarget) return;
                 if (markingKeyDown(e, unit)) return;
-                if (e.key !== "Enter" && e.key !== " ") return;
+                if (e.key !== "Enter" && e.key !== " ") return nudgeNode(e, frameMoveKey(key), { select, moving: nodes });
                 e.preventDefault();
                 e.stopPropagation();
                 select();
               }}
-              {...nodeHandlers(key, { unit, select, group: true, fixed: true })}
+              {...handlers}
+              {...dragFollow}
             >
               {/* Blocked from selecting the group as a folded group's arrow is,
                   through the shared `expand-btn` class. */}

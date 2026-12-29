@@ -5,7 +5,7 @@ import { groupNodeId } from "../../view/graph/collapse";
 import { nodeKey } from "../../view/graph/graph-scene";
 import { recordWorkspace } from "../history";
 import {
-  marksWithout, NO_MARKS, rangeMarks, rectangleMarks, seededMarks, toggledMarks,
+  liveSeed, marksWithout, NO_MARKS, rangeMarks, rectangleMarks, seededMarks, toggledMarks,
 } from "../../view/operation-marks";
 import type { GetState, SetState, State } from "../types";
 
@@ -87,19 +87,21 @@ export function operationGroupActions(set: SetState, get: GetState): Pick<
         groupPlacement: { kind: "ungroup", key: firstNodeId, nodeIds: gone.nodeIds },
       });
     },
-    seedOperationMarks: (id) => set({ operationMarks: seededMarks(id) }),
+    seedOperationMarks: (unit) => set({ operationMarks: seededMarks(unit) }),
     toggleOperationMarks: (unit) => {
-      const { resolved, operationMarks } = get();
-      if (resolved) set({ operationMarks: toggledMarks(resolved, operationMarks, unit) });
+      const { resolved, operationMarks, selectedOp } = get();
+      if (resolved) set({ operationMarks: toggledMarks(resolved, liveSeed(operationMarks, selectedOp), unit) });
     },
     markOperationRange: (unit, add) => {
-      const { resolved, operationGroups, operationMarks } = get();
-      if (resolved) set({ operationMarks: rangeMarks(resolved, operationGroups, operationMarks, unit, add) });
+      const { resolved, operationGroups, operationMarks, selectedOp } = get();
+      if (resolved) set({ operationMarks: rangeMarks(resolved, operationGroups, liveSeed(operationMarks, selectedOp), unit, add) });
     },
     markOperations: (ids, add) =>
       set({ operationMarks: rectangleMarks(get().operationGroups, get().operationMarks, ids, add) }),
-    clearOperationMarks: () => {
-      if (get().operationMarks.ids.length) set({ operationMarks: { ...get().operationMarks, ids: [] } });
+    clearOperationMarks: (dismiss = false) => {
+      const marks = get().operationMarks;
+      if (dismiss) { if (marks !== NO_MARKS) set({ operationMarks: NO_MARKS }); }
+      else if (marks.ids.length) set({ operationMarks: { ...marks, ids: [] } });
     },
     setRenamingGroup: (renamingGroup) => set({ renamingGroup }),
     setGroupPlacement: (groupPlacement) => set({ groupPlacement }),

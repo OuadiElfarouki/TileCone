@@ -1,8 +1,13 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ResolvedGraph } from "../../core/graph";
-import { constrainRectMotion, type Rect } from "../../view/graph/graph-geometry";
+import type { Rect } from "../../view/graph/graph-geometry";
+import { constrainSetMotion } from "../../view/graph/frames";
+import { markedSetKeys, markPreview, nodeUnit } from "../../view/graph/marking";
 import { CLICK_SLOP_PX } from "../../view/graph/viewport";
-import { type BaseGraphLayout, type GraphScene, type GraphNodeKind, nodeKey } from "../../view/graph/graph-scene";
+import {
+  type BaseGraphLayout, type GraphScene, type GroupFrame, type PlacedGraphNode, nodeKey, readNodeKey,
+} from "../../view/graph/graph-scene";
+import { unitMark } from "../../view/operation-marks";
 import { canvasSize, cardCanResize, tensorCardSize } from "../../view/tensor/card-size";
 import { resizeScale, type ResizeCorner } from "../../view/tensor/resize";
 import type { NodeOffset, NodeOffsets } from "../../view/graph/node-layout";
@@ -13,19 +18,33 @@ import { matchesShortcut, SHORTCUTS } from "../../view/shortcuts";
 import { isPrimaryPress } from "../pointer";
 import { borrowsMoveTool } from "../hooks/useMoveModifier";
 
-type NodeDrag = {
+/** What one move carries: the scene keys that move together, the scene as it
+ * was when the move began, and the frames the move must keep clean. `from` is the
+ * offset each key is drawn at, and `before` its stored offset, which undo and
+ * cancel restore. They differ where the scene drew a node back to its layout
+ * position (`keepFramesClean`), which also draws back every member of the frame
+ * involved; such nodes are in both, moving or not, so the move stores what the
+ * reader sees for all of them and starts from it. */
+type SetMotion = {
+  moving: ReadonlySet<string>;
+  nodes: readonly PlacedGraphNode[];
+  frames: readonly GroupFrame[];
+  base: BaseGraphLayout | null;
+  before: Readonly<Record<string, NodeOffset>>;
+  from: Readonly<Record<string, NodeOffset>>;
+};
+
+type NodeDrag = SetMotion & {
   graph: ResolvedGraph;
   host: HTMLElement;
-  /** Scene key, so one gesture serves cards and operation nodes alike. */
+  /** What was pressed: a scene key, or `frame:<group key>` for a frame. */
   key: string;
   pointerId: number;
   /** Where the press landed; the node stays put until the pointer leaves the click slop. */
   pressClient: { x: number; y: number };
   lastClient: { x: number; y: number };
-  rect: Rect;
-  offset: NodeOffset;
-  before: NodeOffset;
-  blockers: Rect[];
+  /** How far the set has moved so far, in world px. */
+  total: { x: number; y: number };
   moved: boolean;
   /** Whether the pointer left the click slop, moved or blocked: a drag, not a click. */
   dragged: boolean;
@@ -63,6 +82,10 @@ const ARROW_DELTAS: Record<string, { x: number; y: number }> = {
   ArrowDown: { x: 0, y: 1 },
 };
 
+/** What a node's move or nudge carries, when not only the node itself: a frame's
+ * contents. A marked operation node carries the marked set without being told. */
+export type MoveTarget = { moving?: readonly string[]; select?: () => void };
+
 type GestureContext = {
   sceneRef: React.MutableRefObject<GraphScene | null>;
   baseLayoutRef: React.MutableRefObject<BaseGraphLayout | null>;
@@ -78,11 +101,53 @@ export function useGraphGestures({ sceneRef, baseLayoutRef, tfRef, movedRef, int
   const resolved = useStore((s) => s.resolved);
   const setDragging = useStore((s) => s.setDragging);
   const resizingTensor = useStore((s) => s.resizingTensor);
-  const setNodeOffset = useStore((s) => s.setNodeOffset);
-  const commitNodeMove = useStore((s) => s.commitNodeMove);
+  const setNodeOffsets = useStore((s) => s.setNodeOffsets);
+  const commitNodeMoves = useStore((s) => s.commitNodeMoves);
   const [movingNode, setMovingNode] = useState<string | null>(null);
   const [blockedNode, setBlockedNode] = useState<string | null>(null);
   const nodeDragRef = useRef<NodeDrag | null>(null);
+  /* The nodes one move carries. An operation node whose operations are all marked
+     carries the marked set and the tensors its preview shows; anything else moves
+     alone, or with what its caller names. Frames come from the layout, so a move
+     that would put a node inside a frame it does not belong to, or grow one over a
+     node, stops at the edge rather than being undone by the scene afterwards. */
+  const motionFor = useCallback((key: string, named?: readonly string[]): SetMotion | null => {
+    const nodes = sceneRef.current?.nodes ?? [];
+    const state = useStore.getState();
+    let keys: readonly string[] = named ?? [key];
+    const pressed = readNodeKey(key);
+    if (!named && pressed?.kind === "op" && state.resolved) {
+      const node = nodes.find((other) => other.kind === "op" && other.id === pressed.id);
+      if (node && unitMark(state.operationMarks, nodeUnit(node, state.operationGroups)) === "all") {
+        const { folds } = markPreview(state.resolved, state.operationGroups, state.operationMarks.ids, state.drawnFolds);
+        keys = markedSetKeys(nodes, state.operationGroups, state.operationMarks, folds);
+      }
+    }
+    const present = new Set(nodes.map((node) => nodeKey(node.kind, node.id)));
+    const moving = new Set(keys.filter((one) => present.has(one)));
+    if (!moving.size) return null;
+    const base = baseLayoutRef.current;
+    const laidOut = new Map((base?.nodes ?? []).map((node) => [nodeKey(node.kind, node.id), node]));
+    const stored = (key: string) => state.nodeOffsets[key] ?? { dx: 0, dy: 0 };
+    const from: Record<string, NodeOffset> = {}, before: Record<string, NodeOffset> = {};
+    for (const node of nodes) {
+      const key = nodeKey(node.kind, node.id), home = laidOut.get(key), was = stored(key);
+      const drawnAt = home ? { dx: node.x - home.x, dy: node.y - home.y } : was;
+      const repaired = Math.abs(drawnAt.dx - was.dx) > 1e-6 || Math.abs(drawnAt.dy - was.dy) > 1e-6;
+      if (!moving.has(key) && !repaired) continue;
+      from[key] = drawnAt;
+      before[key] = was;
+    }
+    return { moving, nodes, frames: base?.frames ?? [], base, before, from };
+  }, [sceneRef, baseLayoutRef]);
+  /** Where a set's nodes are after moving `total` from where the move began. */
+  const shifted = (motion: SetMotion, total: { x: number; y: number }): PlacedGraphNode[] =>
+    motion.nodes.map((node) => motion.moving.has(nodeKey(node.kind, node.id))
+      ? { ...node, x: node.x + total.x, y: node.y + total.y } : node);
+  const placeSet = useCallback((motion: SetMotion, total: { x: number; y: number }) => {
+    setNodeOffsets(Object.fromEntries(Object.entries(motion.from).map(([key, was]) =>
+      [key, motion.moving.has(key) ? { dx: was.dx + total.x, dy: was.dy + total.y } : was])));
+  }, [setNodeOffsets]);
   const resizeRef = useRef<CardResize | null>(null);
   /* Stable across renders. Everything the drag handlers read that changes - the
      scene, the viewport scale, the stored offsets - is reached through a ref or
@@ -95,9 +160,9 @@ export function useGraphGestures({ sceneRef, baseLayoutRef, tfRef, movedRef, int
      left the click slop is the owner's click, such as a Ctrl/Cmd-click that marks. */
   const startNodeDrag = useCallback((
     e: React.PointerEvent<HTMLElement>,
-    kind: GraphNodeKind,
-    id: string,
-    onRelease?: (dragged: boolean) => void
+    key: string,
+    onRelease?: (dragged: boolean) => void,
+    moving?: readonly string[]
   ): boolean => {
     if (nodeDragRef.current || resizeRef.current) return false;
     if (!graphIsInteractive(useStore.getState())) return false;
@@ -112,10 +177,8 @@ export function useGraphGestures({ sceneRef, baseLayoutRef, tfRef, movedRef, int
     const state = useStore.getState();
     if (!layoutMovable(state.inspectorTab)) return false;
     if (activeCanvasTool(state) !== "move" && !borrowsMoveTool(e)) return false;
-    const placed = sceneRef.current?.nodes.find(
-      (node) => node.kind === kind && node.id === id
-    );
-    if (!placed) return false;
+    const motion = motionFor(key, moving);
+    if (!motion) return false;
     e.preventDefault();
     e.stopPropagation();
     // Cancelling the press also cancels native focus. Under Move, subsequent
@@ -124,21 +187,15 @@ export function useGraphGestures({ sceneRef, baseLayoutRef, tfRef, movedRef, int
       e.currentTarget.focus({ preventScroll: true });
     }
     e.currentTarget.setPointerCapture(e.pointerId);
-    const key = nodeKey(kind, id);
-    const before = useStore.getState().nodeOffsets[key] ?? { dx: 0, dy: 0 };
     nodeDragRef.current = {
+      ...motion,
       graph: state.resolved!,
       host: e.currentTarget,
       key,
       pointerId: e.pointerId,
       pressClient: { x: e.clientX, y: e.clientY },
       lastClient: { x: e.clientX, y: e.clientY },
-      rect: { x: placed.x, y: placed.y, w: placed.w, h: placed.h },
-      offset: before,
-      before,
-      blockers: (sceneRef.current?.nodes ?? [])
-        .filter((other) => !(other.kind === kind && other.id === id))
-        .map(({ x, y, w, h }) => ({ x, y, w, h })),
+      total: { x: 0, y: 0 },
       moved: false,
       dragged: false,
       onRelease,
@@ -148,14 +205,19 @@ export function useGraphGestures({ sceneRef, baseLayoutRef, tfRef, movedRef, int
     setBlockedNode(null);
     setDragging(true);
     return true;
-  }, [setDragging, movedRef, sceneRef]);
+  }, [setDragging, movedRef, motionFor]);
 
   const cardPointRef = useRef<{ x: number; y: number } | null>(null);
+  /** Cancels the drag in progress; set once `finishCardDrag` exists, which needs the move first. */
+  const cancelDragRef = useRef<() => void>(() => {});
   const applyCardMove = useCallback(() => {
     if (!graphIsInteractive(useStore.getState())) return;
     const drag = nodeDragRef.current;
     const point = cardPointRef.current;
     if (!drag || !point || useStore.getState().resolved !== drag.graph) return;
+    // A layout that arrived since the press moved what the move was checked
+    // against; continuing would check the new frames against old positions.
+    if (baseLayoutRef.current !== drag.base) return cancelDragRef.current();
     // A hand's tremor on a click is not a move. Once past the slop the node
     // catches up with the pointer, since `lastClient` is still the press.
     if (!drag.dragged && Math.hypot(point.x - drag.pressClient.x, point.y - drag.pressClient.y) <= CLICK_SLOP_PX) return;
@@ -168,10 +230,8 @@ export function useGraphGestures({ sceneRef, baseLayoutRef, tfRef, movedRef, int
     // Each axis is still swept over the whole requested distance, so coalescing
     // moves cannot tunnel a card through a neighbour: a frame's worth of
     // movement is one larger request, not a skipped one.
-    const rect = constrainRectMotion(drag.rect, delta, drag.blockers);
-    const accepted = { x: rect.x - drag.rect.x, y: rect.y - drag.rect.y };
+    const accepted = constrainSetMotion(shifted(drag, drag.total), drag.moving, delta, drag.frames);
     drag.lastClient = { x: point.x, y: point.y };
-    drag.rect = rect;
     if (accepted.x === 0 && accepted.y === 0) {
       if (Math.abs(delta.x) > 0.1 || Math.abs(delta.y) > 0.1) setBlockedNode(drag.key);
       return;
@@ -179,9 +239,9 @@ export function useGraphGestures({ sceneRef, baseLayoutRef, tfRef, movedRef, int
     setBlockedNode(null);
     drag.moved = true;
     movedRef.current = true;
-    drag.offset = { dx: drag.offset.dx + accepted.x, dy: drag.offset.dy + accepted.y };
-    setNodeOffset(drag.key, drag.offset);
-  }, [setNodeOffset, movedRef, tfRef]);
+    drag.total = { x: drag.total.x + accepted.x, y: drag.total.y + accepted.y };
+    placeSet(drag, drag.total);
+  }, [placeSet, movedRef, tfRef, baseLayoutRef]);
   const requestCardMove = useFrameThrottle(applyCardMove);
 
   const moveCard = useCallback((e: React.PointerEvent<HTMLElement>) => {
@@ -204,9 +264,9 @@ export function useGraphGestures({ sceneRef, baseLayoutRef, tfRef, movedRef, int
     if (commit) applyCardMove();
     cardPointRef.current = null;
     nodeDragRef.current = null;
-    if (commit && drag.moved) commitNodeMove(drag.key, drag.before);
+    if (commit && drag.moved) commitNodeMoves(drag.before);
     else if (!commit && sameGraph && drag.moved) {
-      setNodeOffset(drag.key, drag.before);
+      setNodeOffsets(drag.before);
       movedRef.current = drag.viewportMovedBefore;
     }
     if (drag.host.hasPointerCapture(drag.pointerId)) drag.host.releasePointerCapture(drag.pointerId);
@@ -214,7 +274,8 @@ export function useGraphGestures({ sceneRef, baseLayoutRef, tfRef, movedRef, int
     setBlockedNode(null);
     setDragging(false);
     if (commit) drag.onRelease?.(drag.dragged);
-  }, [applyCardMove, commitNodeMove, setDragging, setNodeOffset, movedRef]);
+  }, [applyCardMove, commitNodeMoves, setDragging, setNodeOffsets, movedRef]);
+  useEffect(() => { cancelDragRef.current = () => finishCardDrag(false); }, [finishCardDrag]);
 
   const resizePointRef = useRef<{ x: number; y: number } | null>(null);
   const applyResize = useCallback(() => {
@@ -328,47 +389,38 @@ export function useGraphGestures({ sceneRef, baseLayoutRef, tfRef, movedRef, int
   /**
    * Move a node by keyboard, one press at a time.
    *
-   * A pointer drag is the same motion sampled continuously: same collision
-   * sweep, same accepted-delta accounting, same key space. It differs in what
-   * a gesture is - a press is complete on arrival, so each one records its own
-   * undo step rather than one per press-to-release.
+   * A pointer drag is the same motion sampled continuously: same set, same
+   * collision sweep and frame check, same accepted-delta accounting. It differs
+   * in what a gesture is - a press is complete on arrival, so each one records
+   * its own undo step rather than one per press-to-release. `key` is a scene key
+   * or `frame:<group key>`; the caller says what a move selects, since only it
+   * knows whether the node is an operation, a fold or a group.
    */
   const nudgeNode = useCallback((
     e: React.KeyboardEvent<HTMLElement>,
-    kind: GraphNodeKind,
-    id: string
+    key: string,
+    target: MoveTarget = {}
   ) => {
     if (!graphIsInteractive(useStore.getState())) return;
     const step = ARROW_DELTAS[e.key];
     if (!step || e.ctrlKey || e.metaKey || e.altKey) return;
     if (activeCanvasTool(useStore.getState()) !== "move") return;
-    const placed = sceneRef.current?.nodes.find(
-      (node) => node.kind === kind && node.id === id
-    );
-    if (!placed) return;
+    const motion = motionFor(key, target.moving);
+    if (!motion) return;
     e.preventDefault();
     e.stopPropagation();
-    if (kind === "op") useStore.getState().setSelectedOp(id);
+    target.select?.();
     const reach = NUDGE_PX * (matchesShortcut(e, SHORTCUTS.moveNodeFast) ? NUDGE_FAST : 1);
-    const rect = constrainRectMotion(
-      { x: placed.x, y: placed.y, w: placed.w, h: placed.h },
-      { x: step.x * reach, y: step.y * reach },
-      (sceneRef.current?.nodes ?? [])
-        .filter((other) => !(other.kind === kind && other.id === id))
-        .map(({ x, y, w, h }) => ({ x, y, w, h }))
-    );
-    const accepted = { x: rect.x - placed.x, y: rect.y - placed.y };
-    const key = nodeKey(kind, id);
+    const accepted = constrainSetMotion(motion.nodes, motion.moving, { x: step.x * reach, y: step.y * reach }, motion.frames);
     if (accepted.x === 0 && accepted.y === 0) {
       setBlockedNode(key);
       return;
     }
-    const before = useStore.getState().nodeOffsets[key] ?? { dx: 0, dy: 0 };
     setBlockedNode(null);
     movedRef.current = true;
-    setNodeOffset(key, { dx: before.dx + accepted.x, dy: before.dy + accepted.y });
-    commitNodeMove(key, before);
-  }, [commitNodeMove, setNodeOffset, movedRef, sceneRef]);
+    placeSet(motion, accepted);
+    commitNodeMoves(motion.before);
+  }, [commitNodeMoves, placeSet, movedRef, motionFor]);
 
   /** Blocked is feedback on the last attempt, so it belongs to the element that
    * made it: leaving clears it rather than leaving a stale mark behind. */

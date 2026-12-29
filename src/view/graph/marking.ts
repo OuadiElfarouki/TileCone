@@ -8,6 +8,10 @@
 import type { ResolvedGraph } from "../../core/graph";
 import { operationGroupSelection, type OperationGroup } from "../operation-groups";
 import { groupHiddenTensors } from "./collapse";
+import { operationsInRect } from "./frames";
+import type { Rect } from "./graph-geometry";
+import type { PlacedGraphNode } from "./graph-scene";
+import { unitMark, type OperationMarks } from "../operation-marks";
 
 /** The operations a drawn operation node stands for: a folded group's members,
  * a fold node's calls, or the operation itself. */
@@ -48,3 +52,25 @@ export function markPreview(
 /** Whether a node standing for `unit` holds an operation in the way. */
 export const unitInTheWay = (unit: readonly string[], between: ReadonlySet<string>): boolean =>
   unit.some((id) => between.has(id));
+
+const sceneKey = (node: PlacedGraphNode): string => `${node.kind === "tensor" ? "t" : "n"}:${node.id}`;
+
+/**
+ * What a move of the marked set carries, as scene keys: every node whose
+ * operations are all marked, and the tensors the preview shows folding the marks
+ * would hide (`folds`), so the set moves as the group it would make.
+ */
+export function markedSetKeys(
+  nodes: readonly PlacedGraphNode[], groups: readonly OperationGroup[], marks: OperationMarks, folds: ReadonlySet<string>
+): string[] {
+  return nodes.filter((node) => node.kind === "op"
+    ? unitMark(marks, nodeUnit(node, groups)) === "all"
+    : folds.has(node.id)).map(sceneKey);
+}
+
+/** The operations a marking rectangle takes in: every one the nodes it touches stand for. */
+export function operationsTouched(
+  nodes: readonly PlacedGraphNode[], groups: readonly OperationGroup[], rect: Rect
+): string[] {
+  return [...new Set(operationsInRect(nodes, rect).flatMap((node) => nodeUnit(node, groups)))];
+}
