@@ -44,3 +44,21 @@ export type MenuHandlers<A extends string, C extends string = never> = {
   action: Record<A, () => void>;
   choice: Record<C, (value: number) => void>;
 };
+
+/**
+ * A tensor's own menu under what the marked operations offer, each part headed by
+ * what it acts on. Only the marks' entries that apply are listed, so the menu
+ * stays short; Group is always there, with its reason when it is refused.
+ */
+export function withMarksMenu<A extends string, B extends string, C extends string>(
+  marks: MenuSpec<A>, count: number, own: MenuSpec<B, C>, name: string
+): MenuSpec<A | B, C> {
+  const about = `${count} operation${count === 1 ? "" : "s"} marked`;
+  return [
+    { kind: "info", label: about, title: "these entries act on the marked operations" },
+    ...marks.filter((entry, i) => entry.kind !== "action" || i === 0 || !entry.disabled),
+    { kind: "separator" },
+    { kind: "info", label: `tensor ${name}`, title: "these entries act on this tensor alone" },
+    ...own,
+  ];
+}

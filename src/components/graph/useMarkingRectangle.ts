@@ -4,6 +4,7 @@ import type { ResolvedGraph } from "../../core/graph";
 import type { Rect } from "../../view/graph/graph-geometry";
 import type { BaseGraphLayout, GraphScene } from "../../view/graph/graph-scene";
 import { operationsTouched } from "../../view/graph/marking";
+import { pressGesture } from "../../view/canvas-gestures";
 import { CLICK_SLOP_PX } from "../../view/graph/viewport";
 import { graphIsInteractive } from "../../view/workspace";
 import { isPrimaryPress } from "../pointer";
@@ -99,13 +100,14 @@ export function useMarkingRectangle({ containerRef, tfRef, sceneRef, baseLayoutR
       if (drawingRef.current) return;
       const state = useStore.getState();
       const groupable = (state.resolved?.topo.length ?? 0) >= 2;
-      if (!e.shiftKey || !isPrimaryPress(e) || !canStartGraphPan(e.target) || !graphIsInteractive(state) || !groupable)
+      const gesture = pressGesture(state, "background", e);
+      if (gesture.drag !== "rectangle" || !isPrimaryPress(e) || !canStartGraphPan(e.target) || !graphIsInteractive(state) || !groupable)
         return panHandlers.onPointerDown(e);
       e.preventDefault();
       (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
       const at = toWorld(e);
       drawingRef.current = {
-        pointerId: e.pointerId, pressClient: { x: e.clientX, y: e.clientY }, from: at, to: at, add: e.ctrlKey || e.metaKey,
+        pointerId: e.pointerId, pressClient: { x: e.clientX, y: e.clientY }, from: at, to: at, add: gesture.add,
         base: baseLayoutRef.current, graph: state.resolved,
       };
       setMarkRect(spanned(drawingRef.current));

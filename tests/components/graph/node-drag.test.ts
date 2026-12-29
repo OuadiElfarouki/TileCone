@@ -82,7 +82,7 @@ const pointer = (x: number, held: { ctrlKey?: boolean; metaKey?: boolean; shiftK
 
 beforeEach(() => {
   applyPlaced("X = Tensor(8)\nY = relu(X)\n");
-  useStore.getState().setCanvasTool("select");
+  useStore.getState().setCanvasTool("tiles");
   useStore.getState().setSelectedOp(null);
   // Layout effects do not run in this handler-only server-render harness.
   vi.spyOn(console, "error").mockImplementation(() => {});
@@ -90,7 +90,7 @@ beforeEach(() => {
 
 afterEach(() => { vi.restoreAllMocks(); });
 
-describe("pressing a node under the select tool", () => {
+describe("pressing a node under the Tiles tool", () => {
   it("selects an operation without moving it, keeping the follow-up handlers", () => {
     const props = operationProps();
     props.onPointerDownCapture!(pointer(0));
@@ -114,7 +114,7 @@ describe("pressing a node under the select tool", () => {
 
 describe("moving a node by pointer", () => {
   it.each(["card", "operation"])("leaves portaled menu presses outside the %s DOM to the menu", (node) => {
-    useStore.getState().setCanvasTool("move");
+    useStore.getState().setCanvasTool("arrange");
     const props = node === "card" ? cardProps() : operationProps();
     const event = pointer(0);
     vi.mocked(event.currentTarget.contains).mockReturnValue(false);
@@ -127,7 +127,7 @@ describe("moving a node by pointer", () => {
   });
 
   it.each(["card", "operation"])("focuses a moved %s for subsequent keyboard nudges", (node) => {
-    useStore.getState().setCanvasTool("move");
+    useStore.getState().setCanvasTool("arrange");
     const props = node === "card" ? cardProps() : operationProps();
     const event = pointer(0);
     props.onPointerDownCapture!(event);
@@ -144,7 +144,7 @@ describe("moving a node by pointer", () => {
     ["card", "metaKey"],
     ["operation", "ctrlKey"],
     ["operation", "metaKey"],
-  ] as const)("borrows the move tool for one %s drag while %s is held", (node, key) => {
+  ] as const)("borrows the Arrange tool for one %s drag while %s is held", (node, key) => {
     const props = node === "card" ? cardProps() : operationProps();
     const depth = useStore.getState().workspaceHistory.length;
     const press = pointer(0, { [key]: true });
@@ -157,15 +157,15 @@ describe("moving a node by pointer", () => {
     expect(useStore.getState().dragging).toBe(false);
     expect(Object.values(useStore.getState().nodeOffsets)[0].dx).toBeGreaterThan(0);
     expect(useStore.getState().workspaceHistory).toHaveLength(depth + 1);
-    expect(useStore.getState().canvasTool).toBe("select");
+    expect(useStore.getState().canvasTool).toBe("tiles");
     expect(press.currentTarget.focus).not.toHaveBeenCalled();
     // A borrowed press is a move or a marking click, neither of which probes.
     if (node === "operation") expect(useStore.getState().selectedOp).toBeNull();
     expect(useStore.getState().operationMarks.ids).toEqual([]);
   });
 
-  it("moves a card from a plain press under the move tool", () => {
-    useStore.getState().setCanvasTool("move");
+  it("moves a card from a plain press under the Arrange tool", () => {
+    useStore.getState().setCanvasTool("arrange");
     const props = cardProps();
     const press = pointer(0);
     props.onPointerDownCapture!(press);
@@ -178,7 +178,7 @@ describe("moving a node by pointer", () => {
   it.each(["onPointerUp", "onPointerCancel", "onLostPointerCapture"] as const)(
     "%s finishes an active gesture after switching back to select",
     (finish) => {
-      useStore.getState().setCanvasTool("move");
+      useStore.getState().setCanvasTool("arrange");
       const props = operationProps();
       const depth = useStore.getState().workspaceHistory.length;
       props.onPointerDownCapture!(pointer(0));
@@ -186,7 +186,7 @@ describe("moving a node by pointer", () => {
       expect(useStore.getState().dragging).toBe(true);
       expect(Object.keys(useStore.getState().nodeOffsets)).toHaveLength(1);
 
-      useStore.getState().setCanvasTool("select");
+      useStore.getState().setCanvasTool("tiles");
       props[finish]!(pointer(5));
       expect(useStore.getState().dragging).toBe(false);
       if (finish === "onPointerUp") {
@@ -205,8 +205,8 @@ describe("moving a node by pointer", () => {
 describe("nodes in the Plan view", () => {
   afterEach(() => { useStore.getState().setInspectorTab("dependencies"); });
 
-  it.each(["card", "operation"])("does not move a %s under the move tool", (node) => {
-    useStore.getState().setCanvasTool("move");
+  it.each(["card", "operation"])("does not move a %s under the Arrange tool", (node) => {
+    useStore.getState().setCanvasTool("arrange");
     useStore.getState().setInspectorTab("plan");
     const props = node === "card" ? cardProps() : operationProps();
     for (const held of [{}, { ctrlKey: true }, { metaKey: true }]) {
@@ -218,11 +218,11 @@ describe("nodes in the Plan view", () => {
     }
     props.onKeyDown!(arrow("ArrowUp"));
     expect(useStore.getState().nodeOffsets).toEqual({});
-    expect(useStore.getState().canvasTool).toBe("move");
+    expect(useStore.getState().canvasTool).toBe("arrange");
   });
 
   it("gives a card no focus stop for nudging, and moves again back under Dependencies", () => {
-    useStore.getState().setCanvasTool("move");
+    useStore.getState().setCanvasTool("arrange");
     useStore.getState().setInspectorTab("plan");
     expect(cardProps().tabIndex).toBeUndefined();
     useStore.getState().setInspectorTab("dependencies");
@@ -235,7 +235,7 @@ describe("nodes in the Plan view", () => {
 });
 
 describe("moving a node by keyboard", () => {
-  beforeEach(() => useStore.getState().setCanvasTool("move"));
+  beforeEach(() => useStore.getState().setCanvasTool("arrange"));
 
   it("nudges a card one step per press, each its own undo entry", () => {
     const depth = useStore.getState().workspaceHistory.length;
@@ -287,11 +287,11 @@ describe("moving a node by keyboard", () => {
     expect(event.preventDefault).not.toHaveBeenCalled();
   });
 
-  /* Selection stays keyboard-accessible under the select tool; only the move
+  /* Selection stays keyboard-accessible under the Tiles tool; only the move
      tool gives the arrows to a node. A card takes no focus at all there, so Tab
      goes on to its name. */
-  it("gives a node the keys only under the move tool", () => {
-    useStore.getState().setCanvasTool("select");
+  it("gives a node the keys only under the Arrange tool", () => {
+    useStore.getState().setCanvasTool("tiles");
     const locked = operationProps();
     expect(locked.tabIndex).toBe(0);
     locked.onKeyDown!(arrow("ArrowUp"));
@@ -300,7 +300,7 @@ describe("moving a node by keyboard", () => {
     card.onKeyDown!(arrow("ArrowUp"));
     expect(useStore.getState().nodeOffsets).toEqual({});
 
-    useStore.getState().setCanvasTool("move");
+    useStore.getState().setCanvasTool("arrange");
     const unlocked = operationProps();
     expect(unlocked.tabIndex).toBe(0);
     unlocked.onKeyDown!(arrow("ArrowUp"));
@@ -313,7 +313,7 @@ describe("moving a node by keyboard", () => {
 
 
 describe("selecting operations on the canvas", () => {
-  it.each(["select", "move"] as const)("selects without recentering or drawing a tile (tool: %s)", (tool) => {
+  it.each(["tiles", "arrange"] as const)("selects without recentering or drawing a tile (tool: %s)", (tool) => {
     useStore.getState().setCanvasTool(tool);
     const before = useStore.getState().selection;
     const props = operationProps();
@@ -324,7 +324,7 @@ describe("selecting operations on the canvas", () => {
     expect(operationProps().className).toContain("selected");
   });
 
-  it.each(["Enter", " "])("selects with %s under the select tool", (key) => {
+  it.each(["Enter", " "])("selects with %s under the Tiles tool", (key) => {
     operationProps().onKeyDown!(arrow(key));
     expect(useStore.getState().selectedOp).toBe("elementwise_Y");
     expect(useStore.getState().nodeOffsets).toEqual({});
@@ -360,7 +360,7 @@ describe("selecting operations on the canvas", () => {
 describe("node drag transaction boundaries", () => {
   it.each(["onPointerUp", "onPointerCancel", "onLostPointerCapture"] as const)(
     "ignores %s from another pointer", (finish) => {
-      useStore.getState().setCanvasTool("move");
+      useStore.getState().setCanvasTool("arrange");
       const props = operationProps();
       const press = pointer(0);
       props.onPointerDownCapture!(press);
@@ -377,7 +377,7 @@ describe("node drag transaction boundaries", () => {
   );
 
   it("commits the release position even without a preceding move event", () => {
-    useStore.getState().setCanvasTool("move");
+    useStore.getState().setCanvasTool("arrange");
     const props = operationProps();
     const depth = useStore.getState().workspaceHistory.length;
     props.onPointerDownCapture!(pointer(0));
@@ -390,7 +390,7 @@ describe("node drag transaction boundaries", () => {
 
   it.each(["onPointerUp", "onPointerCancel"] as const)(
     "does not apply an old drag to a replacement graph on %s", (finish) => {
-      useStore.getState().setCanvasTool("move");
+      useStore.getState().setCanvasTool("arrange");
       const props = operationProps();
       props.onPointerDownCapture!(pointer(0));
       props.onPointerMove!(pointer(5));
@@ -409,7 +409,7 @@ describe("node drag transaction boundaries", () => {
 describe("marking operations on the canvas", () => {
   beforeEach(() => {
     applyPlaced("X = Tensor(8)\nY = relu(X)\nZ = relu(Y)\n");
-    useStore.getState().setCanvasTool("select");
+    useStore.getState().setCanvasTool("tiles");
     useStore.getState().setSelectedOp(null);
     useStore.getState().clearOperationMarks();
   });
@@ -465,8 +465,8 @@ describe("marking operations on the canvas", () => {
     expect([...useStore.getState().operationMarks.ids].sort()).toEqual(["elementwise_Y", "elementwise_Z"]);
   });
 
-  it("marks the range on a Shift press under the move tool that does not move", () => {
-    useStore.getState().setCanvasTool("move");
+  it("marks the range on a Shift press under the Arrange tool that does not move", () => {
+    useStore.getState().setCanvasTool("arrange");
     // What a plain click on Z leaves: Z probed and seeded.
     useStore.getState().setSelectedOp("elementwise_Z");
     useStore.getState().seedOperationMarks(["elementwise_Z"]);

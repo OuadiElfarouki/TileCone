@@ -89,7 +89,7 @@ export const layoutActions = (set: SetState, get: GetState): Pick<
     const shape = id === null ? undefined : state.resolved?.tensors[id]?.resolved;
     if (id !== null && (!graphIsInteractive(state) || !layoutMovable(state.inspectorTab) || !shape ||
       !cardCanResize(shape, state.viewCfgs[id], state.graphPx))) return;
-    set({ resizingTensor: id, ...(id !== null ? { canvasTool: "move" as const, preview: null } : {}) });
+    set({ resizingTensor: id, ...(id !== null ? { canvasTool: "arrange" as const, preview: null } : {}) });
   },
 
   setCardScale: (id, scale, record = true) => {

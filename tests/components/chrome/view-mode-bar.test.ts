@@ -22,17 +22,18 @@ const render = () => renderToStaticMarkup(createElement(ViewModeBar));
 beforeEach(() => {
   S().applyDSL("A = Tensor(8, 8)\nB = Tensor(8, 8)\nC = matmul(A, B)\n");
   S().setInspectorTab("dependencies");
-  S().setCanvasTool("select");
+  S().setCanvasTool("tiles");
 });
 
 /* One gesture, two meanings: the canvas has to say which is in force. */
 describe("what a press on the canvas does", () => {
   const hint = (state: Partial<Parameters<typeof canvasHint>[0]>) =>
-    canvasHint({ inspectorTab: "dependencies", canvasTool: "select", planTiled: false, ...state });
+    canvasHint({ inspectorTab: "dependencies", canvasTool: "tiles", planTiled: false, groupable: true, ...state });
 
-  it("draws tiles in the Dependencies view, and moves nodes under the move tool", () => {
+  it("draws tiles in the Dependencies view, and moves nodes under Arrange", () => {
     expect(hint({})).toBe("drag on a tensor to add a tile · Alt-drag cuts it · arrow keys move it");
-    expect(hint({ canvasTool: "move" })).toBe("drag a card or operation to move it · Esc returns to drawing tiles");
+    expect(hint({ canvasTool: "arrange" })).toBe("drag a node to move it · Ctrl/Cmd-click marks operations to group · Esc returns to tiles");
+    expect(hint({ canvasTool: "arrange", groupable: false })).toBe("drag a node to move it · Esc returns to tiles");
   });
 
   it("divides tensors in the Plan view, and inspects tasks once there are any", () => {
@@ -44,8 +45,8 @@ describe("what a press on the canvas does", () => {
     );
   });
 
-  it("ignores a remembered move tool in the Plan view, which always selects", () => {
-    expect(hint({ inspectorTab: "plan", canvasTool: "move" })).toBe(hint({ inspectorTab: "plan" }));
+  it("ignores a remembered Arrange in the Plan view, which has only Tiles", () => {
+    expect(hint({ inspectorTab: "plan", canvasTool: "arrange" })).toBe(hint({ inspectorTab: "plan" }));
   });
 });
 
@@ -80,5 +81,27 @@ describe("the view switch on the canvas", () => {
     });
     expect(canStartGraphPan(pressed(".view-mode-switch"))).toBe(false);
     expect(render()).toContain('class="view-mode-switch"');
+  });
+});
+
+describe("the tool switch", () => {
+  const button = (label: string) => render().match(new RegExp(`<button[^>]*>${label}</button>`))![0];
+
+  it("presses the tool in force", () => {
+    expect(button("tiles")).toContain('aria-pressed="true"');
+    expect(button("arrange")).toContain('aria-pressed="false"');
+    S().setCanvasTool("arrange");
+    expect(button("tiles")).toContain('aria-pressed="false"');
+    expect(button("arrange")).toContain('aria-pressed="true"');
+  });
+
+  it("offers only Tiles in the Plan view, and keeps the remembered tool", () => {
+    S().setCanvasTool("arrange");
+    S().setInspectorTab("plan");
+    expect(button("tiles")).toContain('aria-pressed="true"');
+    expect(button("arrange")).toContain('disabled=""');
+    expect(button("arrange")).toContain("switch to Dependencies to arrange them");
+    S().setInspectorTab("dependencies");
+    expect(button("arrange")).toContain('aria-pressed="true"');
   });
 });

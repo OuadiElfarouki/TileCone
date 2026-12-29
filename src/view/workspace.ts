@@ -18,26 +18,62 @@ export type Direction = "none" | "backward" | "forward" | "both";
 export type ConeDirection = "backward" | "forward";
 export type PanelSide = "left" | "right";
 export type Theme = "light" | "dark";
-/** What a press on a graph node does: `select` draws tiles on a card and picks
- *  an operation, `move` drags either from anywhere on it. */
-export type CanvasTool = "select" | "move";
+/** What the canvas edits: `tiles` the analysis, by drawing on the tensors, and
+ *  `arrange` the graph's organization, by moving its nodes. Both select and mark
+ *  operations; `pressGesture` says what each press does. */
+export type CanvasTool = "tiles" | "arrange";
 /** The two classes of question the inspector answers; see `inspectorTab`. */
 export type InspectorTab = "dependencies" | "plan";
 
 /**
  * Whether cards and operations can be moved. The Plan view divides and inspects
  * tasks on the arrangement as it stands, so nothing there moves a node: not the
- * move tool, not a Ctrl/Cmd drag, not the arrow keys, not a layout reset.
+ * Arrange tool, not a Ctrl/Cmd drag, not the arrow keys, not a layout reset.
  */
 export const layoutMovable = (tab: InspectorTab): boolean => tab !== "plan";
 
 /**
  * The tool a press on the graph uses: the remembered one, except in the Plan
- * view, which always selects. The preference itself is kept, and returns with
+ * view, which has only Tiles. The preference itself is kept, and returns with
  * the Dependencies view.
  */
 export const activeCanvasTool = (state: { canvasTool: CanvasTool; inspectorTab: InspectorTab }): CanvasTool =>
-  layoutMovable(state.inspectorTab) ? state.canvasTool : "select";
+  layoutMovable(state.inspectorTab) ? state.canvasTool : "tiles";
+
+/** What one Escape lets go of, in the order it is let go. */
+export type EscapeLevel = "lens" | "resize" | "marks" | "tool" | "task" | "selection";
+
+/**
+ * The innermost thing the workspace is holding, which is all one Escape ends.
+ * Dialogs, menus, text fields and gestures in progress end themselves first and
+ * never reach this. The tool comes before the selection, which both tools share:
+ * leaving Arrange keeps the operation that was being placed. A selection is one
+ * level, because drawing a tile or inspecting a task also lights its operation.
+ */
+export function escapeLevel(state: Parameters<typeof graphIsInteractive>[0] & {
+  reuseLens: unknown;
+  resizingTensor: string | null;
+  operationMarks: { ids: readonly string[] };
+  canvasTool: CanvasTool;
+  inspectorTab: InspectorTab;
+  planTask: unknown;
+  selectedOp: string | null;
+  selectedGroup: string | null;
+  pinnedBox: number | null;
+  focusedBox: number | null;
+  editBox: number | null;
+}): EscapeLevel | null {
+  if (state.reuseLens !== null) return "lens";
+  if (state.resizingTensor !== null) return "resize";
+  if (state.operationMarks.ids.length) return "marks";
+  // An old build keeps its tool, task and tile until its source is run again.
+  const interactive = graphIsInteractive(state);
+  if (interactive && activeCanvasTool(state) === "arrange") return "tool";
+  if (interactive && state.inspectorTab === "plan" && state.planTask) return "task";
+  if (state.selectedOp !== null || state.selectedGroup !== null) return "selection";
+  if (interactive && (state.pinnedBox !== null || state.focusedBox !== null || state.editBox !== null)) return "selection";
+  return null;
+}
 
 /**
  * What a press on the canvas does right now, in one line. The two views give
@@ -50,13 +86,15 @@ export function canvasHint(state: {
   canvasTool: CanvasTool;
   /** Whether the plan divides any tensor into tasks yet. */
   planTiled: boolean;
+  /** Whether the graph has enough operations to mark any for grouping. */
+  groupable: boolean;
 }): string {
   if (state.inspectorTab === "plan")
     return state.planTiled
       ? "click a tile to inspect its task · drag on an untiled tensor to divide it"
       : "drag on a produced tensor to divide it into tasks, or click it to use the drawn grid";
-  return activeCanvasTool(state) === "move"
-    ? "drag a card or operation to move it · Esc returns to drawing tiles"
+  return activeCanvasTool(state) === "arrange"
+    ? `drag a node to move it${state.groupable ? " · Ctrl/Cmd-click marks operations to group" : ""} · Esc returns to tiles`
     : "drag on a tensor to add a tile · Alt-drag cuts it · arrow keys move it";
 }
 

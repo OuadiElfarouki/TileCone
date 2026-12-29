@@ -1,16 +1,16 @@
 import { useEffect, useState } from "react";
 
 /**
- * Whether an event carries the modifier that borrows the move tool: Ctrl, or
+ * Whether an event carries the modifier that borrows the Arrange tool: Ctrl, or
  * Cmd, the same pair the primary shortcuts accept. A press decides from its own
- * event rather than from the held state below, because the event is always
+ * event (`pressGesture`) rather than from the held state below, because the event is always
  * right and the held state can miss a key pressed while the window was elsewhere.
  */
-export const borrowsMoveTool = (event: { ctrlKey: boolean; metaKey: boolean }): boolean =>
+export const borrowsArrange = (event: { ctrlKey: boolean; metaKey: boolean }): boolean =>
   event.ctrlKey || event.metaKey;
 
 /**
- * The key to name when telling the reader how to borrow the move tool. Both
+ * The key to name when telling the reader how to borrow the Arrange tool. Both
  * work everywhere, but on macOS Ctrl+click is a right-click and opens the card
  * menu, so the key that works there is ⌘, and naming "Ctrl/Cmd" leaves the
  * reader to find that out.
@@ -23,7 +23,7 @@ export function moveModifierKey(
 }
 
 /**
- * Whether Ctrl/Cmd is held, so the canvas can show the move tool before the
+ * Whether Ctrl/Cmd is held, so the canvas can show the Arrange tool before the
  * press that uses it, as design tools change the cursor while the key is down.
  *
  * Every key and pointer event reports the modifiers, so each one resyncs the
@@ -33,7 +33,7 @@ export function moveModifierKey(
 export function useMoveModifier(): boolean {
   const [held, setHeld] = useState(false);
   useEffect(() => {
-    const sync = (event: KeyboardEvent | PointerEvent) => setHeld(borrowsMoveTool(event));
+    const sync = (event: KeyboardEvent | PointerEvent) => setHeld(borrowsArrange(event));
     const release = () => setHeld(false);
     window.addEventListener("keydown", sync);
     window.addEventListener("keyup", sync);

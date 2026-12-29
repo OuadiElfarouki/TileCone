@@ -329,7 +329,7 @@ function GroupNameField({ group, count, onEnd }: {
         onBlur={() => end(true, false)}
         onKeyDown={(event) => {
           if (event.key !== "Enter" && event.key !== "Escape") return;
-          // The list's own Escape would clear the marks.
+          // The workspace's Escape would clear the marks.
           event.preventDefault(); event.stopPropagation();
           end(event.key === "Enter", true);
         }} />{" "}
@@ -354,7 +354,6 @@ function Operations(): React.ReactElement {
   const seedMarks = useStore((s) => s.seedOperationMarks);
   const toggleMarks = useStore((s) => s.toggleOperationMarks);
   const markRange = useStore((s) => s.markOperationRange);
-  const clearMarks = useStore((s) => s.clearOperationMarks);
   const renamingGroup = useStore((s) => s.renamingGroup);
   const setRenamingGroup = useStore((s) => s.setRenamingGroup);
   /* The set the canvas lights, Plan view and replay included, so hiding a cone or
@@ -557,13 +556,7 @@ function Operations(): React.ReactElement {
   };
 
   return (
-    <div ref={list} className="operation-list" data-operation-group-edit={renamingKey !== null || marks.ids.length ? "" : undefined} onKeyDown={(event) => {
-      /* The document's Escape clears the marks too; taking the press here, with
-         focus in the list, keeps it from also ending other modes in the same press. */
-      if (event.key !== "Escape" || !marks.ids.length) return;
-      event.preventDefault(); event.stopPropagation();
-      clearMarks();
-    }}>
+    <div ref={list} className="operation-list">
       {entries.map((entry) => {
         if (entry.kind === "operation") return row(entry.node);
         const { group, nodes } = entry;

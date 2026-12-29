@@ -66,7 +66,7 @@ describe("card resize workspace edits", () => {
     S().setViewAxes("X", null); expect(S().resizingTensor).toBeNull();
     S().setViewAxes("X", [0, 2]); S().setResizingTensor("X");
     S().setViewCfg("X", { axes: undefined }); expect(S().resizingTensor).toBeNull();
-    expect(S().canvasTool).toBe("move");
+    expect(S().canvasTool).toBe("arrange");
   });
   it("makes room for requested sizes, preserves analysis and the anchor, and undoes in one step", () => {
     S().setSelection("X", fromBox(box([0, 2], [0, 2])), "replace");
@@ -97,10 +97,10 @@ describe("card resize workspace edits", () => {
     const stale = S(); S().makeRoomForCard("X", base); expect(S()).toBe(stale);
   });
   it("enters Move and leaves it selected when resizing ends", () => {
-    S().setResizingTensor("Y"); expect(S().canvasTool).toBe("move");
+    S().setResizingTensor("Y"); expect(S().canvasTool).toBe("arrange");
     expect(S().resizingTensor).toBe("Y");
-    S().setResizingTensor(null); expect(S().canvasTool).toBe("move");
-    S().setResizingTensor("X"); S().setCanvasTool("select"); expect(S().resizingTensor).toBeNull();
+    S().setResizingTensor(null); expect(S().canvasTool).toBe("arrange");
+    S().setResizingTensor("X"); S().setCanvasTool("tiles"); expect(S().resizingTensor).toBeNull();
   });
   it("does not enter resizing for a missing tensor, stale draft, or fixed Plan layout", () => {
     S().setResizingTensor("absent"); expect(S().resizingTensor).toBeNull();

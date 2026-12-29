@@ -3,6 +3,7 @@ import type { ResolvedTensor } from "../../core/graph";
 import type { TilePlan } from "../../core/plan/plan";
 import { Box, formatBoxIndices, fromBox, iv } from "../../core/region";
 import { useStore } from "../../state/store";
+import { pressGesture } from "../../view/canvas-gestures";
 import { lensReading, lensReadingText } from "../../view/reuse-lens";
 import {
   CellDrag,
@@ -110,16 +111,8 @@ export function useCardGesture({ tensor, cfg, geom, canvasRef, interactive, plan
     [shape, cfg, geom, snapToGrid]
   );
 
-  /** Direct drawing adds by default; Alt turns the gesture into subtraction. */
-  function composeOf(e: React.MouseEvent): "union" | "subtract" | undefined {
-    if (e.altKey) return "subtract";
-    if (e.shiftKey) return "union";
-    return undefined;
-  }
-
-  function commit(box: Box, e: React.MouseEvent) {
-    setSelection(tensor.id, fromBox(box), composeOf(e));
-  }
+  /** Whether the press in progress cuts: what a press does is settled when it is made. */
+  const cutsRef = useRef(false);
 
   /* The preview runs a full dependency query, and pointer events outrun frames
      by an order of magnitude on a high-polling-rate mouse. Only the last
@@ -169,6 +162,7 @@ export function useCardGesture({ tensor, cfg, geom, canvasRef, interactive, plan
     (e.target as HTMLElement).setPointerCapture(e.pointerId);
     if (previewKeyRef.current !== null) requestPreview(null);
     previewKeyRef.current = null;
+    cutsRef.current = pressGesture(useStore.getState(), "tensor", e).drag === "cut";
     setDrag(dragAt(cell));
   };
 
@@ -216,12 +210,12 @@ export function useCardGesture({ tensor, cfg, geom, canvasRef, interactive, plan
     }
   };
 
-  const onPointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
+  const onPointerUp = () => {
     if (!drag) return;
     setDrag(null);
     if (!graphIsInteractive(useStore.getState())) return;
     if (planView) return commitPlan(drag);
-    commit(dragToBox(drag), e);
+    setSelection(tensor.id, fromBox(dragToBox(drag)), cutsRef.current ? "subtract" : "union");
   };
 
   const cancelPointerDrag = () => {

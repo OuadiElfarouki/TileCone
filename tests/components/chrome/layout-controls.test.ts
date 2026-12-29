@@ -22,24 +22,10 @@ const render = (foldable = 0, folded: number | null = null) => renderToStaticMar
 
 beforeEach(() => {
   S().applyDSL("X = Tensor(8)\nY = relu(X)\n");
-  S().setCanvasTool("select");
+  S().setCanvasTool("tiles");
 });
 
 describe("the layout group", () => {
-  it("reads as an unpressed toggle under the select tool", () => {
-    const html = render();
-    expect(html).toContain('aria-pressed="false"');
-    expect(html).not.toContain("mini toggle on");
-    expect(html).toContain(">move<");
-  });
-
-  it("reads as pressed under the move tool", () => {
-    S().setCanvasTool("move");
-    const html = render();
-    expect(html).toContain('aria-pressed="true"');
-    expect(html).toContain("mini toggle on");
-  });
-
   /* The canvas owns this control, so it has to keep taking the pointer while the
      graph behind it pans: `.layout-controls` is a pan blocker by class name. */
   it("carries the class the canvas hit-test excludes from panning", () => {
@@ -48,23 +34,18 @@ describe("the layout group", () => {
 });
 
 /* The Plan view divides and inspects tasks on the arrangement as it stands.
-   Both controls stay in place, unavailable, with the reason on each. */
+   Reset stays in place, unavailable, with the reason on it. */
 describe("the layout group in the Plan view", () => {
-  it("is unavailable, reads unpressed, and keeps the remembered tool", () => {
-    S().setCanvasTool("move");
+  it("is unavailable, and says why", () => {
     S().setNodeOffset("t:X", { dx: 30, dy: 0 });
     S().commitNodeMove("t:X", { dx: 0, dy: 0 });
     S().setInspectorTab("plan");
     const html = render();
-    expect(html).toContain('aria-pressed="false"');
-    expect(html).not.toContain("mini toggle on");
-    expect(html.match(/disabled=""/g)).toHaveLength(2);
+    expect(html.match(/disabled=""/g)).toHaveLength(1);
     expect(html).toContain("switch to Dependencies to move them");
 
     S().setInspectorTab("dependencies");
-    const back = render();
-    expect(back).toContain('aria-pressed="true"');
-    expect(back).not.toContain("disabled");
+    expect(render()).not.toContain("disabled");
   });
 });
 
@@ -78,17 +59,17 @@ describe("restoring generated placement", () => {
   });
 });
 
-/* Borrowing the move tool for one drag is the common way to move a node, so
+/* Borrowing Arrange for one drag is the common way to move a node, so
    the group says how, in the key that works on this platform. */
 describe("the move modifier hint", () => {
-  it("names the modifier beside the toggle under the select tool", () => {
-    expect(render()).toMatch(/<span class="layout-hint"[^>]*>or (Ctrl|⌘)-drag<\/span>/);
+  it("names the modifier under Tiles", () => {
+    expect(render()).toMatch(/<span class="layout-hint"[^>]*>(Ctrl|⌘)-drag moves<\/span>/);
   });
 
-  it("is gone under the move tool and in the Plan view, where it does not apply", () => {
-    S().setCanvasTool("move");
+  it("is gone under Arrange and in the Plan view, where it does not apply", () => {
+    S().setCanvasTool("arrange");
     expect(render()).not.toContain("layout-hint");
-    S().setCanvasTool("select");
+    S().setCanvasTool("tiles");
     S().setInspectorTab("plan");
     expect(render()).not.toContain("layout-hint");
     S().setInspectorTab("dependencies");

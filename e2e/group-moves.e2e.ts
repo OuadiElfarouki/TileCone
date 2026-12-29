@@ -136,7 +136,7 @@ test("a frame drag ends on release even when Shift is pressed during it", async 
   await openAttention(page);
   await act(page, "createOperationGroup", Q, "Q projection");
   await expect(frame(page, Q[0])).toHaveCount(1);
-  await act(page, "setCanvasTool", "move");
+  await act(page, "setCanvasTool", "arrange");
   const history = (await snapshot(page)).history;
   // A point inside the frame that no node or label covers.
   const inside = await page.evaluate((key) => {
@@ -182,7 +182,7 @@ test("a drag on a marked node moves the marked set and the tensors its group wou
   expect((await snapshot(page)).history).toBe(history + 1);
 });
 
-test("a tensor the marks would hide moves the marked set and opens the marks' menu", async ({ page }) => {
+test("a tensor the marks would hide moves the marked set, and its menu offers both", async ({ page }) => {
   await openAttention(page);
   await node(page, "einsum_Qp").click({ position: corner, modifiers: ["ControlOrMeta"] });
   await node(page, "reshape_Q4").click({ position: corner, modifiers: ["ControlOrMeta"] });
@@ -197,16 +197,26 @@ test("a tensor the marks would hide moves the marked set and opens the marks' me
   for (const key of ["n:einsum_Qp", "n:reshape_Q4", "t:Qp"]) expect(Math.abs(after[key].y - before[key].y - shift), key).toBeLessThan(1);
   for (const key of ["n:permute_dims_Qh", "t:Q4"]) expect(Math.abs(after[key].y - before[key].y), key).toBeLessThan(1);
 
-  // Its right-click opens the group menu on the marks, not the card's view menu.
+  // Its menu offers what the marks do, then what the tensor itself does.
   await card(page, "Qp").click({ button: "right", position: corner });
-  const menu = page.getByRole("menu", { name: "operation options" });
-  await expect(menu.getByRole("menuitem", { name: "Group", exact: true })).toBeVisible();
-  await expect(page.getByRole("menu", { name: "Qp view" })).toHaveCount(0);
+  const menu = page.getByRole("menu", { name: "Qp view" });
+  await expect(menu.locator(".options-info").first()).toHaveText("2 operations marked");
+  await expect(menu.getByRole("menuitem").first()).toHaveText("Group");
+  await expect(menu.getByRole("menuitem", { name: "resize card" })).toBeVisible();
+  await expect(menu.getByRole("menuitem", { name: "Ungroup" })).toHaveCount(0);
   expect(await marks(page)).toEqual(["einsum_Qp", "reshape_Q4"]);
   // A tensor outside the marks keeps its own menu.
   await page.keyboard.press("Escape");
   await card(page, "Q4").click({ button: "right", position: corner });
-  await expect(page.getByRole("menu", { name: "Q4 view" })).toBeVisible();
+  const own = page.getByRole("menu", { name: "Q4 view" });
+  await expect(own).toBeVisible();
+  await expect(own.getByRole("menuitem", { name: "Group", exact: true })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  // Group, chosen from the tensor, groups the marks.
+  await card(page, "Qp").click({ button: "right", position: corner });
+  await menu.getByRole("menuitem", { name: "Group", exact: true }).click();
+  await expect(frame(page, "einsum_Qp")).toHaveCount(1);
+  await expect(label(page, "einsum_Qp").getByLabel("Group name")).toBeFocused();
 });
 
 test("Shift-drag on empty canvas marks the operations it touches, and Escape cancels it", async ({ page }) => {
@@ -246,13 +256,13 @@ test("Shift-drag on empty canvas marks the operations it touches, and Escape can
   expect((await store(page)).offsets).toEqual(offsets);
 });
 
-test("arrow keys move a folded group under the move tool and keep the group selected", async ({ page }) => {
+test("arrow keys move a folded group under the Arrange tool and keep the group selected", async ({ page }) => {
   await openAttention(page);
   await act(page, "createOperationGroup", Q, "Q projection");
   await act(page, "toggleOperationGroup", Q[0]);
   const group = page.locator(".group-node");
   await expect(group).toHaveCount(1);
-  await act(page, "setCanvasTool", "move");
+  await act(page, "setCanvasTool", "arrange");
   // Folding places the group in place, which stores the other nodes' offsets; wait for it to settle.
   const before = await settled(page);
   await group.focus();
