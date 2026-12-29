@@ -3,6 +3,12 @@ import react from "@vitejs/plugin-react";
 
 export default defineConfig({
   plugins: [react()],
+  server: {
+    // The PyTorch exporter under python/ is not part of the app, and its uv
+    // virtualenv holds tens of thousands of files that would exhaust the
+    // system's file watch limit.
+    watch: { ignored: ["**/python/**"] },
+  },
   test: {
     include: ["tests/**/*.test.ts"],
     environment: "node",
