@@ -467,6 +467,8 @@ describe("marking operations on the canvas", () => {
 
   it("marks the range on a Shift press under the move tool that does not move", () => {
     useStore.getState().setCanvasTool("move");
+    // What a plain click on Z leaves: Z probed and seeded.
+    useStore.getState().setSelectedOp("elementwise_Z");
     useStore.getState().seedOperationMarks(["elementwise_Z"]);
     const props = operationProps();
     props.onPointerDownCapture!(pointer(0, { shiftKey: true }));

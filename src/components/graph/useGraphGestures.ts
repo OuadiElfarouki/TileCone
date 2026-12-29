@@ -116,12 +116,15 @@ export function useGraphGestures({ sceneRef, baseLayoutRef, tfRef, movedRef, int
     const state = useStore.getState();
     let keys: readonly string[] = named ?? [key];
     const pressed = readNodeKey(key);
-    if (!named && pressed?.kind === "op" && state.resolved) {
-      const node = nodes.find((other) => other.kind === "op" && other.id === pressed.id);
-      if (node && unitMark(state.operationMarks, nodeUnit(node, state.operationGroups)) === "all") {
-        const { folds } = markPreview(state.resolved, state.operationGroups, state.operationMarks.ids, state.drawnFolds);
-        keys = markedSetKeys(nodes, state.operationGroups, state.operationMarks, folds);
-      }
+    /* A marked operation, or a tensor that grouping the marks would hide, moves
+       the whole marked set: everything drawn with the marks' trail moves alike. */
+    if (!named && pressed && state.resolved && state.operationMarks.ids.length) {
+      const { folds } = markPreview(state.resolved, state.operationGroups, state.operationMarks.ids, state.drawnFolds);
+      const node = nodes.find((other) => other.kind === pressed.kind && other.id === pressed.id);
+      const inSet = pressed.kind === "op"
+        ? !!node && unitMark(state.operationMarks, nodeUnit(node, state.operationGroups)) === "all"
+        : folds.has(pressed.id);
+      if (inSet) keys = markedSetKeys(nodes, state.operationGroups, state.operationMarks, folds);
     }
     const present = new Set(nodes.map((node) => nodeKey(node.kind, node.id)));
     const moving = new Set(keys.filter((one) => present.has(one)));

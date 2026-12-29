@@ -96,6 +96,18 @@ describe("moving a set", () => {
     expect(went.y).toBeLessThan(0);
   });
 
+  it("stops at a frame however far one step asks to go, even where the far side is clear", () => {
+    // z crosses the frame through the gap between a and b, which no node sweep sees.
+    const nodes = [box("op", "a", 100, 0), box("op", "b", 100, 100), box("op", "z", 0, 50)];
+    const frames = [{ key: "a", nodes: ["n:a", "n:b"] }];
+    const left = frameRect([nodes[0], nodes[1]])!.x;
+    for (const request of [100, 300, 1000]) {
+      const went = constrainSetMotion(nodes, new Set(["n:z"]), { x: request, y: 0 }, frames);
+      expect(went.x, `${request}`).toBeLessThanOrEqual(left - 40);
+      expect(went.x, `${request}`).toBeGreaterThan(left - 40 - 2);
+    }
+  });
+
   it("slides a diagonal move along a frame rather than stopping it", () => {
     const nodes = [box("op", "a", 0, 0), box("op", "b", 60, 0), box("op", "z", 200, 0)];
     const frames = [{ key: "a", nodes: ["n:a", "n:b"] }];

@@ -121,10 +121,11 @@ test("operations are marked on the canvas as in the list, and the marks preview 
   await expect(menu(page)).toHaveCount(0);
   expect(await marks(page)).toEqual(["einsum_Qp", "einsum_Scores"]);
 
-  // Right-click on an unmarked node marks it alone and opens its menu.
+  // Right-click on an unmarked node opens its menu without marking it: one operation cannot form a group.
   await node(page, "softmax_P").click({ position: corner, button: "right" });
-  expect(await marks(page)).toEqual(["softmax_P"]);
   await expect(item(page, "Group")).toHaveAttribute("aria-disabled", "true");
+  await expect(node(page, "softmax_P")).not.toHaveClass(/\bmarked\b/);
+  expect(await marks(page)).toEqual(["einsum_Qp", "einsum_Scores"]);
   await page.keyboard.press("Escape");
   await page.keyboard.press("Escape");
   expect(await marks(page)).toEqual([]);
@@ -173,17 +174,19 @@ test("the keyboard marks and opens the menu on a focused node", async ({ page })
   await page.keyboard.press("Enter");
   expect(await store(page)).toMatchObject({ selectedOp: "softmax_P", marks: [] });
 
-  // A right-click marks the node, and the list scrolls its row into view; that
-  // scroll does not move the canvas, so it leaves the menu open.
+  // A right-click opens the node's menu and marks nothing, so the list does not
+  // scroll to its row.
   await page.setViewportSize({ width: 1280, height: 480 });
   await page.getByRole("button", { name: "fit", exact: true }).click();
   const panel = page.locator(".side-panel-scroll");
   await panel.evaluate((element) => { element.scrollTop = 0; });
   await expect(row(page, "einsum_Out")).not.toBeInViewport();
   await node(page, "einsum_Out").click({ button: "right" });
-  await expect(row(page, "einsum_Out")).toBeInViewport();
   await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
   await expect(menu(page)).toBeVisible();
+  await expect(item(page, "Group")).toHaveAttribute("aria-disabled", "true");
+  expect(await marks(page)).toEqual([]);
+  expect(await panel.evaluate((element) => element.scrollTop)).toBe(0);
 });
 
 test("a fold node and a folded group mark everything they stand for", async ({ page }) => {

@@ -55,7 +55,7 @@ describe("what a move of the marked set carries", () => {
       box("op", "einsum_Qp", 0), box("tensor", "Qp", 50), box("op", "reshape_Q4", 100), box("tensor", "Q4", 150),
       box("op", "permute_dims_Qh", 200), box("tensor", "Qh", 250), box("op", "einsum_Scores", 300),
     ];
-    const marks = { ids: Q, anchor: Q[0], seed: null };
+    const marks = { ids: Q, anchor: [Q[0]], seed: null };
     expect(markedSetKeys(nodes, [], marks, markPreview(attention, [], Q).folds))
       .toEqual(["n:einsum_Qp", "t:Qp", "n:reshape_Q4", "t:Q4", "n:permute_dims_Qh"]);
   });

@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useStore } from "../../state/store";
+import type { ResolvedGraph } from "../../core/graph";
 import type { Rect } from "../../view/graph/graph-geometry";
-import type { GraphScene } from "../../view/graph/graph-scene";
+import type { BaseGraphLayout, GraphScene } from "../../view/graph/graph-scene";
 import { operationsTouched } from "../../view/graph/marking";
 import { CLICK_SLOP_PX } from "../../view/graph/viewport";
 import { graphIsInteractive } from "../../view/workspace";
@@ -23,8 +24,11 @@ type Drawing = {
   pressClient: { x: number; y: number };
   from: { x: number; y: number };
   to: { x: number; y: number };
-  /** Ctrl/Cmd was held: the rectangle's operations join the marks. */
+  /** Ctrl/Cmd was held at the press: the rectangle's operations join the marks. */
   add: boolean;
+  /** The layout and graph the rectangle was drawn over; another one cancels it. */
+  base: BaseGraphLayout | null;
+  graph: ResolvedGraph | null;
 };
 
 const spanned = ({ from, to }: Pick<Drawing, "from" | "to">): Rect => ({
@@ -34,15 +38,18 @@ const spanned = ({ from, to }: Pick<Drawing, "from" | "to">): Rect => ({
 /**
  * Shift-drag on empty canvas draws a rectangle; on release the operations whose
  * nodes it touches are marked, replacing the marks, or joining them with Ctrl/Cmd.
- * Escape cancels it. A Shift press that never leaves the click slop marks nothing.
+ * Escape cancels it, and so does a new layout or graph arriving while it is drawn,
+ * since its nodes would then be other ones. A Shift press that never leaves the
+ * click slop marks nothing.
  * Every other press on the background goes on to the pan it would have started.
  *
  * The rectangle is kept in world px, so it stays on the nodes it was drawn over.
  */
-export function useMarkingRectangle({ containerRef, tfRef, sceneRef, panHandlers }: {
+export function useMarkingRectangle({ containerRef, tfRef, sceneRef, baseLayoutRef, panHandlers }: {
   containerRef: React.RefObject<HTMLElement | null>;
   tfRef: React.MutableRefObject<{ x: number; y: number; k: number }>;
   sceneRef: React.MutableRefObject<GraphScene | null>;
+  baseLayoutRef: React.MutableRefObject<BaseGraphLayout | null>;
   panHandlers: PanHandlers;
 }): { markRect: Rect | null; handlers: PanHandlers } {
   const drawingRef = useRef<Drawing | null>(null);
@@ -67,11 +74,12 @@ export function useMarkingRectangle({ containerRef, tfRef, sceneRef, panHandlers
     setMarkRect(null);
     setDragging(false);
     if (!release || !graphIsInteractive(useStore.getState())) return;
+    if (baseLayoutRef.current !== drawing.base || useStore.getState().resolved !== drawing.graph) return;
     if (Math.hypot(release.clientX - drawing.pressClient.x, release.clientY - drawing.pressClient.y) <= CLICK_SLOP_PX) return;
     const state = useStore.getState();
     const nodes = sceneRef.current?.nodes ?? [];
     state.markOperations(operationsTouched(nodes, state.operationGroups, spanned({ ...drawing, to: toWorld(release) })), drawing.add);
-  }, [sceneRef, setDragging, toWorld]);
+  }, [sceneRef, baseLayoutRef, setDragging, toWorld]);
 
   useEffect(() => {
     const cancel = (e: KeyboardEvent) => {
@@ -98,6 +106,7 @@ export function useMarkingRectangle({ containerRef, tfRef, sceneRef, panHandlers
       const at = toWorld(e);
       drawingRef.current = {
         pointerId: e.pointerId, pressClient: { x: e.clientX, y: e.clientY }, from: at, to: at, add: e.ctrlKey || e.metaKey,
+        base: baseLayoutRef.current, graph: state.resolved,
       };
       setMarkRect(spanned(drawingRef.current));
       setDragging(true); // so the drag guard suppresses text selection
@@ -106,6 +115,7 @@ export function useMarkingRectangle({ containerRef, tfRef, sceneRef, panHandlers
       const drawing = drawingRef.current;
       if (!drawing) return panHandlers.onPointerMove(e);
       if (drawing.pointerId !== e.pointerId) return;
+      if (baseLayoutRef.current !== drawing.base || useStore.getState().resolved !== drawing.graph) return finish();
       drawing.to = toWorld(e);
       redraw();
     },
