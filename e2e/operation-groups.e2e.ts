@@ -87,9 +87,22 @@ test("operations marked with Ctrl-click form a named group that undo and Escape 
   await row(page, "einsum_Scores").click({ modifiers: ["ControlOrMeta"] });
   await row(page, "einsum_Scores").click({ button: "right" });
   await expect(item(page, "Group")).toHaveAttribute("aria-disabled", "true");
-  const info = menu(page).locator(".options-info");
-  await expect(info).toContainText("Q4");
-  await expect(info).toContainText("Qh");
+  // The reason is said on trying the entry, not as a line of the menu.
+  const refusal = page.getByRole("tooltip");
+  await expect(refusal).toHaveCount(0);
+  await expect(menu(page).locator(".options-info")).toHaveCount(0);
+  await item(page, "Group").hover();
+  await expect(refusal).toContainText("Q4");
+  await expect(refusal).toContainText("Qh");
+  await item(page, "Rename group").hover();
+  await expect(refusal).toHaveText("Select operations from one group");
+  // The keyboard reads it by walking to the entry.
+  await page.mouse.move(0, 0);
+  await expect(refusal).toHaveCount(0);
+  await page.keyboard.press("Home");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("ArrowUp");
+  await expect(refusal).toContainText("Q4");
   await page.keyboard.press("Escape");
   await expect(menu(page)).toHaveCount(0);
   await page.keyboard.press("Escape");

@@ -121,7 +121,8 @@ test("a range on the canvas takes fold nodes whole, so the marks can form a grou
   await act(page, "markOperations", ["elementwise_k", "matmul_S"], false);
   await expect(matmul).toHaveClass(/marked-some/);
   await matmul.click({ button: "right" });
-  await expect(page.getByRole("menuitem", { name: "Group", exact: true })).toHaveAttribute("title", /between the selected operations/);
+  await page.getByRole("menuitem", { name: "Group", exact: true }).hover();
+  await expect(page.getByRole("tooltip")).toHaveText(/between the selected operations/);
 });
 
 test("tidy closes the space a moved node leaves, keeps the arrangement, and is one undo step", async ({ page }) => {

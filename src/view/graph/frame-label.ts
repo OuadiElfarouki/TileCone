@@ -11,12 +11,13 @@ const FONT_PX = 11;
 const OVERVIEW_FONT_PX = 10;
 /** Line height as a multiple of the font size. */
 const LINE = 1.3;
-/** Width budgets in em: an average label character, the fold arrow with its gap,
- * and the inline padding on both sides together. Close to the real widths, since
+/** Width budgets in em: an average label character, and the inline padding on
+ * both sides together. Close to the real widths, since
  * they only choose which text to show; the browser cuts what still overflows. */
 const CHAR_EM = 0.58;
-const ARROW_EM = 1.5;
 const PAD_EM = 0.9;
+/** The least of a name worth showing cut short: a letter and the ellipsis. */
+const CLIPPED_CHARS = 2;
 
 /**
  * The room a frame's label has, in world px: on the top edge from `x` to the
@@ -71,9 +72,9 @@ export function frameLabelBox(
   return { x: at, y: bottom - h, w: w - (at - x), h, font, legible: font * scale >= MIN_LEGIBLE_PX, overview };
 }
 
-/** What a label says besides its arrow: the name and the count, the name alone, the
+/** What a label says: the name and the count, the name alone, the
  * count alone, the name cut short, or nothing, where no text fits or none could be
- * read; an illegible label draws no arrow either. */
+ * read. The label's box is drawn all the same: it is the group's handle. */
 export type FrameLabelText = "full" | "name" | "count" | "clipped" | "none";
 
 export const frameCountText = (count: number): string => `${count} op${count === 1 ? "" : "s"}`;
@@ -87,15 +88,13 @@ export const frameCountText = (count: number): string => `${count} op${count ===
 export function frameLabelContent(
   box: Pick<FrameLabelBox, "w" | "h" | "font" | "legible" | "overview">, name: string, count: number
 ): { text: FrameLabelText; w: number } {
-  const need = (chars: number) => (PAD_EM + ARROW_EM + chars * CHAR_EM) * box.font;
-  const arrow = need(0);
-  if (!box.legible) return { text: "none", w: Math.min(box.w, Math.max(arrow, box.h)) };
+  const need = (chars: number) => (PAD_EM + chars * CHAR_EM) * box.font;
+  if (!box.legible) return { text: "none", w: Math.min(box.w, Math.max(need(0), box.h)) };
   const counted = frameCountText(count);
   if (!box.overview) return { text: "full", w: Math.min(box.w, need(name.length + 1 + counted.length)) };
   if (need(name.length) <= box.w) return { text: "name", w: need(name.length) };
   if (need(counted.length) <= box.w) return { text: "count", w: need(counted.length) };
-  // The arrow is kept even where nothing else fits: it is the visible way to fold.
-  return { text: arrow < box.w ? "clipped" : "none", w: Math.max(box.w, arrow) };
+  return { text: need(CLIPPED_CHARS) <= box.w ? "clipped" : "none", w: Math.max(box.w, need(0)) };
 }
 
 /** A frame's label before the overview solver has placed it. */

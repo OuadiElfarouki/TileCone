@@ -174,13 +174,17 @@ test("an unfold animates, then settles at its placement", async ({ page }) => {
   expect(await view(page)).toBe(startView);
 });
 
-test("the canvas arrows hand focus to the group's other handle", async ({ page }) => {
+test("folding and unfolding from the canvas menu hand focus to the group's other handle", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await openAttention(page);
   await act(page, "createOperationGroup", Q, "Q");
   await expect(frame(page, Q[0])).toHaveCount(1);
-  await page.locator(`.group-frame-label[data-group="${Q[0]}"]`).getByRole("button", { name: "fold Q" }).click();
+  const label = page.locator(`.group-frame-label[data-group="${Q[0]}"]`);
+  await label.focus();
+  await page.keyboard.press("Shift+F10");
+  await page.getByRole("menuitem", { name: "Fold on canvas" }).click();
   await expect(groupNode(page)).toBeFocused();
-  await groupNode(page).getByRole("button", { name: "unfold Q" }).click();
-  await expect(page.locator(`.group-frame-label[data-group="${Q[0]}"]`)).toBeFocused();
+  await page.keyboard.press("Shift+F10");
+  await page.getByRole("menuitem", { name: "Unfold on canvas" }).click();
+  await expect(label).toBeFocused();
 });
