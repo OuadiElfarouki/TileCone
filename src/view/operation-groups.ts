@@ -85,10 +85,10 @@ type GroupProblem = { message: string; between: string[] };
  * `between` names those operations, so the canvas can point at them.
  */
 function groupProblem(graph: ResolvedGraph, nodeIds: readonly string[]): GroupProblem | null {
-  const byId = new Map(graph.topo.map((node) => [node.id, node]));
   const members = new Set(nodeIds);
   const plain = (message: string) => ({ message, between: [] });
   if (members.size < 2) return plain("Select at least two operations to group.");
+  const byId = new Map(graph.topo.map((node) => [node.id, node]));
   if (members.size !== nodeIds.length || nodeIds.some((id) => !byId.has(id))) return plain("Select the operations again.");
 
   // An outside operation that a member feeds and that feeds a member sits between them.

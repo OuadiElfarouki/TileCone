@@ -106,11 +106,25 @@ describe("tidying a layout", () => {
         ["the first node back", { "t:X": by(-500) }],
         ["the last node on", { "t:D": by(500) }],
         ["both ends out", { "t:X": by(-500), "t:D": by(700) }],
+        ["the two halves apart, neither staying", {
+          "t:X": by(-200), "n:elementwise_A": by(-200), "t:A": by(-200), "n:elementwise_B": by(-200), "t:B": by(-200),
+          "n:elementwise_C": by(300), "t:C": by(300), "n:elementwise_D": by(300), "t:D": by(300),
+        }],
         ["the first two apart, both back", { "t:X": by(-900), "n:elementwise_A": by(-400) }],
       ] as [string, NodeOffsets][])(`leaves nothing of a move that took %s (${direction})`, (_, offsets) => {
         const { after, own } = tidyFrom(offsets);
         expect(largest(own)).toBeLessThan(1);
         expect(largest(after)).toBeLessThan(1);
+      });
+
+      it.each([
+        ["on, beside room a placement left", { "t:X": by(15) }, { "n:elementwise_D": by(300), "t:D": by(300) }],
+        ["on, beside a gap another move made", { "t:X": by(15), "t:D": by(500) }, {}],
+        ["back, away from a gap another move made", { "t:X": by(-15), "n:elementwise_A": by(-15), "t:D": by(500) }, {}],
+      ] as [string, NodeOffsets, NodeOffsets][])(`keeps a move of the first node %s (${direction})`, (_, moves, held) => {
+        const { own } = tidyFrom({ ...held, ...moves }, held);
+        expect(own["t:X"]).toEqual(moves["t:X"]);
+        expect(own["t:D"]).toBeUndefined();
       });
 
       it(`takes back a move to the left beside room a placement left (${direction})`, () => {

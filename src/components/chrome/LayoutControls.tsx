@@ -1,5 +1,6 @@
 import React from "react";
 import { useStore } from "../../state/store";
+import { layoutDisplaced } from "../../view/graph/node-layout";
 import { activeCanvasTool, layoutMovable } from "../../view/workspace";
 import { moveModifierKey } from "../hooks/useMoveModifier";
 
@@ -39,7 +40,7 @@ export function LayoutControls({
 }): React.ReactElement {
   const arranging = useStore((s) => activeCanvasTool(s) === "arrange");
   const movable = useStore((s) => layoutMovable(s.inspectorTab));
-  const moved = useStore((s) => Object.keys(s.nodeOffsets).length > 0);
+  const moved = useStore(layoutDisplaced);
   /* The Plan view keeps the arrangement as it stands, so reset is unavailable
      there rather than hidden: the group keeps its place, and says why. */
   const locked = "the Plan view keeps cards and operations where they are; switch to Dependencies to move them";

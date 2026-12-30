@@ -341,6 +341,8 @@ export function useGraphGestures({ sceneRef, baseLayoutRef, tfRef, movedRef, int
 
   const resizeByKey = useCallback((e: React.KeyboardEvent, id: string, corner: ResizeCorner) => {
     const delta = ARROW_DELTAS[e.key];
+    // As in `nudgeNode`: a drag in progress owns the geometry.
+    if (delta && useStore.getState().dragging) return e.preventDefault();
     const target = delta ? resizeTarget(id, corner) : null;
     if (!target) return;
     e.preventDefault(); e.stopPropagation();
@@ -395,6 +397,10 @@ export function useGraphGestures({ sceneRef, baseLayoutRef, tfRef, movedRef, int
    * its own undo step rather than one per press-to-release. `key` is a scene key
    * or `frame:<group key>`; the caller says what a move selects, since only it
    * knows whether the node is an operation, a fold or a group.
+   *
+   * An arrow pressed during a drag does nothing: the drag records its undo step
+   * from where it began, and a step recorded in between would hold a position the
+   * node only passed through.
    */
   const nudgeNode = useCallback((
     e: React.KeyboardEvent<HTMLElement>,
@@ -405,6 +411,7 @@ export function useGraphGestures({ sceneRef, baseLayoutRef, tfRef, movedRef, int
     const step = ARROW_DELTAS[e.key];
     if (!step || e.ctrlKey || e.metaKey || e.altKey) return;
     if (activeCanvasTool(useStore.getState()) !== "arrange") return;
+    if (useStore.getState().dragging) return e.preventDefault();
     const motion = motionFor(key, target.moving);
     if (!motion) return;
     e.preventDefault();

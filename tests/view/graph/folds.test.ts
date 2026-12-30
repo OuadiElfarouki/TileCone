@@ -148,6 +148,18 @@ describe("folding and moved cards", () => {
     expect(S().placementOffsets).toEqual({});
   });
 
+  it("resets a move that a placement cancels out, so folding does not bring it back", () => {
+    load();
+    S().carryPlacement({ "t:Q": { dx: 100, dy: 0 } });
+    S().setNodeOffset("t:Q", { dx: 0, dy: 0 });
+    expect(S().nodeOffsets).toEqual({});
+    const depth = S().workspaceHistory.length;
+    S().resetNodeLayout();
+    expect(S().workspaceHistory).toHaveLength(depth + 1);
+    S().setFolded(["Pb"]);
+    expect(S().nodeOffsets).toEqual({});
+  });
+
   it("keeps the move of a card that a group folded over", () => {
     load();
     S().setNodeOffset("t:Pb", { dx: 30, dy: 5 });

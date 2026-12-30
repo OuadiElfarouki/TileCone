@@ -1,5 +1,5 @@
 import { nodeKey, sameFolds, type BaseGraphLayout } from "../../view/graph/graph-scene";
-import { keptMoves, NodeOffset, NodeOffsets, subtractOffsets } from "../../view/graph/node-layout";
+import { keptMoves, layoutDisplaced, NodeOffset, NodeOffsets, subtractOffsets } from "../../view/graph/node-layout";
 import { graphIsInteractive, idRecord, layoutMovable, MAX_NODE_OFFSET, PANEL_COLLAPSE_AT, PANEL_MAX, PANEL_MIN } from "../../view/workspace";
 import { cardCanResize, tensorCardSize } from "../../view/tensor/card-size";
 import { roomForNode } from "../../view/graph/carry-placement";
@@ -240,8 +240,7 @@ export const layoutActions = (set: SetState, get: GetState): Pick<
   },
 
   resetNodeLayout: () => {
-    const { nodeOffsets } = get();
-    if (!Object.keys(nodeOffsets).length) return;
+    if (!layoutDisplaced(get())) return;
     set({
       nodeOffsets: idRecord<NodeOffset>(),
       placementOffsets: idRecord<NodeOffset>(),

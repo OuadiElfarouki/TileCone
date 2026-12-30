@@ -388,6 +388,25 @@ describe("node drag transaction boundaries", () => {
     expect(useStore.getState().nodeOffsets).toEqual({});
   });
 
+  it.each(["card", "operation"])("ignores the keys on a %s while it is dragged, so one undo takes the drag back", (node) => {
+    useStore.getState().setCanvasTool("arrange");
+    const props = node === "card" ? cardProps() : operationProps();
+    const depth = useStore.getState().workspaceHistory.length;
+    props.onPointerDownCapture!(pointer(0));
+    props.onPointerMove!(pointer(5));
+    const dragged = useStore.getState().nodeOffsets, marks = useStore.getState().operationMarks;
+    const key = arrow("ArrowUp");
+    props.onKeyDown!(key);
+    props.onKeyDown!(arrow("Enter"));
+    expect(key.preventDefault).toHaveBeenCalled();
+    expect(useStore.getState().nodeOffsets).toEqual(dragged);
+    expect(useStore.getState().operationMarks).toBe(marks);
+    props.onPointerUp!(pointer(5));
+    expect(useStore.getState().workspaceHistory).toHaveLength(depth + 1);
+    useStore.getState().undoWorkspace();
+    expect(useStore.getState().nodeOffsets).toEqual({});
+  });
+
   it.each(["onPointerUp", "onPointerCancel"] as const)(
     "does not apply an old drag to a replacement graph on %s", (finish) => {
       useStore.getState().setCanvasTool("arrange");
@@ -415,6 +434,21 @@ describe("marking operations on the canvas", () => {
   });
   const click = (held: { ctrlKey?: boolean; metaKey?: boolean; shiftKey?: boolean } = {}) =>
     ({ ...pointer(0, held), detail: 1 }) as unknown as React.MouseEvent<HTMLDivElement>;
+
+  it("takes a click without a press as its own after a cancelled Ctrl-drag, and drops the drag's own click", () => {
+    const props = operationProps();
+    const cancelledDrag = () => {
+      props.onPointerDownCapture!(pointer(0, { ctrlKey: true }));
+      props.onPointerMove!(pointer(5, { ctrlKey: true }));
+      props.onPointerCancel!(pointer(5, { ctrlKey: true }));
+    };
+    cancelledDrag();
+    props.onClick!(click({ ctrlKey: true }));
+    expect(useStore.getState()).toMatchObject({ selectedOp: null, operationMarks: { ids: [] } });
+    cancelledDrag();
+    props.onClick!({ ...click(), detail: 0 } as React.MouseEvent<HTMLDivElement>);
+    expect(useStore.getState()).toMatchObject({ selectedOp: "elementwise_Y", operationMarks: { ids: [] } });
+  });
 
   it.each(["ctrlKey", "metaKey"] as const)("marks on a %s press released inside the click slop, without probing", (key) => {
     const props = operationProps();

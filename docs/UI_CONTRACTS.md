@@ -489,7 +489,8 @@ card whose menu or size dialog is open takes the same grey border, at full opaci
 and loses it when the menu closes. Tab reaches cards only under **arrange**, and the arrows move the
 focused node. The first `Esc` cancels the drag and keeps the tool; the second returns to **tiles**. A
 key pressed or released during a gesture changes nothing: the drag still draws, the operation is
-selected and not marked. Under **arrange** the keys move, remove and hide no tile, no tile is
+selected and not marked, and an arrow, Enter or Space pressed while a node is dragged is ignored, so one undo takes the
+drag back. After a cancelled drag, a click raised by assistive technology acts as any other. Under **arrange** the keys move, remove and hide no tile, no tile is
 outlined as the one they act on, and an **Operations** row selects and frames its operation, as a
 press on its node selects it, without placing a tile. A right-click keeps the selected operation and
 the keyboard's tile, and closing the menu leaves both. Cutting where there is no tile draws nothing
@@ -711,7 +712,8 @@ and undo reverts it; double-clicking does nothing. Folding and unfolding change 
 the group: every other card stays where it is drawn, the node takes the frame's centre and the frame
 opens where the node was, pushing aside only the nodes in its way, over about 250 ms (at once with
 reduced motion), without the view moving; undo gives back the earlier positions exactly. Focus moves
-to the node or the frame's label. Zoomed out, the label keeps
+to the node or the frame's label, and after **Ungroup** to the node that draws the group's first operation, a
+fold that takes it in included. Zoomed out, the label keeps
 `≈` first, then the active count, then the name, then "N ops", as a fold's name gives way to its
 count; where nothing fits, the node's stacked outline still marks it as a group. With the group selected, `O` frames the node, or, once unfolded, all its members and
 their tensors. Every figure, list and tile is the
@@ -1177,13 +1179,14 @@ Move a card, fold a group elsewhere, then use the fold button; do it again with 
 and opened before the last step. Move the first card far back, press **tidy** and use the fold button.
 Group two operations and press **reset**.
 **Expect.** Reset returns every card to the generated layout and re-fits. Undo restores the moved
-layout. Reset is disabled when there is nothing to reset. Tidy closes the empty space the folded group
+layout. Reset is disabled when there is nothing to reset; a card moved back by hand to its generated
+position, from where a fold or a size change had held it, is something to reset, since folding tensors would show the move again. Tidy closes the empty space the folded group
 left and re-fits: every node keeps its order along the layout and its place across it, no two come
 closer than the layout's own gap between ranks, and a frame moves with what it holds. It is disabled
 when no such space is left, as on any generated layout, framed groups included. Both are disabled in
 the Plan view. Folding or unfolding tensors keeps every card the reader moved displaced as they moved
 it, less what **tidy** closed, whatever groups were folded, sizes changed or space tidied in between,
-and also after a reload, a link or a file. A gap **tidy** closed stays closed, whichever side of it was moved.
+and also after a reload, a link or a file. A gap **tidy** closed stays closed, whichever side of it was moved, or both.
 **Why.** Recovery actions that cannot themselves be undone are traps. Folding in place keeps the
 reader's picture but leaves it as long as it was, so a folded block stayed too small to read; reset
 closed the space only by dropping the arrangement. The layout leaves up to half a gap more beside a

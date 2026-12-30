@@ -9,6 +9,13 @@ import { moveModifierKey } from "./hooks/useMoveModifier";
 export const isPrimaryPress = (event: { button: number }): boolean => event.button === 0;
 
 /**
+ * Whether a click ends a press. One raised by assistive technology or a script
+ * has no press before it, so nothing recorded at an earlier press applies to it.
+ */
+export const clickHasPress = (event: { detail: number; nativeEvent?: object }): boolean =>
+  event.detail !== 0 || !!(event.nativeEvent as Partial<PointerEvent> | undefined)?.pointerType;
+
+/**
  * Whether a press chooses what it lands on, so that what was chosen before it is
  * let go. A press that opens a context menu does not: the menu may act on the
  * present selection, and closing it unused should leave everything as it was. On

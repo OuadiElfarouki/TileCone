@@ -47,6 +47,34 @@ export function closedBands(
 }
 
 /**
+ * The places between the two sides of a band that bring back a node beside it: one
+ * moved back from the band's near side, or on from its far side. Only the nodes at
+ * a band's edges count, since a move elsewhere did not open it, and taking that
+ * move back would lose what the reader arranged. `move` is a node's own move along
+ * the layout, by scene key.
+ */
+function placesBetween(
+  nodes: readonly PlacedGraphNode[], back: ReadonlyMap<string, number>, direction: LayoutDirection, move: (key: string) => number
+): number[] {
+  const [at, size] = direction === "LR" ? ["x", "w"] as const : ["y", "h"] as const;
+  // Nodes between the same two bands move back by the same amount.
+  const sides = new Map<number, { first: PlacedGraphNode; last: PlacedGraphNode }>();
+  for (const node of nodes) {
+    const by = back.get(nodeKey(node.kind, node.id)) ?? 0, side = sides.get(by);
+    if (!side) sides.set(by, { first: node, last: node });
+    else {
+      if (node[at] < side.first[at]) side.first = node;
+      if (node[at] + node[size] > side.last[at] + side.last[size]) side.last = node;
+    }
+  }
+  const farthest = Math.max(...sides.keys());
+  return [...sides].flatMap(([by, { first, last }]) => {
+    const on = move(nodeKey(first.kind, first.id)), off = move(nodeKey(last.kind, last.id));
+    return [...(on > 0 ? [by - on] : []), ...(off < 0 ? [by - off] : [])];
+  }).filter((place) => place > 0 && place < farthest);
+}
+
+/**
  * The offsets from the generated positions `base` that draw `nodes`, the scene as
  * placed, with its empty bands closed. Null when there is nothing to close.
  *
@@ -54,8 +82,9 @@ export function closedBands(
  * The view is fitted again afterwards, so the choice is not seen, but it decides
  * what is left of the reader's own moves (`keptMoves`): a node they moved out to
  * the left has to come back to the right, or its move would outlive the gap it
- * made and open it again on the next layout. The side that stays is therefore the
- * one that takes back most of what they moved.
+ * made and open it again on the next layout. What stays is therefore whatever
+ * takes back most of what they moved: either side of a band, or, where the two
+ * sides were moved apart, a place between them.
  *
  * `offsets` and `placement` are the store's, as drawn. A node of theirs that is
  * not in `base`, being folded away, keeps its offset.
@@ -72,7 +101,8 @@ export function tidiedOffsets(
   const movesLeft = (stays: number) => moves.reduce((sum, [key, move]) =>
     sum + Math.abs(takenBack(move[along], stays - (back.get(key) ?? 0))), 0);
   let stays = 0, left = movesLeft(0);
-  for (const candidate of new Set(back.values())) {
+  const moved = new Map(moves.map(([key, move]) => [key, move[along]]));
+  for (const candidate of new Set([...back.values(), ...placesBetween(nodes, back, direction, (key) => moved.get(key) ?? 0)])) {
     const sum = movesLeft(candidate);
     if (sum < left - 1e-6) { stays = candidate; left = sum; }
   }

@@ -6,7 +6,7 @@ import { unitMark } from "../../view/operation-marks";
 import { graphIsInteractive } from "../../view/workspace";
 import { useOptionsMenu, type OptionsMenuState } from "../chrome/OptionsMenu";
 import { useOperationGroupMenu, type OperationGroupAction } from "../hooks/useOperationGroupMenu";
-import { isPrimaryPress } from "../pointer";
+import { clickHasPress, isPrimaryPress } from "../pointer";
 import { canvasGroupFocus } from "./focus-when-drawn";
 import type { useGraphGestures } from "./useGraphGestures";
 import type { MenuHandlers, MenuSpec } from "../../view/menu";
@@ -72,7 +72,8 @@ export function useOperationMarking({ startNodeDrag, nudgeNode, clearBlocked }: 
   const [menuIds, setMenuIds] = useState<readonly string[]>(NO_IDS);
   const groupMenu = useOperationGroupMenu(menuIds, "canvas", canvasGroupFocus);
   /** Whether the last press was taken by a node drag, whose release has already
-   * decided what the press meant; the click that follows it then does nothing. */
+   * decided what the press meant; the click that follows it then does nothing. A
+   * cancelled drag may be followed by no click, so this can outlive its press. */
   const pressTaken = useRef(false);
   /** The keys held at the press, which decide what its click does. */
   const pressKeys = useRef<PressKeys | null>(null);
@@ -171,13 +172,12 @@ export function useOperationMarking({ startNodeDrag, nudgeNode, clearBlocked }: 
       if (!graphIsInteractive(useStore.getState())) return;
       if (!canSelectOperation(e.target)) return;
       e.stopPropagation();
-      // A click raised without a press, as by assistive technology, has only its own keys.
-      const keys = pressKeys.current ?? e;
+      // A click without a press has only its own keys, and no drag has decided it.
+      const pressed = clickHasPress(e);
+      const taken = pressed && pressTaken.current, keys = (pressed && pressKeys.current) || e;
+      pressTaken.current = false;
       pressKeys.current = null;
-      if (pressTaken.current) {
-        pressTaken.current = false;
-        return;
-      }
+      if (taken) return;
       if (!mark(keys, target.unit)) plain(target);
     },
     onContextMenu: (e: React.MouseEvent<HTMLElement>) => {
@@ -208,6 +208,8 @@ export function useOperationMarking({ startNodeDrag, nudgeNode, clearBlocked }: 
       }
       e.preventDefault();
       e.stopPropagation();
+      // A drag in progress holds the marks and the selection it began with.
+      if (useStore.getState().dragging) return;
       if (e.key !== "Enter" || !mark(e, target.unit)) plain(target);
     },
     onBlur: () => clearBlocked(key),

@@ -70,6 +70,13 @@ describe("restoring generated placement", () => {
     S().commitNodeMove("t:X", { dx: 0, dy: 0 });
     expect(button(render(), "reset")).not.toContain("disabled");
   });
+
+  it("offers reset for a card moved back from where a placement held it", () => {
+    S().carryPlacement({ "t:X": { dx: 30, dy: 0 } });
+    S().setNodeOffset("t:X", { dx: 0, dy: 0 });
+    expect(S().nodeOffsets).toEqual({});
+    expect(button(render(), "reset")).not.toContain("disabled");
+  });
 });
 
 /* Borrowing Arrange for one drag is the common way to move a node, so
