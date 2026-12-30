@@ -459,6 +459,21 @@ describe("node layout transactions", () => {
     expect(S().nodeOffsets).toEqual(before);
   });
 
+  it("installs a tidied arrangement as one undoable action, held as one layout's placement", () => {
+    S().setNodeOffset("t:B", { dx: 0, dy: 900 });
+    const before = S().nodeOffsets, depth = S().workspaceHistory.length;
+    S().tidyNodeLayout({ "t:B": { dx: 0, dy: 40 } });
+    expect(S().nodeOffsets).toEqual({ "t:B": { dx: 0, dy: 40 } });
+    expect(S().offsetsCarried).toBe(true);
+    expect(S().workspaceHistory).toHaveLength(depth + 1);
+    S().tidyNodeLayout({ "t:B": { dx: 0, dy: 40 } });
+    expect(S().workspaceHistory).toHaveLength(depth + 1);
+
+    S().undoWorkspace();
+    expect(S().nodeOffsets).toEqual(before);
+    expect(S().offsetsCarried).toBe(false);
+  });
+
   it("does not record resetting an untouched layout", () => {
     const depth = S().workspaceHistory.length;
     S().resetNodeLayout();

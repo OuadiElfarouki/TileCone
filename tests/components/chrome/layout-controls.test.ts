@@ -17,8 +17,11 @@ vi.mock("../../../src/state/store", async (importOriginal) => {
 
 const S = () => useStore.getState();
 const onResetLayout = vi.fn();
-const render = (foldable = 0, folded: number | null = null) => renderToStaticMarkup(createElement(LayoutControls,
-  { onResetLayout, onToggleFolds: vi.fn(), foldable, folded }));
+const render = (foldable = 0, folded: number | null = null, onTidyLayout: (() => void) | null = null) =>
+  renderToStaticMarkup(createElement(LayoutControls,
+    { onResetLayout, onTidyLayout, onToggleFolds: vi.fn(), foldable, folded }));
+/** One button's markup, by its text. */
+const button = (html: string, text: string) => html.match(new RegExp(`<button[^>]*>${text}</button>`))![0];
 
 beforeEach(() => {
   S().applyDSL("X = Tensor(8)\nY = relu(X)\n");
@@ -34,28 +37,38 @@ describe("the layout group", () => {
 });
 
 /* The Plan view divides and inspects tasks on the arrangement as it stands.
-   Reset stays in place, unavailable, with the reason on it. */
+   Reset and tidy stay in place, unavailable, with the reason on them. */
 describe("the layout group in the Plan view", () => {
   it("is unavailable, and says why", () => {
+    const tidy = vi.fn();
     S().setNodeOffset("t:X", { dx: 30, dy: 0 });
     S().commitNodeMove("t:X", { dx: 0, dy: 0 });
     S().setInspectorTab("plan");
-    const html = render();
-    expect(html.match(/disabled=""/g)).toHaveLength(1);
-    expect(html).toContain("switch to Dependencies to move them");
+    for (const name of ["reset", "tidy"]) {
+      expect(button(render(0, null, tidy), name)).toContain('disabled=""');
+      expect(button(render(0, null, tidy), name)).toContain("switch to Dependencies to move them");
+    }
 
     S().setInspectorTab("dependencies");
-    expect(render()).not.toContain("disabled");
+    expect(render(0, null, tidy)).not.toContain("disabled");
+  });
+});
+
+describe("closing empty space", () => {
+  it("offers tidy only where there is some to close, and says so otherwise", () => {
+    expect(button(render(0, null, vi.fn()), "tidy")).not.toContain("disabled");
+    expect(button(render(), "tidy")).toContain('disabled=""');
+    expect(button(render(), "tidy")).toContain("no empty space to close");
   });
 });
 
 describe("restoring generated placement", () => {
   it("offers reset only once something has been moved", () => {
-    expect(render()).toContain("disabled");
+    expect(button(render(), "reset")).toContain("disabled");
 
     S().setNodeOffset("t:X", { dx: 30, dy: 0 });
     S().commitNodeMove("t:X", { dx: 0, dy: 0 });
-    expect(render()).not.toContain("disabled");
+    expect(button(render(), "reset")).not.toContain("disabled");
   });
 });
 
@@ -84,7 +97,7 @@ describe("the move modifier hint", () => {
   });
 
   it("offers folding only where something can fold, and says how much is hidden", () => {
-    expect(render()).not.toContain("fold");
+    expect(render()).not.toMatch(/>(fold \d+|\d+ folded)<\/button>/);
     expect(render(17)).toContain(">fold 17</button>");
     expect(render(17, 13)).toMatch(/aria-pressed="true"[^>]*>13 folded<\/button>/);
     // Every folded tensor has a tile: none is hidden, and the choice still stands.

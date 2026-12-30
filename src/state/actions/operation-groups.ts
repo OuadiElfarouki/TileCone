@@ -5,7 +5,7 @@ import { groupNodeId } from "../../view/graph/collapse";
 import { nodeKey } from "../../view/graph/graph-scene";
 import { recordWorkspace } from "../history";
 import {
-  liveSeed, marksWithout, NO_MARKS, rangeMarks, rectangleMarks, seededMarks, toggledMarks,
+  drawnUnits, foldedGroupUnits, liveSeed, marksWithout, NO_MARKS, rangeMarks, rectangleMarks, seededMarks, toggledMarks,
 } from "../../view/operation-marks";
 import type { GetState, SetState, State } from "../types";
 
@@ -92,12 +92,15 @@ export function operationGroupActions(set: SetState, get: GetState): Pick<
       const { resolved, operationMarks, selectedOp } = get();
       if (resolved) set({ operationMarks: toggledMarks(resolved, liveSeed(operationMarks, selectedOp), unit) });
     },
-    markOperationRange: (unit, add) => {
-      const { resolved, operationGroups, operationMarks, selectedOp } = get();
-      if (resolved) set({ operationMarks: rangeMarks(resolved, operationGroups, liveSeed(operationMarks, selectedOp), unit, add) });
+    markOperationRange: (unit, add, surface) => {
+      const { resolved, operationGroups, drawnFolds, operationMarks, selectedOp } = get();
+      if (!resolved) return;
+      const units = surface === "canvas"
+        ? drawnUnits(resolved, operationGroups, drawnFolds) : foldedGroupUnits(operationGroups);
+      set({ operationMarks: rangeMarks(resolved, units, liveSeed(operationMarks, selectedOp), unit, add) });
     },
     markOperations: (ids, add) =>
-      set({ operationMarks: rectangleMarks(get().operationGroups, get().operationMarks, ids, add) }),
+      set({ operationMarks: rectangleMarks(foldedGroupUnits(get().operationGroups), get().operationMarks, ids, add) }),
     clearOperationMarks: (dismiss = false) => {
       const marks = get().operationMarks;
       if (dismiss) { if (marks !== NO_MARKS) set({ operationMarks: NO_MARKS }); }

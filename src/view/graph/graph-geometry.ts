@@ -4,6 +4,8 @@ export type Rect = Point & { w: number; h: number };
 /** Air between every solid graph node. */
 export const NODE_GAP = 18;
 export const WORLD_MARGIN = 20;
+/** Between ranks along the layout direction: what the layout leaves, and what tidying closes a gap to. */
+export const RANK_GAP = { LR: 46, TB: 40 } as const;
 
 /** @internal Pure collision predicate exported for boundary invariant tests. */
 export function rectsOverlap(a: Rect, b: Rect, gap = NODE_GAP): boolean {

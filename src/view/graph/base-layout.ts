@@ -5,7 +5,7 @@ import dagre from "dagre";
 import type { Node, ResolvedGraph, ResolvedTensor } from "../../core/graph";
 import { opCallLabel } from "../../core/ops/index";
 import { operandPosition } from "../../core/ops/kinds";
-import type { Rect } from "./graph-geometry";
+import { RANK_GAP, type Rect } from "./graph-geometry";
 import { foldedCalls, foldTargets, mainCall } from "./folds";
 import type {
   Arrangement, BaseGraphLayout, DrawnArrangement, FramedGroup, GraphLink, GroupFrame, LayoutDirection, PlacedGraphNode,
@@ -21,8 +21,8 @@ const DOWN_GAIN = 1.15;
 /** Between ranks (`ranksep`) and between neighbours in one (`nodesep`). Top to
  * bottom, a card's zoomed-out name and shape need room above it and beside it. */
 const SPACING = {
-  LR: { nodesep: 26, ranksep: 46 },
-  TB: { nodesep: 80, ranksep: 40 },
+  LR: { nodesep: 26, ranksep: RANK_GAP.LR },
+  TB: { nodesep: 80, ranksep: RANK_GAP.TB },
 };
 
 /** A graph that fits at this scale or better is drawn whole. */

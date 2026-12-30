@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { compileDSL } from "../../src/parse/compiler";
 import {
-  liveSeed, marksWithout, NO_MARKS, rangeMarks, rectangleMarks, seededMarks, toggledMarks, unitMark, wholeFoldedGroups,
+  drawnUnits, foldedGroupUnits, liveSeed, marksWithout, NO_MARKS, rangeMarks, rectangleMarks, seededMarks, toggledMarks, unitMark, wholeUnits,
 } from "../../src/view/operation-marks";
 
 const graph = compileDSL("X = Tensor(8)\nA = relu(X)\nB = abs(A)\nC = exp(B)\nD = negative(X)\n").resolved;
@@ -65,9 +65,20 @@ describe("operation marks", () => {
 
   it("widens a range or rectangle to whole folded groups", () => {
     const folded = [{ name: "G", nodeIds: [B, C], collapsed: true }];
-    expect(wholeFoldedGroups([A, B], folded)).toEqual([A, B, C]);
-    expect(rectangleMarks(folded, NO_MARKS, [C], false).ids).toEqual([C, B]);
-    expect(wholeFoldedGroups([B], [{ ...folded[0], collapsed: false }])).toEqual([B]);
+    expect(wholeUnits([A, B], foldedGroupUnits(folded))).toEqual([A, B, C]);
+    expect(rectangleMarks(foldedGroupUnits(folded), NO_MARKS, [C], false).ids).toEqual([C, B]);
+    expect(foldedGroupUnits([{ ...folded[0], collapsed: false }])).toEqual([]);
+  });
+
+  it("widens a range on the canvas to whole fold nodes, which can hold an operation off the path", () => {
+    const attention = compileDSL("Q = Tensor(8, 16)\nK = Tensor(8, 16)\nq = relu(Q)\nk = relu(K)\nkt = permute_dims(k, [1, 0])\nS = matmul(q, kt)\nP = softmax(S, axis=1)\n").resolved;
+    const op = (name: string) => attention.topo.find((node) => attention.tensors[node.outputs[0]].name === name)!.id;
+    const kt = attention.nodes.find((node) => node.id === op("kt"))!.outputs[0];
+    const start = seededMarks([op("q")]);
+    expect(rangeMarks(attention, drawnUnits(attention, [], [kt]), start, [op("P")], false).ids.slice().sort())
+      .toEqual(["q", "kt", "S", "P"].map(op).sort());
+    // With every node drawn, the transpose is a node of its own and off the path.
+    expect(rangeMarks(attention, drawnUnits(attention, [], []), start, [op("P")], false).ids).not.toContain(op("kt"));
   });
 
   it("drops what a fold hides, the anchor and seed included", () => {

@@ -100,7 +100,7 @@ export function useOperationMarking(startNodeDrag: StartNodeDrag): {
     if (!groupable) return false;
     const state = useStore.getState();
     const { click, add } = clickOf(keys);
-    if (click === "range") state.markOperationRange(unit, add);
+    if (click === "range") state.markOperationRange(unit, add, "canvas");
     else if (click === "toggle") state.toggleOperationMarks(unit);
     else return false;
     return true;
@@ -110,15 +110,19 @@ export function useOperationMarking(startNodeDrag: StartNodeDrag): {
     target.select();
   };
 
-  const openMenu = (e: React.MouseEvent<HTMLElement>, unit: readonly string[]) => {
+  const openMenu = (e: React.MouseEvent<HTMLElement>, { unit, seed }: MarkTarget) => {
     const state = useStore.getState();
     /* The menu acts on the marks when the node is one of them, else on the node
        alone. Right-click never marks: one operation cannot form a group, so
-       marking it would show a selection that nothing can act on. A group's node or
-       frame offers the group's own entries, as its Operations header does. */
-    const all = unitMark(state.operationMarks, unit) === "all";
+       marking it would show a selection that nothing can act on. Marks made in the
+       list can take in part of a fold node; it is drawn as marked in part, so its
+       menu is the marks' too, with what keeps them from forming a group. A group's
+       node or frame offers the group's own entries unless all of it is marked, as
+       its Operations header does. */
+    const marked = unitMark(state.operationMarks, unit);
+    const onMarks = marked === "all" || (marked === "some" && seed !== undefined);
     e.currentTarget.focus({ preventScroll: true });
-    setMenuIds(all ? state.operationMarks.ids : unit);
+    setMenuIds(onMarks ? state.operationMarks.ids : unit);
     if (state.renamingGroup?.surface === "canvas") state.setRenamingGroup(null);
     menu.onContextMenu(e);
   };
@@ -183,7 +187,7 @@ export function useOperationMarking(startNodeDrag: StartNodeDrag): {
         e.preventDefault();
         return;
       }
-      openMenu(e, target.unit);
+      openMenu(e, target);
     },
   });
 

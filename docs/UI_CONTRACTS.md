@@ -494,9 +494,9 @@ in the key that works there: Ctrl+click on macOS is a right-click and opens the 
 
 ### E3b · Nothing moves in the Plan view
 **Do.** Choose **arrange**, then open the Plan view. Press and drag a card and an operation, with and
-without Ctrl/Cmd held, Tab toward a card, press the arrows, press **tiles**, and hover **arrange** and **reset**. Then
+without Ctrl/Cmd held, Tab toward a card, press the arrows, press **tiles**, and hover **arrange**, **tidy** and **reset**. Then
 return to Dependencies.
-**Expect.** In the Plan view **tiles** reads pressed, and **arrange** and **reset** are disabled, each
+**Expect.** In the Plan view **tiles** reads pressed, and **arrange**, **tidy** and **reset** are disabled, each
 with a tooltip saying the Plan view keeps the arrangement, and the modifier hint is not shown. No press, modifier or arrow moves a node,
 holding Ctrl/Cmd shows no grab cursor, a card takes no Tab stop, and `Esc` releases the inspected
 task. Back under Dependencies, **arrange** is pressed again and nodes move as before.
@@ -718,8 +718,9 @@ and the `Q4` card. Shift-drag from empty canvas over `Qp`, once
 pressing Escape before the release. Fold the group, focus its node under **arrange** and press
 an arrow. Fold the graph again, click the Q projection's fold node and Ctrl/Cmd-click `Scores`; then
 click `Scores`, click empty canvas and Ctrl/Cmd-click the fold node. Click the fold node again and
-Shift-click `Kp`, then `Vp`. Click `Qp`, press Escape and Shift-click `Scores`. Open the Plan view and inspect
-a task.
+Shift-click `Kp`, then `Vp`. Click `Qp`, press Escape and Shift-click `Scores`. Open an exported PyTorch attention, click
+the Q projection's fold node, Shift-click the softmax and right-click the matmul between them. Open the
+Plan view and inspect a task.
 **Expect.** A member's move stops where its frame would grow over another node, and the stored
 offset is the drawn displacement. A node stops at a frame however fast it is dragged. A Shift
 pressed during a drag does not keep the drag from ending on release: one undo step, and nothing
@@ -734,14 +735,18 @@ a dashed rectangle and marks the operations of every node it touches (Ctrl/Cmd a
 drops it and the marks are unchanged. The arrows move the folded group and keep the group
 selected, not an operation. The fold node's plain click and a Ctrl/Cmd-click on `Scores` mark all
 four operations, as two Ctrl/Cmd-clicks do; after the click away only the fold's three are marked. Both Shift-clicks range from the whole fold.
-After Escape lets go of `Qp`, the Shift-click marks `Scores` alone.
+After Escape lets go of `Qp`, the Shift-click marks `Scores` alone. The range to the softmax marks the
+matmul's node whole, with the transpose of K drawn inside it, and **Group** is offered. A range in the
+Operations list marks only the rows between; a fold node it marks in part offers the marks' menu, with
+the reason when they cannot form a group.
 In the Plan view the Operations list dims and lights the same operations as the canvas.
 **Why.** The picture is never a lie: an offset that the scene then draws elsewhere is a stored
 position nobody can see, and a frame over an outside node says it holds it. A move checked against
 nodes alone missed the frame, which grows with its members. A seed is what the reader clicked, so a
 fold node seeds all of what it shows, and it lasts only while that click's probe does; a dismissed
 probe that joins the next marks, or starts the next range, is a selection the reader cannot
-see. A move's result must not depend on how often the pointer reports, and a gesture that began
+see. A range follows paths, but the canvas has no way to show which operation of a node is missing, so
+it takes nodes whole. A move's result must not depend on how often the pointer reports, and a gesture that began
 must end. Two views of one answer
 light the same operations. Everything drawn with the marks' trail answers a drag and a right-click
 alike, so a tensor that looks part of the marks does not move alone or lack their actions. It is still a
@@ -1139,11 +1144,18 @@ workspace saved before. A file that fails names the reason and changes nothing.
 the fallback for what the link was meant to show. The DSL keeps no aliases, so a rename can leave
 an old link's source needing an edit, which takes the source and its errors on screen.
 
-### H3 · Move and reset are ordinary undo steps
-**Do.** Move cards, use **reset** beside fit, then `Ctrl/Cmd + Z`.
+### H3 · Move, tidy and reset are ordinary undo steps
+**Do.** Move cards, use **reset** beside fit, then `Ctrl/Cmd + Z`. Group the attention half of an
+exported transformer block, fold it, move a weight sideways, press **tidy**, then `Ctrl/Cmd + Z`.
 **Expect.** Reset returns every card to the generated layout and re-fits. Undo restores the moved
-layout. Reset is disabled when there is nothing to reset.
-**Why.** Recovery actions that cannot themselves be undone are traps.
+layout. Reset is disabled when there is nothing to reset. Tidy closes the empty space the folded group
+left and re-fits: every node keeps its order along the layout and its place across it, no two come
+closer than the layout's own gap between ranks, and a frame moves with what it holds. It is disabled
+when no such space is left, as on any generated layout. Both are disabled in the Plan view.
+**Why.** Recovery actions that cannot themselves be undone are traps. Folding in place keeps the
+reader's picture but leaves it as long as it was, so a folded block stayed too small to read; reset
+closed the space only by dropping the arrangement. Empty space across the layout is left alone, since a
+long connector may run through it.
 
 ### H4 · Expanding a composite is undoable, and says what it costs
 **Do.** Load **Layernorm + residual**, add a comment line to the source and run it. Hover the

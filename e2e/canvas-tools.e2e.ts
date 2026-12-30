@@ -95,3 +95,50 @@ test("ungrouping from a tensor drawn with the marks focuses an operation that is
   await expect(page.locator(".group-frame")).toHaveCount(0);
   await expect(page.locator(Y_OP)).toBeFocused();
 });
+
+test("a range on the canvas takes fold nodes whole, so the marks can form a group", async ({ page }) => {
+  await runSource(page, "Q = Tensor(16, 32)\nK = Tensor(16, 32)\nq = relu(Q)\nk = relu(K)\n" +
+    "kt = permute_dims(k, [1, 0])\nS = matmul(q, kt)\nP = softmax(S, axis=1)\n");
+  const kt = await page.evaluate(() => {
+    const s = (window as unknown as { __TILECONE__: { getState(): {
+      resolved: { tensors: Record<string, { name: string }> } } } }).__TILECONE__.getState();
+    return Object.entries(s.resolved.tensors).find(([, tensor]) => tensor.name === "kt")![0];
+  });
+  await act(page, "setFolded", [kt]);
+  // The matmul's node also holds the transpose of K, which is on no path from Q.
+  const matmul = page.locator('.op-node[data-unit~="matmul_S"]');
+  await expect(matmul).toHaveAttribute("data-unit", "permute_dims_kt matmul_S");
+  await tool(page, "arrange").click();
+  await page.locator('.op-node[data-unit~="elementwise_q"]').click();
+  await page.locator('.op-node[data-unit~="softmax_P"]').click({ modifiers: ["Shift"] });
+  await expect(matmul).toHaveClass(/marked/);
+  await expect(matmul).not.toHaveClass(/marked-some/);
+  await matmul.click({ button: "right" });
+  await expect(page.getByRole("menuitem", { name: "Group", exact: true })).toBeEnabled();
+  await page.keyboard.press("Escape");
+
+  // Marked in part from the list, the node's menu is the marks' and says what is missing.
+  await act(page, "markOperations", ["elementwise_k", "matmul_S"], false);
+  await expect(matmul).toHaveClass(/marked-some/);
+  await matmul.click({ button: "right" });
+  await expect(page.getByRole("menuitem", { name: "Group", exact: true })).toHaveAttribute("title", /between the selected operations/);
+});
+
+test("tidy closes the space a moved node leaves, keeps the arrangement, and is one undo step", async ({ page }) => {
+  const tidy = page.getByRole("button", { name: "tidy", exact: true });
+  const offsets = () => page.evaluate(() => JSON.stringify((window as unknown as {
+    __TILECONE__: { getState(): { nodeOffsets: Record<string, { dx: number; dy: number }> } };
+  }).__TILECONE__.getState().nodeOffsets));
+  await expect(tidy).toBeDisabled();
+  // The last operation and its result, moved well past the rest and a little to the side.
+  await act(page, "setNodeOffsets", { "n:elementwise_Z": { dx: 600, dy: 30 }, "t:Z": { dx: 600, dy: 30 } });
+  await expect(tidy).toBeEnabled();
+  const before = await offsets();
+  await tidy.click();
+  await expect(tidy).toBeDisabled();
+  const after = JSON.parse(await offsets());
+  expect(after["t:Z"].dx).toBeLessThan(1);
+  expect(after["t:Z"].dy).toBe(30);
+  await page.keyboard.press("ControlOrMeta+z");
+  expect(await offsets()).toBe(before);
+});
