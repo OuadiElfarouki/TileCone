@@ -85,6 +85,50 @@ test("a click raised without a press selects, whatever the last press held", asy
   expect(await store(page)).toMatchObject({ op: "elementwise_Y", marks: 0 });
 });
 
+test("a cancelled Ctrl-drag does not swallow the next click raised without a press", async ({ page }) => {
+  const at = await centre(page, Y_OP);
+  await page.keyboard.down("Control");
+  await page.mouse.move(at.x, at.y);
+  await page.mouse.down();
+  await page.mouse.move(at.x, at.y - 40, { steps: 4 });
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  await page.keyboard.up("Control");
+  expect(await store(page)).toMatchObject({ op: null, marks: 0, moved: 0 });
+  await page.locator('.op-node[data-op="elementwise_Z"]').evaluate((element: HTMLElement) => element.click());
+  expect(await store(page)).toMatchObject({ op: "elementwise_Z", marks: 0 });
+});
+
+test("an arrow pressed during a drag leaves one undo step for the drag", async ({ page }) => {
+  await tool(page, "arrange").click();
+  const at = await centre(page, Y_OP);
+  await page.mouse.move(at.x, at.y);
+  await page.mouse.down();
+  await page.mouse.move(at.x, at.y - 40, { steps: 4 });
+  await expect.poll(async () => (await store(page)).moved).toBe(1);
+  await page.keyboard.press("ArrowLeft");
+  await page.mouse.up();
+  await act(page, "undoWorkspace");
+  expect((await store(page)).moved).toBe(0);
+  await act(page, "undoWorkspace");
+  expect((await store(page)).moved).toBe(0);
+});
+
+for (const folded of [true, false])
+  test(`ungrouping a group ${folded ? "folded" : "unfolded"} on the canvas focuses the fold its first operation joins`, async ({ page }) => {
+    await runSource(page, "X = Tensor(8)\nA = relu(X)\nB = reshape(A, [2, 4])\nC = exp(B)\nD = relu(C)\n");
+    await act(page, "setFolded", ["A"]);
+    await expect(page.locator('.op-node[data-unit="elementwise_A reshape_B"]')).toHaveCount(1);
+    await act(page, "createOperationGroup", ["elementwise_A", "reshape_B", "elementwise_C"], "G");
+    await expect(page.locator(".group-frame")).toHaveCount(1);
+    if (folded) await act(page, "toggleOperationGroup", "elementwise_A");
+    await page.locator(folded ? ".group-node" : ".group-frame-label").focus();
+    await page.keyboard.press("Shift+F10");
+    await page.getByRole("menuitem", { name: "Ungroup" }).click();
+    await expect(page.locator(".group-frame, .group-node")).toHaveCount(0);
+    await expect(page.locator('.op-node[data-unit="elementwise_A reshape_B"]')).toBeFocused();
+  });
+
 test("ungrouping from a tensor drawn with the marks focuses an operation that is left", async ({ page }) => {
   await act(page, "createOperationGroup", ["elementwise_Y", "elementwise_Z"], "G");
   await expect(page.locator(".group-frame")).toHaveCount(1);

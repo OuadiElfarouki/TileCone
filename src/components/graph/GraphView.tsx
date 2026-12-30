@@ -7,8 +7,8 @@ import { rectsOverlap } from "../../view/graph/graph-geometry";
 import { foldTargets, hiddenTensors, mainCall } from "../../view/graph/folds";
 import { buildGraphScene, nodeKey, sameFolds, type DrawnArrangement, type PlacedGraphNode } from "../../view/graph/graph-scene";
 import { drawnFoldsOf } from "../../view/graph/collapse";
-import { tidiedOffsets } from "../../view/graph/tidy";
-import { subtractOffsets } from "../../view/graph/node-layout";
+import { closedBands, tidiedOffsets } from "../../view/graph/tidy";
+import { layoutDisplaced, subtractOffsets } from "../../view/graph/node-layout";
 import {
   activeHidden, approximateTensors, foldCounts, groupNodeTitle, groupOverviewText, tensorRoles,
 } from "../../view/graph/group-activity";
@@ -392,18 +392,23 @@ export function GraphView(): React.ReactElement {
     if (useStore.getState().nodeOffsets !== before) refitAfterLayout();
   }, [baseLayout, layoutPending, refitAfterLayout]);
 
-  /* What tidying would install, null when the picture has no empty band to close. */
-  const tidied = useMemo(() => baseLayout && placedScene && !layoutPending
-    ? tidiedOffsets(baseLayout.nodes, placedScene.nodes, placedScene.frames, baseLayout.direction, storedOffsets, placementOffsets) : null,
-  [baseLayout, placedScene, layoutPending, storedOffsets, placementOffsets]);
+  /* Whether the picture has an empty band to close. The scene changes on every frame
+     of a drag, so only this is kept up to date; where tidying puts each node takes
+     much longer to work out and waits for the press. */
+  const canTidy = useMemo(() => !!baseLayout && !!placedScene && !layoutPending &&
+    closedBands(placedScene.nodes, placedScene.frames, baseLayout.direction).size > 0,
+  [baseLayout, placedScene, layoutPending]);
   const tidyLayout = () => {
-    if (!movable || !tidied) return;
+    if (!movable || !canTidy || !baseLayout || !placedScene) return;
+    const tidied = tidiedOffsets(baseLayout.nodes, placedScene.nodes, placedScene.frames, baseLayout.direction,
+      storedOffsets, placementOffsets);
+    if (!tidied) return;
     refitAfterLayout();
     tidyNodeLayout(tidied);
   };
 
   const resetLayout = () => {
-    if (!movable || !Object.keys(storedOffsets).length) return;
+    if (!movable || !layoutDisplaced(useStore.getState())) return;
     refitAfterLayout();
     resetNodeLayout();
   };
@@ -780,7 +785,7 @@ export function GraphView(): React.ReactElement {
             {atFloor() ? "fit" : `${Math.round(tf.k * 100)}%`}
           </span>
         </div>
-          {interactive && <LayoutControls onResetLayout={resetLayout} onTidyLayout={tidied && tidyLayout} onToggleFolds={toggleFolds}
+          {interactive && <LayoutControls onResetLayout={resetLayout} onTidyLayout={canTidy ? tidyLayout : null} onToggleFolds={toggleFolds}
             foldable={folds.available} folded={arrangement?.folded.length ? folds.folded : null} />}
         </div>
         {interactive && (planView ? <StudiedTile /> : <GridControls />)}

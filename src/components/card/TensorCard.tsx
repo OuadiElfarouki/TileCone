@@ -223,10 +223,13 @@ function TensorCardView({
     { kind: "separator" as const },
     ...cardDisplayMenu(shape, cfg, graphPx, movable, resizing, crowded, !!onMakeRoom)];
   /* A tensor drawn with the marks offers what the marks do above its own entries:
-     it looks part of them, and it is still this tensor. */
-  const markedIds = useStore((s) => (withMarks ? s.operationMarks.ids : NO_IDS));
+     it looks part of them, and it is still this tensor. Checking whether the marks
+     can form a group walks the graph, and every card drawn with them would repeat it
+     on each change of the marks, so a card checks only while its menu is open. */
+  const offersMarks = withMarks && !!viewMenu.anchor;
+  const markedIds = useStore((s) => (offersMarks ? s.operationMarks.ids : NO_IDS));
   const marksMenu = useOperationGroupMenu(markedIds, "canvas", canvasGroupFocus);
-  const menuSpec = withMarks
+  const menuSpec = offersMarks
     ? withMarksMenu(marksMenu.spec, markedIds.length, viewSpec, tensor.name)
     : viewSpec;
   const menuHandlers = {
@@ -269,7 +272,7 @@ function TensorCardView({
         "--view-scale": viewScale,
         "--label-scale": overviewTextScale(viewScale),
       } as React.CSSProperties}
-      onContextMenu={menuSpec.length ? viewMenu.onContextMenu : undefined}
+      onContextMenu={withMarks || viewSpec.length ? viewMenu.onContextMenu : undefined}
     >
       <OptionsMenu menu={viewMenu} label={`${tensor.name} view`} spec={menuSpec} handlers={menuHandlers} />
       {scaleEditor !== null && interactive && <CardScaleDialog name={tensor.name} scale={scaleEditor}

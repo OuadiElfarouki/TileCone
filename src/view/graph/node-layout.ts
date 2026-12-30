@@ -26,6 +26,16 @@ export function subtractOffsets(a: Readonly<NodeOffsets>, b: Readonly<NodeOffset
   return result;
 }
 
+/**
+ * Whether anything displaces the generated layout, which is what a reset clears.
+ * A card moved back by hand from where a placement held it is drawn at its
+ * generated position, with no entry in `nodeOffsets`, and still carries that move
+ * into the next layout; `placementOffsets` alone then says so.
+ */
+export const layoutDisplaced = (
+  { nodeOffsets, placementOffsets }: { nodeOffsets: Readonly<NodeOffsets>; placementOffsets: Readonly<NodeOffsets> }
+): boolean => Object.keys(nodeOffsets).length > 0 || Object.keys(placementOffsets).length > 0;
+
 /** `offsets` with no entry for `key`. */
 export function withoutOffset(offsets: Readonly<NodeOffsets>, key: string): NodeOffsets {
   const { [key]: _gone, ...rest } = offsets;
