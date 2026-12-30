@@ -50,6 +50,8 @@ type NodeMoves = Pick<ReturnType<typeof useGraphGestures>, "startNodeDrag" | "nu
  * menu for the marks or the node. A modified press may also be the start of a
  * borrowed move; it marks only if released inside the click slop.
  *
+ * All of these arrange the graph, so each chooses Arrange when made under Tiles.
+ *
  * `nodeHandlers` is every gesture a node takes, by pointer and by keyboard, so an
  * operation, a fold node, a folded group and a frame's label cannot differ in one.
  */
@@ -105,12 +107,14 @@ export function useOperationMarking({ startNodeDrag, nudgeNode, clearBlocked }: 
     if (click === "range") state.markOperationRange(unit, add, "canvas");
     else if (click === "toggle") state.toggleOperationMarks(unit);
     else return false;
+    state.arrangeNodes();
     return true;
   };
   const plain = (target: MarkTarget) => {
     // The whole node, as a Ctrl/Cmd-click on it would mark.
     if (target.kind === "operation") seedOperationMarks(target.unit);
     target.select();
+    useStore.getState().arrangeNodes();
   };
 
   const openMenu = (e: React.MouseEvent<HTMLElement>, { kind, unit }: MarkTarget) => {
@@ -127,6 +131,7 @@ export function useOperationMarking({ startNodeDrag, nudgeNode, clearBlocked }: 
     e.currentTarget.focus({ preventScroll: true });
     setMenuIds(onMarks ? state.operationMarks.ids : unit);
     if (state.renamingGroup?.surface === "canvas") state.setRenamingGroup(null);
+    state.arrangeNodes();
     menu.onContextMenu(e);
   };
 

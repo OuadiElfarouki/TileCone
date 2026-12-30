@@ -125,7 +125,7 @@ export const SHORTCUTS = {
   options: {
     id: "options",
     label: "Right-click / Shift+F10",
-    action: "options: the axes a card draws, or the inspected tile's",
+    action: "options: a group's, a card's under arrange, or the inspected tile's",
   },
   help: { id: "help", label: "?", action: "open this shortcut sheet", keys: ["?"] },
   leftPanel: {

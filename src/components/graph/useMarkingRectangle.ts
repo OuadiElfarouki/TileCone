@@ -79,7 +79,9 @@ export function useMarkingRectangle({ containerRef, tfRef, sceneRef, baseLayoutR
     if (Math.hypot(release.clientX - drawing.pressClient.x, release.clientY - drawing.pressClient.y) <= CLICK_SLOP_PX) return;
     const state = useStore.getState();
     const nodes = sceneRef.current?.nodes ?? [];
-    state.markOperations(operationsTouched(nodes, state.operationGroups, spanned({ ...drawing, to: toWorld(release) })), drawing.add);
+    const touched = operationsTouched(nodes, state.operationGroups, spanned({ ...drawing, to: toWorld(release) }));
+    state.markOperations(touched, drawing.add);
+    if (touched.length) state.arrangeNodes();
   }, [sceneRef, baseLayoutRef, setDragging, toWorld]);
 
   useEffect(() => {

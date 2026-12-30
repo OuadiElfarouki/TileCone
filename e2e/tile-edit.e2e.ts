@@ -99,7 +99,8 @@ test("a tile set for one axis grids every card that draws it", async ({ page }) 
   }
 
   // A card's own grid is set from its menu, and leaves the other cards alone.
-  await canvas("C").click({ button: "right" });
+  await page.getByRole("button", { name: "arrange", exact: true }).click();
+  await page.locator('.tensor-card[data-tensor="C"]').click({ button: "right" });
   await page.getByText("set this card's grid…", { exact: true }).click();
   await page.getByLabel("grid extent on M", { exact: true }).fill("32");
   await page.getByRole("button", { name: "apply", exact: true }).click();

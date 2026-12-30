@@ -188,7 +188,7 @@ elements". The lattice is drawn over the top and never quantises the marks.
 
 ### C2 · A grid of one means one element
 **Do.** Set the grid to `1×1`. Then cycle `1×1` → a coarse stop → `1×1`.
-**Expect.** The readout says `1×1`, and each card's right-click menu `grid 1×1` unless the
+**Expect.** The readout says `1×1`, and each card's right-click menu (under **arrange**) `grid 1×1` unless the
 tensor has a grid of its own. Drawing, hover, starter
 tiles and arrow movement all operate one element at a time. No coarse stride survives the round
 trip.
@@ -216,7 +216,7 @@ does not reflow.
 A reflow on a reading-aid change would move the thing being read.
 
 ### C5 · An axis of one length is gridded alike on every card
-**Do.** Load **Multi-head attention**, press **8 folded** to show every card, and right-click Qp and Qh to compare their `grid` lines, then
+**Do.** Load **Multi-head attention**, press **8 folded** to show every card, and under **arrange** right-click Qp and Qh to compare their `grid` lines, then
 click once on each card's `seq` rows. Change a size parameter that only some tensors use (`D`),
 then compare the `grid` lines of tensors without `D` before and after. Set the grid to
 `16×16` and click on both cards again.
@@ -234,7 +234,7 @@ the size and read `≈20` where every power-of-two axis had 16.
 
 ### C5a · A tile chosen for an axis holds on every card that draws it
 **Do.** Load **Plain GEMM**, open **axes** beside the grid slider and type 24 for `M`. Click A and C.
-Move the slider. Right-click C, choose **set this card's grid…** and enter 32 for `M`; then reset it.
+Move the slider. Under **arrange**, right-click C, choose **set this card's grid…** and enter 32 for `M`; then reset it.
 Load **Multi-head attention** and open **axes**.
 **Expect.** A and C are both cut every 24 rows, with a last tile of 16 and every line where a tile
 ends; `N`, also 256 long, keeps the slider's tile. The button reads `axes · 1` and the slider moves
@@ -464,24 +464,27 @@ user is reading.
 cross the data. Dim means "not part of this answer", not "faint mark over your data".
 
 ### E3 · One tool edits tiles, the other arranges the graph
-**Do.** With **tiles** on, drag across a card's header and across its canvas, and press an
-operation. Hold Ctrl (Cmd on macOS) and drag a card by its canvas and an operation by its label.
+**Do.** With **tiles** on, drag across a card's header and across its canvas, right-click it, and
+press an operation. Return to **tiles** and press one with Ctrl/Cmd, with Shift, and with the right
+button. Under **tiles** again, hold Ctrl (Cmd on macOS) and drag a card by its canvas and an operation by its label.
 Then choose **arrange** beside the view switch, click a card, hover a card and an operation, drag a
 card by its canvas, header and name, and right-click it. Press `Esc` mid-drag, then again. Press Alt
-during a drawing drag, and Ctrl between pressing and releasing an operation. Under **tiles**,
-right-click a card and close its menu. Draw a tile, choose **arrange**, press an arrow, Delete and
-`h` with the focus on the canvas and on an operation, and click a row of **Operations**. Under either
-tool, select an operation, right-click a card and press `Esc`. Alt-click a tensor with no tile.
+during a drawing drag, and Ctrl between pressing and releasing an operation. Draw a tile, choose **arrange**, press an arrow, Delete and
+`h` with the focus on the canvas and on an operation, and click a row of **Operations**. Select an
+operation, right-click a card and press `Esc`. Alt-click a tensor with no tile.
 **Expect.** The switch shows which tool is on, and the line beside it says what a press does. A
 graph opens in **tiles**; a tool chosen before is remembered. Under **tiles** nothing moves: the
-canvas draws a tile and the operation is selected. The layout group reads `⌘-drag moves` on macOS
+canvas draws a tile, and a right-click on a card opens no menu. Operations and groups belong to
+**arrange**: a press that selects or marks one on the canvas, or opens its menu, switches there, and
+the line and the switch say so. The highlight of the operation that made a drawn tile is the tile's
+and stays under **tiles**. A Ctrl/Cmd-drag borrows the tool and does not switch. The layout group reads `⌘-drag moves` on macOS
 and iOS and `Ctrl-drag moves` elsewhere, except in a graph with something to fold, where the fold
 button has its place and the tooltip of **arrange** says it. While Ctrl/Cmd is held the cursor over
 every node is a grab hand, and the drags move the nodes without drawing a tile. Under **arrange** no
 press draws, cuts or moves a tile. The node under the pointer takes a grey border - a card's grid
 outline, an operation's box - which stays grey while it moves and replaces the accent of a selected
 node rather than ringing it a second time. A press anywhere on a card or operation moves it, the
-canvas shows no hover preview, and a right-click still opens the card's menu. Under either tool a
+canvas shows no hover preview, and a right-click opens the card's menu. A
 card whose menu or size dialog is open takes the same grey border, at full opacity even when dimmed,
 and loses it when the menu closes. Tab reaches cards only under **arrange**, and the arrows move the
 focused node. The first `Esc` cancels the drag and keeps the tool; the second returns to **tiles**. A
@@ -494,11 +497,13 @@ and adds no undo step. With nothing drawn, the inspector says to switch to **til
 **Why.** Every press on a tensor under **tiles** edits the analysis, so arranging a graph with it
 left stray tiles behind. Two tools are enough: a separate tool for selecting would be **arrange**
 without its drag. **tiles** is where the canvas rests because reading what a tile needs is what the
-app is for. A tool that kept tiles from the pointer but not from the keyboard or the list let
+app is for. A node selected under **tiles** left the reader placing nodes with a tool that draws on
+the next press, and a card's menu there offered its layout in the middle of drawing; picking a node
+is arranging, so it says so. The cost is one more press to set up a card. A tool that kept tiles from the pointer but not from the keyboard or the list let
 arranging replace the analysis the reader was arranging the graph to show. Opening a menu is not a
 choice, so it must not undo one. A small grip is a target that vanishes at low zoom, and a header drag competes with the
 clicks the header owns. Borrowing is the common way to move one node, so it is written on the canvas
-in the key that works there: Ctrl+click on macOS is a right-click and opens the card menu.
+in the key that works there: Ctrl+click on macOS is a right-click.
 
 ### E3b · Nothing moves in the Plan view
 **Do.** Choose **arrange**, then open the Plan view. Press and drag a card and an operation, with and
@@ -507,7 +512,8 @@ return to Dependencies.
 **Expect.** In the Plan view **tiles** reads pressed, and **arrange**, **tidy** and **reset** are disabled, each
 with a tooltip saying the Plan view keeps the arrangement, and the modifier hint is not shown. No press, modifier or arrow moves a node,
 holding Ctrl/Cmd shows no grab cursor, a card takes no Tab stop, and `Esc` releases the inspected
-task. Back under Dependencies, **arrange** is pressed again and nodes move as before.
+task. An operation can still be selected and a right-click still opens a card's or a group's menu,
+since there is no **arrange** to go to, and neither changes the remembered tool. Back under Dependencies, **arrange** is pressed again and nodes move as before.
 **Why.** The Plan view is where tiles are drawn and tasks inspected on the arrangement as it
 stands; a press there divides a tensor or picks a task. The tool preference is the reader's, so
 the view suspends it rather than switching it off.
@@ -516,7 +522,7 @@ the view suspends it rather than switching it off.
 **Do.** Right-click, then middle-click, on a card's canvas, on its header, and on the graph
 background.
 **Expect.** No tile is drawn, no card moves, and the view does not pan. A right-click on a card
-opens its view menu; on the background the browser's own menu appears.
+opens its view menu under **arrange** and nothing under **tiles**; on the background the browser's own menu appears.
 **Why.** A secondary press belongs to the context menu. A canvas that drew a tile on the way to it
 turned every right-click into an edit.
 
@@ -614,7 +620,7 @@ But entanglement is not a graph path: heating the edges would claim a route thro
 the relation does not describe.
 
 ### E11 · A long graph uses the height of the canvas
-**Do.** Fit **SwiGLU feed-forward**, then **Plain GEMM**. In the first, right-click a card and change the axes it
+**Do.** Fit **SwiGLU feed-forward**, then **Plain GEMM**. In the first, under **arrange**, right-click a card and change the axes it
 draws, move a card, and open the share link in a new window. Resize the window and collapse the panels.
 **Expect.** SwiGLU runs top to bottom, at 46% instead of 30% at 1440x900, with connectors leaving the bottom of
 one grid and entering the next from above. Plain GEMM stays left to right. Nothing but a new build turns a
@@ -728,8 +734,8 @@ move, so the reader keeps their place in a picture they may have arranged by han
 
 **Do.** On Multi-head attention, unfold the graph and group `Qp`, `Q4` and `Qh`. Ctrl/Cmd-drag `Qp`
 far below its frame, then fast across another frame through the gap between its members. Ctrl/Cmd-drag
-the frame's label, then, under **arrange**, its empty area, pressing Shift during the drag and
-releasing the mouse before Shift.
+the frame's label, then drag it under **arrange**, pressing Shift during the drag and releasing the
+mouse before Shift. Click and drag the frame's empty area.
 Ctrl/Cmd-click `Qp` and `Q4` and Ctrl/Cmd-drag `Q4`, then the `Qp` tensor card; right-click that card
 and the `Q4` card. Shift-drag from empty canvas over `Qp`, once
 pressing Escape before the release. Fold the group, focus its node under **arrange** and press
@@ -741,8 +747,9 @@ Plan view and inspect a task.
 **Expect.** A member's move stops where its frame would grow over another node, and the stored
 offset is the drawn displacement. A node stops at a frame however fast it is dragged. A Shift
 pressed during a drag does not keep the drag from ending on release: one undo step, and nothing
-is left moving. The label and, where a press can move things, the frame's empty
-area move everything the frame holds as one undo step; Shift there still draws the rectangle. A
+is left moving. The label moves everything the frame holds as one undo step, and is held as any node:
+the open hand closes at the press and opens on release. The frame's empty area is canvas under either
+tool: a click there selects no group, a drag pans and a Shift-drag draws the rectangle. A
 move continues from what is drawn, also where an offset carried from another arrangement had the
 frame's members drawn back. A drag on a marked node, or on a tensor the
 marks' preview shows, moves every marked node and those tensors, and nothing else; the marks stay.
@@ -764,9 +771,11 @@ fold node seeds all of what it shows, and it lasts only while that click's probe
 probe that joins the next marks, or starts the next range, is a selection the reader cannot
 see. A range follows paths, but the canvas has no way to show which operation of a node is missing, so
 it takes nodes whole. A move's result must not depend on how often the pointer reports, and a gesture that began
-must end. Two views of one answer
+must end. A frame can be most of what is on screen, and while its empty area was a handle too, a press
+meant to pan or to let go of a selection took the group instead; one visible handle says what it moves. Two views of one answer
 light the same operations. Everything drawn with the marks' trail answers a drag and a right-click
-alike, so a tensor that looks part of the marks does not move alone or lack their actions. It is still a
+alike, so a tensor that looks part of the marks does not move alone or lack their actions; marking on the
+canvas selects **arrange**, where its menu opens. It is still a
 tensor, so its own entries stay in the same menu.
 
 ### E12 · A graph too long to read is drawn folded, and says so
@@ -1099,7 +1108,7 @@ not forced to a per-element cap by it.
 nothing at all, so softening is the chosen failure.
 
 ### G4 · Higher-rank tensors say which view they are showing
-**Do.** On a rank-3+ tensor, right-click the card and choose each `hidden` reading in turn:
+**Do.** Under **arrange**, on a rank-3+ tensor, right-click the card and choose each `hidden` reading in turn:
 `project`, `slice`, `unfold →`, `unfold ↓` and, with two hidden axes, `unfold ▦`. In slice, scrub
 with `[` and `]` and drag a slider both ways. In projection, give the tensor a tile narrower than a
 hidden axis and scrub again. Unfolded, drag from one panel into another.
@@ -1125,7 +1134,7 @@ order it is not stored in.
 ---
 
 ### G4a · A card's drawn axes are chosen on the card
-**Do.** Right-click a rank-4 card. Choose another axis for the rows, then for the columns, then
+**Do.** Under **arrange**, right-click a rank-4 card. Choose another axis for the rows, then for the columns, then
 swap, then draw the default plane. Tab to the card's name and press Shift+F10. Open the Axes
 section of a tile on that tensor.
 **Expect.** The menu opens at the pointer, or beside the name from the keyboard, with a row of axis

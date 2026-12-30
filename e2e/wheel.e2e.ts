@@ -36,6 +36,7 @@ test("the wheel zooms the graph and not the page, with and without Ctrl", async 
 
 test("a wheel inside a card's menu leaves the graph where it is", async ({ page }) => {
   await runSource(page, SOURCE);
+  await page.getByRole("button", { name: "arrange", exact: true }).click();
   await page.locator('.tensor-card[data-tensor="Y"]').click({ button: "right" });
   const menu = (await page.locator(".options-menu").boundingBox())!;
   const seen = await watchWheel(page);

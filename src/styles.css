@@ -845,8 +845,8 @@ textarea.source.error-state { border-color: var(--err); outline-color: var(--err
 .graph-canvas.move-tool .op-node > .group-name-field { pointer-events: auto; }
 
 /* An unfolded group's frame: a muted outline and a faint fill behind its members.
-   The body takes no pointer, so cards, tiles and panning work through it, except
-   where a press can move things (below); the label always does. The line is sized against `--label-scale`, as the group stack
+   The body takes no pointer, so cards, tiles and panning work through it; the label
+   is the group's one handle. The line is sized against `--label-scale`, as the group stack
    is, so it stays visible at the opening zoom. The label's font size and box are
    set in world px by the view (`frameLabelBox`), counter-scaled when zoomed out. */
 .group-frame {
@@ -857,9 +857,6 @@ textarea.source.error-state { border-color: var(--err); outline-color: var(--err
   background: color-mix(in srgb, var(--muted) 4%, transparent);
 }
 .group-frame.dim { opacity: var(--dim-soft); }
-/* Where a press can move things, the frame's empty area is a handle for the whole
-   block, as its label is; elsewhere it lets presses through to pan and draw tiles. */
-.graph-canvas.move-tool .group-frame { pointer-events: auto; cursor: grab; }
 /* Shift-drag on empty canvas: the operations it touches are marked on release.
    The border width is set in world px by the view, so it draws one screen px. */
 .mark-rect {
@@ -958,13 +955,15 @@ textarea.source.error-state { border-color: var(--err); outline-color: var(--err
    move the whole node. The card plate itself still takes it, which keeps its
    right-click menu. */
 .graph-canvas.move-tool .card-slot,
-.graph-canvas.move-tool .op-node { cursor: grab; }
+.graph-canvas.move-tool .op-node,
+.graph-canvas.move-tool .group-frame-label { cursor: grab; }
 .graph-canvas.move-tool .card-slot:hover,
 .graph-canvas.move-tool .op-node:hover { opacity: 1; }
 .card-slot:has(> .tensor-card.setting-up) { opacity: 1; }
 /* Under the canvas class, or the tool's open hand above would outrank it. */
 .graph-canvas .card-slot.moving,
-.graph-canvas .op-node.moving { cursor: grabbing; }
+.graph-canvas .op-node.moving,
+.graph-canvas .group-frame.moving > .group-frame-label { cursor: grabbing; }
 .graph-canvas.move-tool .tensor-card > *,
 .graph-canvas.move-tool .op-node > * { pointer-events: none; }
 /* Pointer capture keeps the pan alive across nodes; keep its cursor equally
@@ -972,7 +971,8 @@ textarea.source.error-state { border-color: var(--err); outline-color: var(--err
 .graph-canvas.panning .card-slot,
 .graph-canvas.panning .card-slot *,
 .graph-canvas.panning .op-node,
-.graph-canvas.panning .op-node * { cursor: grabbing !important; }
+.graph-canvas.panning .op-node *,
+.graph-canvas.panning .group-frame-label { cursor: grabbing !important; }
 
 /* ---------------- tensor card ---------------- */
 /* A column filling its slot, so the grid can sit on the slot's bottom edge:

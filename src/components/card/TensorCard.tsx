@@ -26,6 +26,7 @@ import {
   sliceOrdinal,
   viewAxes,
 } from "../../view/tensor/tensor-view";
+import { opensTensorMenu } from "../../view/canvas-gestures";
 import { graphIsInteractive, layoutMovable } from "../../view/workspace";
 import { OptionsMenu, useOptionsMenu } from "../chrome/OptionsMenu";
 import { CardGridDialog, CardScaleDialog } from "./CardDialogs";
@@ -95,7 +96,10 @@ function TensorCardView({
   const movable = useStore((s) => layoutMovable(s.inspectorTab));
   /** How the tensor is drawn is its own setting, so it is changed here, on the
    *  card, from a right-click rather than from the inspected tile's table. */
-  const viewMenu = useOptionsMenu(interactive);
+  const menuOpens = useStore(opensTensorMenu);
+  const viewMenu = useOptionsMenu(interactive && menuOpens);
+  /** How to reach the card's menu, for the tooltips that send the reader there. */
+  const menuHint = menuOpens ? "Right-click" : "Under arrange, right-click";
   const axisMode = useStore((s) => s.axisMode);
   const grid = useCanvasGrid();
   const graphPx = useStore((s) => s.graphPx);
@@ -173,12 +177,12 @@ function TensorCardView({
     : [];
   const hiddenTitle =
     mode === "unfold"
-      ? `unfolded: every index of ${hiddenNames.join(", ")} has a panel of its own, the slowest axis outermost, so the panels read in the order the tensor is stored. A drag can span panels. Right-click the card to project or slice instead.`
+      ? `unfolded: every index of ${hiddenNames.join(", ")} has a panel of its own, the slowest axis outermost, so the panels read in the order the tensor is stored. A drag can span panels. ${menuHint} the card to project or slice instead.`
       : mode === "slice"
-        ? `sliced: one index of ${hiddenNames.join(", ")} at a time, chosen by the sliders or [ and ]. The sheets behind are the slices still to come in row-major order. Right-click the card to project or unfold instead.`
+        ? `sliced: one index of ${hiddenNames.join(", ")} at a time, chosen by the sliders or [ and ]. The sheets behind are the slices still to come in row-major order. ${menuHint} the card to project or unfold instead.`
         : `projected: each cell stands for every index of ${hiddenNames.join(", ")}, shaded by how much of them a region covers; a drag takes them all${
             heldTiles.length ? `, except where the tensor's tile is narrower - here it takes ${heldTiles.join(", ")}. The tile position controls choose each axis; [ and ] step the first` : ""
-          }. Right-click the card to slice or unfold instead.`;
+          }. ${menuHint} the card to slice or unfold instead.`;
   // Keep the compact header to one reading. The details popover preserves the
   // separate axis-label, symbolic-extent, and numeric-extent facts.
   const symbolicShape = shapeLabel(tensor, "symbolic");
@@ -320,7 +324,7 @@ function TensorCardView({
           {tags.plane && (
             <span
               className="tc-plane"
-              title={`display only: the card draws ${nameOf(rowAxis)} down and ${nameOf(colAxis)} across; the graph is unchanged. Right-click the card to change it.`}
+              title={`display only: the card draws ${nameOf(rowAxis)} down and ${nameOf(colAxis)} across; the graph is unchanged. ${menuHint} the card to change it.`}
             >
               {tags.plane}
             </span>
