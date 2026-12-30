@@ -18,13 +18,18 @@ import { moveModifierKey } from "../hooks/useMoveModifier";
  * is what it acts on, and unlike either side panel it never collapses out from
  * under a live gesture.
  *
- * Resetting also re-fits the view, which is viewport state the canvas owns, so
- * the action arrives as a callback rather than being read from the store here.
+ * `tidy` closes the empty space that folding a group or moving nodes left, and
+ * keeps the arrangement; `reset` drops it.
+ *
+ * Both also re-fit the view, which is viewport state the canvas owns, so
+ * the actions arrive as callbacks rather than being read from the store here.
  */
 export function LayoutControls({
-  onResetLayout, onToggleFolds, foldable, folded,
+  onResetLayout, onTidyLayout, onToggleFolds, foldable, folded,
 }: {
   onResetLayout: () => void;
+  /** Closes the picture's empty bands; null when it has none. */
+  onTidyLayout: (() => void) | null;
   onToggleFolds: () => void;
   /** How many tensors can be folded away. */
   foldable: number;
@@ -50,6 +55,16 @@ export function LayoutControls({
           {key}-drag moves
         </span>
       )}
+      <button
+        className="mini"
+        onClick={onTidyLayout ?? undefined}
+        disabled={!onTidyLayout || !movable}
+        title={!movable ? locked : onTidyLayout
+          ? "close the empty space, keeping cards and operations in the order you arranged them (undoable)"
+          : "no empty space to close; folding a group or moving nodes away can leave some"}
+      >
+        tidy
+      </button>
       <button
         className="mini"
         onClick={onResetLayout}

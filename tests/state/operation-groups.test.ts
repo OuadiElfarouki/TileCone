@@ -279,13 +279,13 @@ describe("operation marks", () => {
     state().seedOperationMarks([ids[0]]);
     // Escape with nothing marked lets go of the probe.
     state().setSelectedOp(null);
-    state().markOperationRange([C], false);
+    state().markOperationRange([C], false, "list");
     expect(marks()).toEqual([C]);
   });
 
   it("mark the operations between the anchor and a Shift-click", () => {
     state().toggleOperationMarks([ids[0]]);
-    state().markOperationRange([D], false);
+    state().markOperationRange([D], false, "list");
     expect(marks()).toEqual([ids[0], ids[1], C, D]);
   });
 

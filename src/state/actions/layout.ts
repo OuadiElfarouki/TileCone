@@ -74,6 +74,7 @@ export const layoutActions = (set: SetState, get: GetState): Pick<
   | "commitNodeMoves"
   | "setNodeOffsets"
   | "resetNodeLayout"
+  | "tidyNodeLayout"
   | "carryPlacement"
   | "recordArrangement"
   | "setFolded"
@@ -219,6 +220,14 @@ export const layoutActions = (set: SetState, get: GetState): Pick<
     if (!arrangement || !graphIsInteractive(state) || sameFolds(arrangement.folded, folded)) return;
     set({ arrangement: { ...arrangement, folded }, workspaceHistory: recordWorkspace(state), preview: null,
       ...(state.offsetsCarried ? { nodeOffsets: idRecord<NodeOffset>(), offsetsCarried: false } : {}) });
+  },
+
+  tidyNodeLayout: (offsets) => {
+    const state = get();
+    if (!graphIsInteractive(state) || !layoutMovable(state.inspectorTab) || state.dragging) return;
+    if (!offsetsInBounds(offsets) || sameOffsets(offsets, state.nodeOffsets)) return;
+    // The offsets now hold every node where this drawing has it, as a carry's do.
+    set({ nodeOffsets: idRecord(offsets), offsetsCarried: true, workspaceHistory: recordWorkspace(state) });
   },
 
   resetNodeLayout: () => {

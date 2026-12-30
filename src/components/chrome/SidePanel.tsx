@@ -458,7 +458,7 @@ function Operations(): React.ReactElement {
     listMarks.current = useStore.getState().operationMarks.ids;
   };
   const toggleUnit = (unit: readonly string[]) => fromList(() => toggleMarks(unit));
-  const rangeUnit = (unit: readonly string[], add: boolean) => fromList(() => markRange(unit, add));
+  const rangeUnit = (unit: readonly string[], add: boolean) => fromList(() => markRange(unit, add, "list"));
   /** Ctrl/Cmd-click and Shift-click, or a modified click that macOS reports as a context menu. */
   const markingClick = (unit: readonly string[], event: React.MouseEvent): boolean => {
     if (!groupable) return false;

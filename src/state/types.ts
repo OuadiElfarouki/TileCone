@@ -508,8 +508,9 @@ export type State = {
   seedOperationMarks: (unit: readonly string[]) => void;
   /** Ctrl/Cmd-click on a unit (a row, or the operations a canvas node stands for). */
   toggleOperationMarks: (unit: readonly string[]) => void;
-  /** Shift-click on a unit: the operations between the anchor and it; `add` keeps the marks. */
-  markOperationRange: (unit: readonly string[], add: boolean) => void;
+  /** Shift-click on a unit: the operations between the anchor and it, in whole nodes on the
+   * canvas; `add` keeps the marks. */
+  markOperationRange: (unit: readonly string[], add: boolean, surface: "list" | "canvas") => void;
   /** A rectangle's operations; `add` keeps the marks. */
   markOperations: (ids: readonly string[], add: boolean) => void;
   /** Escape: the marks go and the probe's seed stays. With `dismiss`, a click away,
@@ -660,6 +661,8 @@ export type State = {
   /** Sets several nodes' offsets in one update, as a set move does each frame. */
   setNodeOffsets: (offsets: Readonly<Record<string, NodeOffset>>) => void;
   /** Restore Dagre's generated placement as one undoable workspace action. */
+  /** Installs the arrangement with its empty bands closed (`tidiedOffsets`), as one undo step. */
+  tidyNodeLayout: (offsets: NodeOffsets) => void;
   resetNodeLayout: () => void;
   /** Install offsets that keep a size-only run's nodes in place; no undo step. */
   carryPlacement: (offsets: NodeOffsets) => void;

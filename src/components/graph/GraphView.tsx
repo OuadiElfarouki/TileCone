@@ -7,6 +7,7 @@ import { rectsOverlap } from "../../view/graph/graph-geometry";
 import { foldTargets, hiddenTensors, mainCall } from "../../view/graph/folds";
 import { buildGraphScene, nodeKey, sameFolds, type DrawnArrangement, type PlacedGraphNode } from "../../view/graph/graph-scene";
 import { drawnFoldsOf } from "../../view/graph/collapse";
+import { tidiedOffsets } from "../../view/graph/tidy";
 import {
   activeHidden, approximateTensors, foldCounts, groupNodeTitle, groupOverviewText, tensorRoles,
 } from "../../view/graph/group-activity";
@@ -118,6 +119,7 @@ export function GraphView(): React.ReactElement {
   // Holding Ctrl/Cmd shows the move cursor only where a drag could follow.
   const moveHeld = useMoveModifier() && movable;
   const resetNodeLayout = useStore((s) => s.resetNodeLayout);
+  const tidyNodeLayout = useStore((s) => s.tidyNodeLayout);
 
   // Highlighting follows the direction filter, not the analysis: both cones are
   // always computed, and a hot edge should mean "the cone you asked for".
@@ -393,6 +395,16 @@ export function GraphView(): React.ReactElement {
     useStore.getState().makeRoomForCard(id, baseLayout);
     if (useStore.getState().nodeOffsets !== before) refitAfterLayout();
   }, [baseLayout, layoutPending, refitAfterLayout]);
+
+  /* What tidying would install, null when the picture has no empty band to close. */
+  const tidied = useMemo(() => baseLayout && placedScene && !layoutPending
+    ? tidiedOffsets(baseLayout.nodes, placedScene.nodes, placedScene.frames, baseLayout.direction) : null,
+  [baseLayout, placedScene, layoutPending]);
+  const tidyLayout = () => {
+    if (!movable || !tidied) return;
+    refitAfterLayout();
+    tidyNodeLayout(tidied);
+  };
 
   const resetLayout = () => {
     if (!movable || !Object.keys(storedOffsets).length) return;
@@ -831,7 +843,7 @@ export function GraphView(): React.ReactElement {
             {atFloor() ? "fit" : `${Math.round(tf.k * 100)}%`}
           </span>
         </div>
-          {interactive && <LayoutControls onResetLayout={resetLayout} onToggleFolds={toggleFolds}
+          {interactive && <LayoutControls onResetLayout={resetLayout} onTidyLayout={tidied && tidyLayout} onToggleFolds={toggleFolds}
             foldable={folds.available} folded={arrangement?.folded.length ? folds.folded : null} />}
         </div>
         {interactive && (planView ? <StudiedTile /> : <GridControls />)}
