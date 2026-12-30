@@ -89,6 +89,7 @@ test("ungrouping from a tensor drawn with the marks focuses an operation that is
   await act(page, "createOperationGroup", ["elementwise_Y", "elementwise_Z"], "G");
   await expect(page.locator(".group-frame")).toHaveCount(1);
   await act(page, "markOperations", ["elementwise_Y", "elementwise_Z"], false);
+  await tool(page, "arrange").click();
   const at = await centre(page, Y_CARD);
   await page.mouse.click(at.x, at.y, { button: "right" });
   await page.getByRole("menuitem", { name: "Ungroup" }).click();
@@ -167,18 +168,69 @@ test("under Arrange the keys and the Operations list leave the tiles alone", asy
   expect(await tilesOf(page)).toContain('"tensorId":"Z"');
 });
 
-for (const name of ["tiles", "arrange"] as const)
-  test(`a right-click on a card keeps the selected operation (${name})`, async ({ page }) => {
-    await tool(page, name).click();
-    await page.locator(Y_OP).click();
-    const at = await centre(page, '[data-tensor-id="Z"] canvas');
-    await page.mouse.click(at.x, at.y, { button: "right" });
-    await expect(page.getByRole("menu")).toBeVisible();
-    expect((await store(page)).op).toBe("elementwise_Y");
-    await page.keyboard.press("Escape");
-    await expect(page.getByRole("menu")).toHaveCount(0);
-    expect((await store(page)).op).toBe("elementwise_Y");
-  });
+test("a tensor's menu opens under Arrange, and a right-click under Tiles does nothing", async ({ page }) => {
+  const at = await centre(page, '[data-tensor-id="Z"] canvas');
+  const before = await store(page);
+  await page.mouse.click(at.x, at.y, { button: "right" });
+  await page.locator('[data-tensor="Z"] .tc-name').press("Shift+F10");
+  await expect(page.getByRole("menu")).toHaveCount(0);
+  expect(await store(page)).toEqual(before);
+
+  await tool(page, "arrange").click();
+  await page.locator(Y_OP).click();
+  await page.mouse.click(at.x, at.y, { button: "right" });
+  await expect(page.getByRole("menu", { name: "Z view" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("menu")).toHaveCount(0);
+  // Opening a menu is not a choice: the operation stays selected.
+  expect((await store(page)).op).toBe("elementwise_Y");
+
+  // The Plan view has no Arrange, so its cards keep their menu.
+  await tool(page, "tiles").click();
+  await page.getByRole("button", { name: "Plan", exact: true }).click();
+  await page.mouse.click(at.x, at.y, { button: "right" });
+  await expect(page.getByRole("menu", { name: "Z view" })).toBeVisible();
+});
+
+test("picking a node on the canvas chooses Arrange, and a borrowed move does not", async ({ page }) => {
+  const op = page.locator(Y_OP);
+  const back = async () => {
+    await act(page, "clearOperationMarks", true);
+    await tool(page, "tiles").click();
+    expect((await store(page)).tool).toBe("tiles");
+  };
+  await op.click();
+  expect(await store(page)).toMatchObject({ tool: "arrange", op: "elementwise_Y", tiles: 0 });
+  await back();
+  await op.click({ modifiers: ["ControlOrMeta"] });
+  expect(await store(page)).toMatchObject({ tool: "arrange" });
+  expect((await store(page)).marks).toBeGreaterThan(0);
+  await back();
+  await op.click({ button: "right" });
+  await expect(page.getByRole("menu", { name: "operation options" })).toBeVisible();
+  expect((await store(page)).tool).toBe("arrange");
+  await page.keyboard.press("Escape");
+  await back();
+  await op.press("Enter");
+  expect((await store(page)).tool).toBe("arrange");
+  await back();
+
+  const at = await centre(page, Y_OP);
+  await page.keyboard.down("Control");
+  await page.mouse.move(at.x, at.y);
+  await page.mouse.down();
+  await page.mouse.move(at.x + 40, at.y, { steps: 4 });
+  await page.mouse.up();
+  await page.keyboard.up("Control");
+  const moved = await store(page);
+  expect(moved.tool).toBe("tiles");
+  expect(moved.moved).toBeGreaterThan(0);
+
+  // Under Plan a node is still selected, and the tool remembered for Dependencies stays.
+  await page.getByRole("button", { name: "Plan", exact: true }).click();
+  await page.locator('.op-node[data-op="elementwise_Z"]').click();
+  expect(await store(page)).toMatchObject({ tool: "tiles", op: "elementwise_Z" });
+});
 
 test("an Alt-click where nothing is drawn draws nothing", async ({ page }) => {
   const at = await centre(page, Y_CARD);

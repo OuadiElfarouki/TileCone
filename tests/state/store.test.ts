@@ -562,6 +562,16 @@ describe("the canvas tool", () => {
     expect(S().canvasTool).toBe("tiles");
   });
 
+  it("chooses arrange for a picked node, except in the Plan view, which keeps the remembered tool", () => {
+    S().setInspectorTab("plan");
+    S().arrangeNodes();
+    expect(S().canvasTool).toBe("tiles");
+    S().setInspectorTab("dependencies");
+    S().arrangeNodes();
+    expect(S().canvasTool).toBe("arrange");
+    S().setCanvasTool("tiles");
+  });
+
   /* Switching back is about the gesture, not the graph: positions already moved
      stay where the author put them, and `reset` remains the way back. */
   it("keeps positions already moved when it is switched back to select", () => {

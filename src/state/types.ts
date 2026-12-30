@@ -548,6 +548,8 @@ export type State = {
   toggleDirection: (d: ConeDirection) => void;
   setTheme: (theme: Theme) => void;
   setCanvasTool: (tool: CanvasTool) => void;
+  /** Choose Arrange because a node was picked on the canvas, where the view has it. */
+  arrangeNodes: () => void;
   setViewCfg: (tensorId: string, cfg: Partial<ViewCfg>) => void;
   /**
    * Give a tensor a tile of its own, one extent per axis, or return it to the

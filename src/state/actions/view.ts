@@ -1,5 +1,5 @@
 import { remapped, unfoldRefusal, ViewCfg, viewCfgFits } from "../../view/tensor/tensor-view";
-import { Direction, idRecord, viewAnchorIndex } from "../../view/workspace";
+import { Direction, idRecord, layoutMovable, viewAnchorIndex } from "../../view/workspace";
 import { revealHidden } from "../selection-edit";
 import { GetState, SetState, State } from "../types";
 import { cardCanResize } from "../../view/tensor/card-size";
@@ -17,6 +17,7 @@ export const viewActions = (set: SetState, get: GetState): Pick<
   | "toggleDirection"
   | "setTheme"
   | "setCanvasTool"
+  | "arrangeNodes"
   | "setViewCfg"
   | "setViewAxes"
   | "setSnapToGrid"
@@ -59,6 +60,12 @@ export const viewActions = (set: SetState, get: GetState): Pick<
   setTheme: (theme) => set({ theme }),
 
   setCanvasTool: (tool) => set({ canvasTool: tool, ...(tool === "tiles" ? { resizingTensor: null } : {}) }),
+
+  // The Plan view has only Tiles, and the tool remembered for Dependencies is not its to change.
+  arrangeNodes: () => {
+    const state = get();
+    if (layoutMovable(state.inspectorTab) && state.canvasTool !== "arrange") set({ canvasTool: "arrange" });
+  },
 
   setViewCfg: (tensorId, cfg) => {
     const state = get();

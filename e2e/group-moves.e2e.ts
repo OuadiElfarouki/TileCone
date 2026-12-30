@@ -131,26 +131,33 @@ test("a frame's label moves the whole group as one undo step", async ({ page }) 
   await expect.poll(async () => (await drawn(page))["n:einsum_Qp"]).toEqual(before["n:einsum_Qp"]);
 });
 
-test("a frame drag ends on release even when Shift is pressed during it", async ({ page }) => {
+const cursorAt = (page: Page, at: { x: number; y: number }) =>
+  page.evaluate(({ x, y }) => getComputedStyle(document.elementFromPoint(x, y)!).cursor, at);
+
+test("a group's label is held as a node is, and its drag ends on release even when Shift is pressed during it", async ({ page }) => {
   await openAttention(page);
   await act(page, "createOperationGroup", Q, "Q projection");
   await expect(frame(page, Q[0])).toHaveCount(1);
   await act(page, "setCanvasTool", "arrange");
   const history = (await snapshot(page)).history;
-  // A point inside the frame that no node or label covers.
-  const inside = await page.evaluate((key) => {
-    const box = document.querySelector<HTMLElement>(`.group-frame[data-group="${key}"]`)!.getBoundingClientRect();
-    for (let y = box.bottom - 3; y > box.top; y -= 3)
-      for (let x = box.left + 3; x < box.right; x += 3)
-        if (document.elementFromPoint(x, y)?.matches(".group-frame")) return { x, y };
-    return null;
-  }, Q[0]);
-  expect(inside).not.toBeNull();
-  await page.mouse.move(inside!.x, inside!.y);
+  // The open hand closes at the press, on the frame's label as on an operation.
+  for (const handle of [node(page, "einsum_Scores"), label(page, Q[0])]) {
+    const box = (await handle.boundingBox())!;
+    const at = { x: box.x + 3, y: box.y + box.height / 2 };
+    await page.mouse.move(at.x, at.y);
+    expect(await cursorAt(page, at)).toBe("grab");
+    await page.mouse.down();
+    await expect.poll(() => cursorAt(page, at)).toBe("grabbing");
+    await page.mouse.up();
+    await expect.poll(() => cursorAt(page, at)).toBe("grab");
+  }
+  const box = (await label(page, Q[0]).boundingBox())!;
+  const from = { x: box.x + 3, y: box.y + box.height / 2 };
+  await page.mouse.move(from.x, from.y);
   await page.mouse.down();
-  await page.mouse.move(inside!.x, inside!.y - 6, { steps: 3 });
+  await page.mouse.move(from.x, from.y - 6, { steps: 3 });
   await page.keyboard.down("Shift");
-  await page.mouse.move(inside!.x, inside!.y - 12, { steps: 3 });
+  await page.mouse.move(from.x, from.y - 12, { steps: 3 });
   await page.mouse.up();
   await page.keyboard.up("Shift");
 
@@ -158,6 +165,36 @@ test("a frame drag ends on release even when Shift is pressed during it", async 
   expect(await page.evaluate(() =>
     (window as unknown as { __TILECONE__: { getState(): { dragging: boolean } } }).__TILECONE__.getState().dragging)).toBe(false);
   await expect.poll(async () => (await snapshot(page)).history).toBe(history + 1);
+});
+
+test("a frame's empty area is canvas under Arrange: it pans and selects nothing", async ({ page }) => {
+  await openAttention(page);
+  await act(page, "createOperationGroup", Q, "Q projection");
+  await expect(frame(page, Q[0])).toHaveCount(1);
+  await act(page, "setCanvasTool", "arrange");
+  // A point inside the frame that no node, label or connector covers.
+  const inside = await page.evaluate((key) => {
+    const box = document.querySelector<HTMLElement>(`.group-frame[data-group="${key}"]`)!.getBoundingClientRect();
+    for (let y = box.bottom - 3; y > box.top; y -= 3)
+      for (let x = box.left + 3; x < box.right; x += 3) {
+        const hit = document.elementFromPoint(x, y);
+        if (hit?.closest(".graph-canvas") && !hit.closest(".card-slot, .op-node, .group-frame-label, .graph-hud, .view-mode-bar")) return { x, y };
+      }
+    return null;
+  }, Q[0]);
+  expect(inside).not.toBeNull();
+  const history = (await snapshot(page)).history;
+  const transform = () => page.locator(".graph-inner").evaluate((element: HTMLElement) => element.style.transform);
+  await page.mouse.click(inside!.x, inside!.y);
+  expect((await store(page)).selectedGroup).toBeNull();
+  const before = await transform();
+  await page.mouse.move(inside!.x, inside!.y);
+  await page.mouse.down();
+  await page.mouse.move(inside!.x + 30, inside!.y, { steps: 3 });
+  await page.mouse.up();
+  await expect.poll(transform).not.toBe(before);
+  expect((await snapshot(page)).history).toBe(history);
+  expect((await store(page)).selectedGroup).toBeNull();
 });
 
 test("a drag on a marked node moves the marked set and the tensors its group would hide", async ({ page }) => {

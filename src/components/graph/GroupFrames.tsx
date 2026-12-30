@@ -4,7 +4,6 @@ import { frameCountText, frameLabelContent, type FrameLabel } from "../../view/g
 import type { PlacedFrame } from "../../view/graph/frames";
 import { overviewTextScale } from "../../view/graph/overview-labels";
 import { unitMark } from "../../view/operation-marks";
-import { pressGesture } from "../../view/canvas-gestures";
 import { activeCanvasTool } from "../../view/workspace";
 import { CanvasGroupName } from "./CanvasGroupName";
 import { labelSelector } from "./focus-when-drawn";
@@ -28,8 +27,8 @@ export const frameMoveKey = (key: string) => `frame:${key}`;
  *
  * The label also moves the group as a block, everything the frame holds, as a
  * node moves: with Arrange or a Ctrl/Cmd-drag, and by the arrows under the
- * Arrange tool. Where a press could move something (`.move-tool` on the canvas) the
- * frame's empty area takes presses too and moves the block the same way.
+ * Arrange tool. Only the label does: the frame's empty area is canvas under either
+ * tool, so a press there pans or lets the selection go.
  */
 export function GroupFrames({
   frames, labels, placed, viewScale, hot, nodeHandlers, dragFollow, movingNode, blockedNode, hint,
@@ -77,16 +76,6 @@ export function GroupFrames({
         const renaming = renamingGroup?.surface === "canvas" && renamingGroup.key === key;
         const select = () => setSelectedGroup(key);
         const handlers = nodeHandlers(frameMoveKey(key), { kind: "group", unit, select, moves: nodes });
-        /* Which gesture a press starts is decided at the press: the body answers only
-           presses on itself, not the label's bubbling up to it, and leaves a Shift
-           press to the canvas, where a Shift-drag draws the marking rectangle. What
-           follows a press goes to the drag, which takes only the pointer it holds,
-           so a modifier pressed or released mid-drag cannot keep it from ending. */
-        const own = <E extends React.SyntheticEvent>(handler?: (e: E) => void) =>
-          handler && ((e: E) => {
-            const keys = e as unknown as React.MouseEvent;
-            if (e.target === e.currentTarget && pressGesture(useStore.getState(), "frame", keys).drag === "move") handler(e);
-          });
         return (
           <div
             key={key}
@@ -96,11 +85,6 @@ export function GroupFrames({
               left: rect.x, top: rect.y, width: rect.w, height: rect.h,
               "--label-scale": overviewTextScale(viewScale),
             } as React.CSSProperties}
-            onPointerDownCapture={own(handlers.onPointerDownCapture)}
-            onPointerDown={own(handlers.onPointerDown)}
-            onClick={own(handlers.onClick)}
-            onContextMenu={own(handlers.onContextMenu)}
-            {...dragFollow}
           >
             <div
               className="group-frame-label"

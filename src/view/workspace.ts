@@ -19,8 +19,8 @@ export type ConeDirection = "backward" | "forward";
 export type PanelSide = "left" | "right";
 export type Theme = "light" | "dark";
 /** What the canvas edits: `tiles` the analysis, by drawing on the tensors, and
- *  `arrange` the graph's organization, by moving its nodes. Both select and mark
- *  operations; `pressGesture` says what each press does. */
+ *  `arrange` the graph's organization, by selecting, marking and moving its nodes
+ *  and through their menus; `pressGesture` says what each press does. */
 export type CanvasTool = "tiles" | "arrange";
 /** The two classes of question the inspector answers; see `inspectorTab`. */
 export type InspectorTab = "dependencies" | "plan";

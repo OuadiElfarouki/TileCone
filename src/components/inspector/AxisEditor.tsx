@@ -112,7 +112,7 @@ export function AxisEditor({ index }: { index: number }): React.ReactElement | n
                   scope="row"
                   title={drawn
                     ? `drawn as the card's ${drawn}`
-                    : "not drawn: the card shows a slice or the union; right-click the card to draw it"}
+                    : "not drawn: the card shows a slice or the union; under arrange, right-click the card to draw it"}
                 >
                   {name(axis)}
                 </th>

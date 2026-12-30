@@ -2,7 +2,8 @@ import { expect, runSource, snapshot, test } from "./fixtures";
 
 test("the card grid can be edited when one axis is empty", async ({ page }) => {
   await runSource(page, "X = Tensor(3, 32)\nE = X[0:0, :]\nY = relu(E)\n");
-  await page.locator('[data-tensor="E"] .tc-name').click({ button: "right" });
+  await page.getByRole("button", { name: "arrange", exact: true }).click();
+  await page.locator('.tensor-card[data-tensor="E"]').click({ button: "right" });
   await page.getByText("set this card's grid…", { exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "grid for E" });
   const inputs = dialog.locator("input");

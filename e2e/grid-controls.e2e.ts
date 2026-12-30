@@ -115,7 +115,8 @@ test("a step on a row that follows the slider keeps the tile as that size's own"
 });
 
 test("a card's grid dialog steps its fields and applies them together", async ({ page }) => {
-  await page.locator('[data-tensor="C"] canvas').first().click({ button: "right" });
+  await page.getByRole("button", { name: "arrange", exact: true }).click();
+  await page.locator('.tensor-card[data-tensor="C"]').click({ button: "right" });
   await page.getByText("set this card's grid…", { exact: true }).click();
   const m = page.getByLabel("grid extent on M", { exact: true });
   await m.fill("24");

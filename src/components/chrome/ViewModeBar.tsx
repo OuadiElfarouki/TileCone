@@ -48,7 +48,7 @@ function ToolSwitch(): React.ReactElement {
         disabled={!movable}
         onClick={() => setCanvasTool("arrange")}
         title={movable
-          ? `move cards, operations and groups from anywhere on them, without drawing a tile. Hold ${moveModifierKey()} to move one without switching`
+          ? `move cards, operations and groups from anywhere on them, and right-click one for its options, without drawing a tile. Hold ${moveModifierKey()} to move one without switching`
           : "the Plan view keeps cards and operations where they are; switch to Dependencies to arrange them"}
       >
         arrange
