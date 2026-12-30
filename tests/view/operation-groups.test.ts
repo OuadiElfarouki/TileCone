@@ -102,16 +102,32 @@ describe("operations between", () => {
   const mha = compileDSL(EXAMPLES.find((example) => example.name === "Multi-head attention")!.dsl).resolved;
   const id = (name: string) => op(mha, name);
   it("takes every operation on a path between two, in graph order, either way round", () => {
-    expect(operationsBetween(mha, id("Qp"), id("Scores"))).toEqual([id("Qp"), id("Q4"), id("Qh"), id("Scores")]);
-    expect(operationsBetween(mha, id("Scores"), id("Qp"))).toEqual([id("Qp"), id("Q4"), id("Qh"), id("Scores")]);
+    expect(operationsBetween(mha, [id("Qp")], [id("Scores")])).toEqual([id("Qp"), id("Q4"), id("Qh"), id("Scores")]);
+    expect(operationsBetween(mha, [id("Scores")], [id("Qp")])).toEqual([id("Qp"), id("Q4"), id("Qh"), id("Scores")]);
   });
   it("leaves out branches that only the list interleaves", () => {
-    expect(operationsBetween(mha, id("Qp"), id("Qh"))).toEqual([id("Qp"), id("Q4"), id("Qh")]);
+    expect(operationsBetween(mha, [id("Qp")], [id("Qh")])).toEqual([id("Qp"), id("Q4"), id("Qh")]);
   });
   it("gives just the two ends when neither reaches the other", () => {
-    expect(operationsBetween(mha, id("Qp"), id("Kp"))).toEqual([id("Kp"), id("Qp")]);
+    expect(operationsBetween(mha, [id("Qp")], [id("Kp")])).toEqual([id("Kp"), id("Qp")]);
+  });
+  it("ranges from every operation of a unit to every one of another, as pair by pair", () => {
+    const all = mha.topo.map((node) => node.id);
+    for (let at = 0; at + 4 <= all.length; at++) {
+      const from = all.slice(at, at + 2), to = [all[at + 3], all[(at * 5) % all.length]];
+      const pairs = new Set(from.flatMap((a) => to.flatMap((b) => operationsBetween(mha, [a], [b]))));
+      expect(operationsBetween(mha, from, to)).toEqual(all.filter((node) => pairs.has(node)));
+    }
+  });
+  /* A search per pair took over a second here. The bound is generous for a loaded machine. */
+  it("ranges between two units of a hundred operations without a search per pair", () => {
+    const chain = compileDSL("X = Tensor(8)\nv0 = relu(X)\n" +
+      Array.from({ length: 199 }, (_, i) => `v${i + 1} = abs(v${i})\n`).join("")).resolved;
+    const all = chain.topo.map((node) => node.id), start = performance.now();
+    expect(operationsBetween(chain, all.slice(0, 100), all.slice(100))).toEqual(all);
+    expect(performance.now() - start).toBeLessThan(300);
   });
   it("gives the operation alone from itself", () => {
-    expect(operationsBetween(mha, id("Qp"), id("Qp"))).toEqual([id("Qp")]);
+    expect(operationsBetween(mha, [id("Qp")], [id("Qp")])).toEqual([id("Qp")]);
   });
 });

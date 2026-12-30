@@ -11,7 +11,7 @@ import { fromBox } from "../core/region";
 import { EXAMPLES } from "../examples/index";
 import { BaseGraphLayout, readNodeKey } from "../view/graph/graph-scene";
 import { wholeFolds } from "../view/graph/folds";
-import { NodeOffset, NodeOffsets } from "../view/graph/node-layout";
+import { NodeOffset, NodeOffsets, subtractOffsets } from "../view/graph/node-layout";
 import { fittingOperationGroups, isOperationGroups, type OperationGroup } from "../view/operation-groups";
 import { groupNodeId, isGroupNodeId } from "../view/graph/collapse";
 import { planesOf, startingTiles } from "../view/tensor/seeds";
@@ -35,7 +35,7 @@ export function loadResolvedGraph(
   | "byTensorRes"
   | "entangled"
   | "perBox" | "focusedBox" | "pinnedBox" | "editBox" | "viewCfgs" | "preview" | "graphPx"
-  | "hiddenBoxes" | "analysisGroup" | "workspaceHistory" | "nodeOffsets" | "offsetsCarried"
+  | "hiddenBoxes" | "analysisGroup" | "workspaceHistory" | "nodeOffsets" | "placementOffsets"
   | "planTiles" | "planLinks" | "planSteps" | "sweep" | "planEvaluation" | "replayJob" | "planTask" | "plan" | "planSupply" | "keptPlans" | "planTrail" | "lineageFocus" | "planStep"
   | "replayPlayback" | "reuseLens" | "replayDepth" | "placementCarry" | "resizingTensor" | "axisTiles"
 > {
@@ -61,7 +61,7 @@ export function loadResolvedGraph(
     // They must never survive a graph replacement or composite rewrite.
     workspaceHistory: [],
     nodeOffsets: idRecord<NodeOffset>(),
-    offsetsCarried: false,
+    placementOffsets: idRecord<NodeOffset>(),
     backwardRes: null,
     byTensorRes: null,
     forwardRes: null,
@@ -183,7 +183,7 @@ export function installedDSLState(
   graph: Graph,
   resolved: ResolvedGraph,
   worker?: { graphId: number; layout: BaseGraphLayout; graphPx: number },
-  previous?: Pick<State, "graph" | "viewCfgs" | "axisTiles" | "dslText" | "arrangement" | "operationGroups">,
+  previous?: Pick<State, "graph" | "viewCfgs" | "axisTiles" | "dslText" | "arrangement" | "operationGroups" | "nodeOffsets" | "placementOffsets">,
   warnings: CompilerDiagnostic[] = []
 ): Partial<State> {
   const base = loadResolvedGraph(graph, resolved, worker);
@@ -209,6 +209,8 @@ export function installedDSLState(
       base.viewCfgs[t.id] = carriedViewCfg(t.resolved, previous.viewCfgs[t.id]);
     base.axisTiles = carriedAxisTiles(resolved, previous.axisTiles);
     base.placementCarry = true;
+    // The carry measures the rest; what the reader moved is theirs on the new layout too.
+    base.nodeOffsets = subtractOffsets(previous.nodeOffsets, previous.placementOffsets);
     // Cards that stay where they are keep the arrangement they were placed in.
     base.arrangement = previous.arrangement ?? base.arrangement;
   }
@@ -366,19 +368,23 @@ export function restoredWorkspaceState(
      the group exists; one left by a group that no longer does names nothing to
      place, and as presentation alone it is dropped rather than refusing the rest. */
   const groupNodes = new Set((base.operationGroups ?? []).map((group) => groupNodeId(group.nodeIds[0])));
-  const checkedOffsets = Object.create(null) as NodeOffsets;
-  for (const [key, offset] of Object.entries(workspace.nodeOffsets ?? {})) {
-    const named = readNodeKey(key);
-    if (named?.kind === "op" && isGroupNodeId(named.id) && !groupNodes.has(named.id)) continue;
-    const placed = named !== null &&
-      (named.kind === "tensor" ? !!resolved.tensors[named.id] : nodeIds.has(named.id) || groupNodes.has(named.id));
-    if (!placed ||
-        !Number.isFinite(offset.dx) || !Number.isFinite(offset.dy) ||
-        Math.abs(offset.dx) > MAX_NODE_OFFSET || Math.abs(offset.dy) > MAX_NODE_OFFSET)
-      throw new Error(`invalid layout offset for node "${key}"`);
-    if (Math.abs(offset.dx) >= 1e-6 || Math.abs(offset.dy) >= 1e-6)
-      checkedOffsets[key] = { dx: offset.dx, dy: offset.dy };
-  }
+  const checkedOffsets = (offsets: Readonly<NodeOffsets> = {}): NodeOffsets => {
+    const checked = Object.create(null) as NodeOffsets;
+    for (const [key, offset] of Object.entries(offsets)) {
+      const named = readNodeKey(key);
+      if (named?.kind === "op" && isGroupNodeId(named.id) && !groupNodes.has(named.id)) continue;
+      const placed = named !== null &&
+        (named.kind === "tensor" ? !!resolved.tensors[named.id] : nodeIds.has(named.id) || groupNodes.has(named.id));
+      if (!placed ||
+          !Number.isFinite(offset.dx) || !Number.isFinite(offset.dy) ||
+          Math.abs(offset.dx) > MAX_NODE_OFFSET || Math.abs(offset.dy) > MAX_NODE_OFFSET)
+        throw new Error(`invalid layout offset for node "${key}"`);
+      if (Math.abs(offset.dx) >= 1e-6 || Math.abs(offset.dy) >= 1e-6)
+        checked[key] = { dx: offset.dx, dy: offset.dy };
+    }
+    return checked;
+  };
+  const nodeOffsets = checkedOffsets(workspace.nodeOffsets), placementOffsets = checkedOffsets(workspace.placementOffsets);
   const planTiles = idRecord(workspace.planTiles);
   const task = workspace.planTask ?? null;
   // A task that names no tile of the plan is refused rather than dropped: the
@@ -426,7 +432,8 @@ export function restoredWorkspaceState(
     axisTiles: carriedAxisTiles(resolved, workspace.axisTiles ?? {}),
     snapToGrid: workspace.snapToGrid,
     axisMode: workspace.axisMode,
-    nodeOffsets: checkedOffsets,
+    nodeOffsets,
+    placementOffsets,
     selection,
     hiddenBoxes,
     analysisGroup,

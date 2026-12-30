@@ -66,6 +66,10 @@ export const selectionActions = (set: SetState, get: GetState): Pick<
     } = get();
     const mode = compose ?? "union";
     const drawn = region.boxes;
+    // A cut that meets no tile is not an edit: it draws nothing and records nothing.
+    if (mode === "subtract" && !partsOn(selection, tensorId).some(({ box }) =>
+      drawn.some((cut) => box.every((range, axis) => range.lo < cut[axis].hi && cut[axis].lo < range.hi))))
+      return set({ preview: null });
     // Drawing on a tensor is the other half of the link the operations list
     // makes: clicking a row puts a tile on its output, and putting a tile
     // anywhere lights the row that produced what it sits on.

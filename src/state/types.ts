@@ -113,6 +113,8 @@ export type WorkspaceRestore = {
   /** Whether a compact shape reads as semantic labels or numeric extents. */
   axisMode: AxisMode;
   nodeOffsets?: NodeOffsets;
+  /** The part of `nodeOffsets` that is not the reader's own; absent, all of it is. */
+  placementOffsets?: NodeOffsets;
   /** What the graph was laid out as; absent lets the graph choose. */
   arrangement?: Arrangement;
   viewCfgs?: Record<string, ViewCfg>;
@@ -363,9 +365,10 @@ export type State = {
   /** User displacement from dagre's collision-free base placement, keyed by
    * scene node key so operation nodes move on the same terms as cards. */
   nodeOffsets: NodeOffsets;
-  /** `nodeOffsets` hold every card where one layout had it, after a size or card
-   * change, and so mean nothing on a layout with other tensors folded. */
-  offsetsCarried: boolean;
+  /** The part of `nodeOffsets` that holds nodes where one layout had them, after a
+   * size, card or group change or a tidy. It means nothing on a layout with other
+   * tensors folded. The rest is what the reader moved, which every layout keeps. */
+  placementOffsets: NodeOffsets;
   /**
    * Set when a run changed only sizes: the canvas should keep every node where
    * it was on screen, measured against the new layout, rather than starting

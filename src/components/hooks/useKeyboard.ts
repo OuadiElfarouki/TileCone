@@ -3,7 +3,7 @@ import { useStore } from "../../state/store";
 import { matchesShortcut, SHORTCUTS } from "../../view/shortcuts";
 import { followedSliders } from "../../view/tensor/replay-slice";
 import { hiddenAxisPositioned, viewAxes } from "../../view/tensor/tensor-view";
-import { analysisTarget, escapeLevel, focusRequest, graphIsInteractive, InspectorTab, keyboardTile } from "../../view/workspace";
+import { analysisTarget, editsTiles, escapeLevel, focusRequest, graphIsInteractive, keyboardTile } from "../../view/workspace";
 import { activePlanTrail } from "../../state/plan";
 
 const isTyping = (el: EventTarget | null) => {
@@ -26,18 +26,6 @@ const ownsWorkspaceKeys = (el: EventTarget | null) => {
     !!t?.closest?.('[role="listbox"], [role="menu"]')
   );
 };
-
-/**
- * The tile a removal acts on, or `null` when the keys should do nothing.
- *
- * The keyboard's tile (`keyboardTile`), as for a move: the one hovered in the
- * list, or the one just drawn or clicked, which the canvas draws with the
- * heavier border. Escape and a press elsewhere release it, so a removal never
- * takes a tile the reader has let go of.
- */
-export function removalTarget(keyTile: number | null, tab: InspectorTab): number | null {
-  return tab === "dependencies" ? keyTile : null;
-}
 
 /** GraphView owns viewport geometry; the one global keyboard listener asks it
  * to fit through this UI-local event rather than installing a second listener. */
@@ -262,9 +250,10 @@ export function useKeyboard({
          Dependencies view's subject: its list is what shows which tile the
          arrows are about to move. Under Plan that list is not on screen and
          the arrows step the inspected task instead, rather than editing a tile
-         the reader cannot see. */
-      const editsTiles = s.inspectorTab === "dependencies";
-      const hit = editsTiles && matchesShortcut(e, SHORTCUTS.move) ? arrows[e.key] : undefined;
+         the reader cannot see. Under Arrange the arrows move the focused node
+         (`GraphView`), and a press meant for one must not move a tile. */
+      const editable = editsTiles(s);
+      const hit = editable && matchesShortcut(e, SHORTCUTS.move) ? arrows[e.key] : undefined;
       if (hit) {
         const [axis, sign] = hit;
         if (axis < 0) return;
@@ -276,12 +265,13 @@ export function useKeyboard({
         return;
       }
 
-      /* `deleteBox` records a workspace history entry, so a removal is one
-         Ctrl/Cmd+Z away like any other tile edit. */
-      const removable = removalTarget(keyTile, s.inspectorTab);
-      if (matchesShortcut(e, SHORTCUTS.deleteTile) && removable !== null) {
+      /* The same tile and the same rule as a move: Escape and a press elsewhere
+         release it, so a removal never takes a tile the reader has let go of.
+         `deleteBox` records a workspace history entry, so it is one Ctrl/Cmd+Z
+         away like any other tile edit. */
+      if (editable && matchesShortcut(e, SHORTCUTS.deleteTile) && keyTile !== null) {
         e.preventDefault();
-        s.deleteBox(removable);
+        s.deleteBox(keyTile);
         return;
       }
 
@@ -289,7 +279,7 @@ export function useKeyboard({
       // selection edit, so it follows the same rule as movement above: a pin
       // survives a view switch, and this would otherwise change which tiles are
       // measured while the list saying so is in the other view.
-      if (editsTiles && matchesShortcut(e, SHORTCUTS.toggleTile) && keyTile !== null && s.perBox) {
+      if (editable && matchesShortcut(e, SHORTCUTS.toggleTile) && keyTile !== null && s.perBox) {
         e.preventDefault();
         s.toggleBoxHidden(keyTile);
         return;

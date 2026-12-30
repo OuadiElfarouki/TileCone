@@ -23,7 +23,7 @@ export type WorkspaceSnapshot = {
   cardScales: Record<string, number>;
   selection: Selection;
   nodeOffsets: NodeOffsets;
-  offsetsCarried: boolean;
+  placementOffsets: NodeOffsets;
   /** What `nodeOffsets` are measured from. */
   arrangement: Arrangement | null;
   operationGroups: readonly OperationGroup[];
@@ -121,7 +121,7 @@ export function appendWorkspaceHistory(
   return [...history, snapshot].slice(-WORKSPACE_HISTORY_LIMIT);
 }
 
-type WorkspaceState = Pick<State, "workspaceHistory" | "selection" | "nodeOffsets" | "offsetsCarried" | "arrangement" | "operationGroups" | "planTiles" | "planLinks" | "planSteps" | "planTask" | "viewCfgs">;
+type WorkspaceState = Pick<State, "workspaceHistory" | "selection" | "nodeOffsets" | "placementOffsets" | "arrangement" | "operationGroups" | "planTiles" | "planLinks" | "planSteps" | "planTask" | "viewCfgs">;
 
 export function cardScalesOf(state: Pick<State, "viewCfgs">): Record<string, number> {
   return idRecord(Object.fromEntries(Object.entries(state.viewCfgs).flatMap(([id, cfg]) => cfg.scale === undefined ? [] : [[id, cfg.scale]])));
@@ -146,7 +146,7 @@ export function withCardScales(viewCfgs: Record<string, ViewCfg>, cardScales: Re
 /** The workspace as it stands: what an undo restores. */
 export function workspaceSnapshot(state: Omit<WorkspaceState, "workspaceHistory">): WorkspaceSnapshot {
   return {
-    selection: state.selection, nodeOffsets: state.nodeOffsets, offsetsCarried: state.offsetsCarried,
+    selection: state.selection, nodeOffsets: state.nodeOffsets, placementOffsets: state.placementOffsets,
     arrangement: state.arrangement, operationGroups: state.operationGroups,
     plan: planEditOf(state), cardScales: cardScalesOf(state),
   };

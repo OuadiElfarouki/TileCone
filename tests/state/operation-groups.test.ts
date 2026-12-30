@@ -233,6 +233,22 @@ describe("operation groups", () => {
     state().createOperationGroup(ids, "Again");
     expect(state().nodeOffsets[key]).toBeUndefined();
   });
+
+  it("forgets the old node's move also where only a placement's part of it is left", () => {
+    state().createOperationGroup(ids, "Scores");
+    const key = `n:group:${ids[0]}`;
+    useStore.setState({ nodeOffsets: { [key]: { dx: 30, dy: 0 } } });
+    state().ungroupOperations(ids[0]);
+    // The canvas places the operations, among which the group's node is not drawn.
+    state().carryPlacement({});
+    expect(state().placementOffsets[key]).toEqual({ dx: -30, dy: 0 });
+    state().createOperationGroup(ids, "Again");
+    expect(state().placementOffsets[key]).toBeUndefined();
+    useStore.setState({ arrangement: { direction: "LR", folded: [] } });
+    state().carryPlacement({ "t:X": { dx: 1, dy: 0 } });
+    state().setFolded(["t"]);
+    expect(state().nodeOffsets[key]).toBeUndefined();
+  });
 });
 
 describe("operation marks", () => {

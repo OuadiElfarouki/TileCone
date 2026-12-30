@@ -1,5 +1,5 @@
 import { nodeKey, sameFolds, type BaseGraphLayout } from "../../view/graph/graph-scene";
-import { NodeOffset, NodeOffsets } from "../../view/graph/node-layout";
+import { keptMoves, NodeOffset, NodeOffsets, subtractOffsets } from "../../view/graph/node-layout";
 import { graphIsInteractive, idRecord, layoutMovable, MAX_NODE_OFFSET, PANEL_COLLAPSE_AT, PANEL_MAX, PANEL_MIN } from "../../view/workspace";
 import { cardCanResize, tensorCardSize } from "../../view/tensor/card-size";
 import { roomForNode } from "../../view/graph/carry-placement";
@@ -21,6 +21,10 @@ const sameOffsets = (a: Readonly<NodeOffsets>, b: Readonly<NodeOffsets>): boolea
 const offsetsInBounds = (offsets: Readonly<NodeOffsets>): boolean =>
   Object.values(offsets).every(({ dx, dy }) =>
     Number.isFinite(dx) && Number.isFinite(dy) && Math.abs(dx) <= MAX_NODE_OFFSET && Math.abs(dy) <= MAX_NODE_OFFSET);
+
+/** What the reader moved, without what keeping a placement added. */
+const readerMoves = (state: Pick<State, "nodeOffsets" | "placementOffsets">): NodeOffsets =>
+  subtractOffsets(state.nodeOffsets, state.placementOffsets);
 
 /** Validate a resize before producing one complete store update. */
 function cardGeometry(
@@ -207,7 +211,8 @@ export const layoutActions = (set: SetState, get: GetState): Pick<
     set({ workspaceHistory: recordWorkspace(get(), { nodeOffsets: previousOffsets }) });
   },
 
-  carryPlacement: (offsets) => set({ nodeOffsets: idRecord(offsets), offsetsCarried: true, placementCarry: false }),
+  carryPlacement: (offsets) => set({ nodeOffsets: idRecord(offsets),
+    placementOffsets: subtractOffsets(offsets, readerMoves(get())), placementCarry: false }),
 
   recordArrangement: ({ direction, folded }) => {
     if (!get().arrangement) set({ arrangement: { direction, folded } });
@@ -219,15 +224,19 @@ export const layoutActions = (set: SetState, get: GetState): Pick<
     const state = get(), { arrangement } = state;
     if (!arrangement || !graphIsInteractive(state) || sameFolds(arrangement.folded, folded)) return;
     set({ arrangement: { ...arrangement, folded }, workspaceHistory: recordWorkspace(state), preview: null,
-      ...(state.offsetsCarried ? { nodeOffsets: idRecord<NodeOffset>(), offsetsCarried: false } : {}) });
+      // Holding nodes where one layout had them means nothing on the next.
+      ...(Object.keys(state.placementOffsets).length
+        ? { nodeOffsets: readerMoves(state), placementOffsets: idRecord<NodeOffset>() } : {}) });
   },
 
   tidyNodeLayout: (offsets) => {
     const state = get();
     if (!graphIsInteractive(state) || !layoutMovable(state.inspectorTab) || state.dragging) return;
     if (!offsetsInBounds(offsets) || sameOffsets(offsets, state.nodeOffsets)) return;
-    // The offsets now hold every node where this drawing has it, as a carry's do.
-    set({ nodeOffsets: idRecord(offsets), offsetsCarried: true, workspaceHistory: recordWorkspace(state) });
+    // What tidying takes back of the reader's own moves is gone for good; the rest of
+    // it holds nodes where this drawing has them, as a carry does.
+    const own = keptMoves(readerMoves(state), state.nodeOffsets, offsets);
+    set({ nodeOffsets: idRecord(offsets), placementOffsets: subtractOffsets(offsets, own), workspaceHistory: recordWorkspace(state) });
   },
 
   resetNodeLayout: () => {
@@ -235,7 +244,7 @@ export const layoutActions = (set: SetState, get: GetState): Pick<
     if (!Object.keys(nodeOffsets).length) return;
     set({
       nodeOffsets: idRecord<NodeOffset>(),
-      offsetsCarried: false,
+      placementOffsets: idRecord<NodeOffset>(),
       workspaceHistory: recordWorkspace(get()),
     });
   },

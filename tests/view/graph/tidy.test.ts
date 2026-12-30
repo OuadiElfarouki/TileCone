@@ -4,7 +4,9 @@ import { compileDSL } from "../../../src/parse/compiler";
 import { foldedInPlace } from "../../../src/view/graph/disclosure-placement";
 import { RANK_GAP, rectsOverlap } from "../../../src/view/graph/graph-geometry";
 import { buildGraphScene, nodeKey, type BaseGraphLayout, type GraphScene } from "../../../src/view/graph/graph-scene";
+import { keptMoves, subtractOffsets, type NodeOffsets } from "../../../src/view/graph/node-layout";
 import { closedBands, tidiedOffsets } from "../../../src/view/graph/tidy";
+import { operationGroupSelection } from "../../../src/view/operation-groups";
 import { layoutArtifact } from "../../../src/worker/layout-jobs";
 
 const attention = compileDSL(EXAMPLES.find((example) => example.name === "Multi-head attention")!.dsl).resolved;
@@ -18,6 +20,17 @@ describe("tidying a layout", () => {
       const layout = layoutArtifact(compileDSL(example.dsl).resolved, 1, {});
       expect(tidy(layout, buildGraphScene(layout, {})), example.name).toBeNull();
     }
+  });
+
+  it("has nothing to close in a generated layout with framed groups either", () => {
+    const { topo } = attention;
+    for (const direction of ["LR", "TB"] as const)
+      for (let first = 0; first + 3 <= topo.length; first++) {
+        const nodeIds = topo.slice(first, first + 3).map((node) => node.id);
+        if (operationGroupSelection(attention, [], nodeIds).reason) continue;
+        const layout = layoutArtifact(attention, 1, {}, { direction, folded: [], collapsed: [], framed: [{ key: nodeIds[0], nodeIds }] });
+        expect(tidy(layout, buildGraphScene(layout, {})), `${direction} ${nodeIds[0]}`).toBeNull();
+      }
   });
 
   for (const direction of ["LR", "TB"] as const) {
@@ -72,5 +85,50 @@ describe("tidying a layout", () => {
     const moves = new Set(spread.frames[0].nodes.map((member) => back.get(member)));
     expect(moves.size).toBe(1);
     expect([...moves][0]).toBeGreaterThan(400);
+  });
+
+  /* Which side of a band comes back is not seen, as the view is fitted again. It
+     shows later, when folding keeps only what is left of the reader's own moves. */
+  describe("and what the reader moved", () => {
+    const chain = compileDSL("X = Tensor(16, 32)\nA = relu(X)\nB = abs(A)\nC = exp(B)\nD = relu(C)\n").resolved;
+    for (const direction of ["LR", "TB"] as const) {
+      const layout = layoutArtifact(chain, 1, {}, { direction, folded: [], collapsed: [], framed: [] });
+      const by = (along: number, aside = 0) => direction === "LR" ? { dx: along, dy: aside } : { dx: aside, dy: along };
+      const tidyFrom = (offsets: NodeOffsets, placement: NodeOffsets = {}) => {
+        const scene = buildGraphScene(layout, offsets);
+        const after = tidiedOffsets(layout.nodes, scene.nodes, scene.frames, direction, offsets, placement)!;
+        return { after, own: keptMoves(subtractOffsets(offsets, placement), offsets, after) };
+      };
+      const largest = (offsets: NodeOffsets) =>
+        Math.max(0, ...Object.values(offsets).map((move) => Math.abs(direction === "LR" ? move.dx : move.dy)));
+
+      it.each([
+        ["the first node back", { "t:X": by(-500) }],
+        ["the last node on", { "t:D": by(500) }],
+        ["both ends out", { "t:X": by(-500), "t:D": by(700) }],
+        ["the first two apart, both back", { "t:X": by(-900), "n:elementwise_A": by(-400) }],
+      ] as [string, NodeOffsets][])(`leaves nothing of a move that took %s (${direction})`, (_, offsets) => {
+        const { after, own } = tidyFrom(offsets);
+        expect(largest(own)).toBeLessThan(1);
+        expect(largest(after)).toBeLessThan(1);
+      });
+
+      it(`takes back a move to the left beside room a placement left (${direction})`, () => {
+        const held = { "n:elementwise_D": by(300), "t:D": by(300) };
+        const { own } = tidyFrom({ ...held, "t:X": by(-500, 40) }, held);
+        expect(largest(own)).toBeLessThan(1);
+        expect(own["t:X"]).toEqual(by(0, 40));
+      });
+    }
+
+    it("keeps the offset of a card that is folded away", () => {
+      const layout = layoutArtifact(chain, 1, {}, { direction: "LR", folded: [], collapsed: [], framed: [] });
+      const base = layout.nodes.filter((node) => node.id !== "B");
+      const offsets = { "t:B": { dx: 25, dy: 5 }, "t:D": { dx: 500, dy: 0 } };
+      const nodes = buildGraphScene(layout, offsets).nodes.filter((node) => node.id !== "B");
+      const after = tidiedOffsets(base, nodes, [], "LR", offsets)!;
+      expect(after["t:B"]).toEqual({ dx: 25, dy: 5 });
+      expect(keptMoves(offsets, offsets, after)["t:B"]).toEqual({ dx: 25, dy: 5 });
+    });
   });
 });

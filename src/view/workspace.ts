@@ -76,6 +76,14 @@ export function escapeLevel(state: Parameters<typeof graphIsInteractive>[0] & {
 }
 
 /**
+ * Whether the reader is editing the drawn tiles: under Dependencies, with Tiles.
+ * The keys that move, remove or hide a tile ask this, as presses ask
+ * `pressGesture`, so that arranging the graph never changes the analysis.
+ */
+export const editsTiles = (state: { canvasTool: CanvasTool; inspectorTab: InspectorTab }): boolean =>
+  state.inspectorTab === "dependencies" && activeCanvasTool(state) === "tiles";
+
+/**
  * What a press on the canvas does right now, in one line. The two views give
  * the same gesture different meanings - a drag draws a tile in one and divides
  * a tensor into tasks in the other - so the canvas says which one is in force,
@@ -94,7 +102,7 @@ export function canvasHint(state: {
       ? "click a tile to inspect its task · drag on an untiled tensor to divide it"
       : "drag on a produced tensor to divide it into tasks, or click it to use the drawn grid";
   return activeCanvasTool(state) === "arrange"
-    ? `drag a node to move it${state.groupable ? " · Ctrl/Cmd-click marks operations to group" : ""} · Esc returns to tiles`
+    ? `drag a node to move it · Esc returns to tiles${state.groupable ? " · Ctrl/Cmd-click marks operations to group" : ""}`
     : "drag on a tensor to add a tile · Alt-drag cuts it · arrow keys move it";
 }
 

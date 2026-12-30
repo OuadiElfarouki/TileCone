@@ -100,9 +100,7 @@ export function rangeMarks(
 ): OperationMarks {
   if (!unit.length) return marks;
   const anchor = marks.anchor ?? [...unit];
-  const range = unit.reduce<string[]>((acc, id) =>
-    anchor.reduce((within, start) => union(within, operationsBetween(graph, start, id)), acc), []);
-  const widened = wholeUnits(union(range, unit), units);
+  const widened = wholeUnits(operationsBetween(graph, anchor, unit), units);
   return { ids: add ? union(marks.ids, widened) : widened, anchor, seed: null };
 }
 

@@ -32,7 +32,7 @@ describe("what a press on the canvas does", () => {
 
   it("draws tiles in the Dependencies view, and moves nodes under Arrange", () => {
     expect(hint({})).toBe("drag on a tensor to add a tile · Alt-drag cuts it · arrow keys move it");
-    expect(hint({ canvasTool: "arrange" })).toBe("drag a node to move it · Ctrl/Cmd-click marks operations to group · Esc returns to tiles");
+    expect(hint({ canvasTool: "arrange" })).toBe("drag a node to move it · Esc returns to tiles · Ctrl/Cmd-click marks operations to group");
     expect(hint({ canvasTool: "arrange", groupable: false })).toBe("drag a node to move it · Esc returns to tiles");
   });
 

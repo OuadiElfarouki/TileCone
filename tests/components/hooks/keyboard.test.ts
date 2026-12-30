@@ -76,6 +76,18 @@ describe("global shortcuts with movable node focus", () => {
     expect(event.preventDefault).not.toHaveBeenCalled();
   });
 
+  it("edits no tile under Arrange, wherever the focus is, and does under Tiles", () => {
+    const s = useStore.getState();
+    s.setSelection("X", fromBox([{ lo: 0, hi: 1 }]), "replace");
+    const selection = useStore.getState().selection;
+    for (const name of ["ArrowRight", "Delete", "Backspace", "h"]) onKey(key(name, "canvas"));
+    expect(useStore.getState().selection).toBe(selection);
+    expect(useStore.getState().hiddenBoxes.size).toBe(0);
+    s.setCanvasTool("tiles");
+    onKey(key("Delete", "canvas"));
+    expect(useStore.getState().selection).toBeNull();
+  });
+
   it.each(["menu", "field"] as const)("preserves shortcut ownership for a %s", (owner) => {
     const undo = vi.spyOn(useStore.getState(), "undoWorkspace");
     onKey(key("z", owner, true));

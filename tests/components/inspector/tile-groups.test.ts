@@ -6,11 +6,10 @@ import { compileDSL } from "../../../src/parse/compiler";
 import { useStore } from "../../../src/state/store";
 import { executeQuery } from "../../../src/core/executor";
 import type { PropResult } from "../../../src/core/propagate";
-import { removalTarget } from "../../../src/components/hooks/useKeyboard";
 import { box, count, fromBox } from "../../../src/core/region";
 import type { ResolvedGraph } from "../../../src/core/graph";
 import { analysisTensorId, groupAttribution, groupFocus } from "../../../src/components/inspector/inspector-analysis";
-import { groupPropResult, analysisTarget, MAX_PER_BOX_PROPS, partsOn, BoxProp, SelPart } from "../../../src/view/workspace";
+import { groupPropResult, analysisTarget, keyboardTile, MAX_PER_BOX_PROPS, partsOn, BoxProp, SelPart } from "../../../src/view/workspace";
 import { formatBytes } from "../../../src/view/format";
 
 // Static-render tests read the live test store rather than Zustand's initial
@@ -311,10 +310,11 @@ D = matmul(CC, W)
   /* What the Del binding removes: only a tile that is actually pointed at. */
   it("removes the focused tile, dropping the pin with it", () => {
     const drawn = S().selection!.parts.length;
-    expect(removalTarget(S().focusedBox, S().inspectorTab)).toBeNull();
+    S().releaseEditBox();
+    expect(keyboardTile(S())).toBeNull();
 
     S().togglePinBox(0);
-    const victim = removalTarget(S().focusedBox, S().inspectorTab);
+    const victim = keyboardTile(S());
     expect(victim).toBe(0);
     S().deleteBox(victim!);
 
@@ -329,7 +329,7 @@ D = matmul(CC, W)
     // Escape means "I am done pointing at it", so the key stops acting.
     S().togglePinBox(0);
     S().clearFocus();
-    expect(removalTarget(S().focusedBox, S().inspectorTab)).toBeNull();
+    expect(keyboardTile(S())).toBeNull();
   });
 
   it("retires a group once nothing is drawn on it", () => {

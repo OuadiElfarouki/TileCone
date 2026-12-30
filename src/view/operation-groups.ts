@@ -59,16 +59,21 @@ function outsideBetween(graph: ResolvedGraph, byId: Map<string, Node>, members: 
 }
 
 /**
- * `a`, `b` and every operation on a path between them, in graph order: what a
- * Shift-click marks. From a stage's first operation to its last this is the
- * whole stage, which a range of list rows is not, since the list interleaves
- * independent branches. Two independent operations have nothing between them.
+ * `from`, `to` and every operation on a path from one to the other, either way
+ * round, in graph order: what a Shift-click marks. From a stage's first operation
+ * to its last this is the whole stage, which a range of list rows is not, since
+ * the list interleaves independent branches. Two independent operations have
+ * nothing between them. Each end is a unit, so its operations are searched from
+ * together: a search per pair takes seconds between two large folded groups.
  */
-export function operationsBetween(graph: ResolvedGraph, a: string, b: string): string[] {
+export function operationsBetween(graph: ResolvedGraph, from: readonly string[], to: readonly string[]): string[] {
   const byId = new Map(graph.topo.map((node) => [node.id, node]));
-  if (!byId.has(a) || !byId.has(b)) return byId.has(b) ? [b] : [];
-  const ends = new Set([a, b]);
-  return inTopoOrder(graph, [...ends, ...outsideBetween(graph, byId, ends).map((node) => node.id)]);
+  const [a, b] = [from, to].map((ids) => ids.filter((id) => byId.has(id)));
+  const [belowA, belowB] = [a, b].map((ids) => reach(byId, ids, (node) => successors(graph, node)));
+  const [aboveA, aboveB] = [a, b].map((ids) => reach(byId, ids, (node) => predecessors(graph, node)));
+  const ends = new Set([...a, ...b]);
+  return graph.topo.map((node) => node.id).filter((id) =>
+    ends.has(id) || (belowA.has(id) && aboveB.has(id)) || (belowB.has(id) && aboveA.has(id)));
 }
 
 type GroupProblem = { message: string; between: string[] };

@@ -400,7 +400,7 @@ background click the arrows move nothing, and Delete and `h` do nothing, while t
 analyses both tiles together. Clicking a row makes that tile the one the arrows move, and a press on
 another card, an operation or the source panel lets it go; presses on its own card and in the
 inspector do not. Panning the canvas keeps it. Drawing over an existing tile adds nothing and
-selects that tile. An example's starter tile moves with the arrows as soon as it loads. Escape lets
+selects that tile. A right-click keeps it. Under **arrange** the keys act on no tile. An example's starter tile moves with the arrows as soon as it loads. Escape lets
 the tile go as it lets go of a pin.
 **Why.** The arrows act on what the reader last pointed at. Moving every tile on a tensor after one
 was drawn moved tiles the reader had finished placing. The keyboard's tile is not the pin: pinning
@@ -469,7 +469,9 @@ operation. Hold Ctrl (Cmd on macOS) and drag a card by its canvas and an operati
 Then choose **arrange** beside the view switch, click a card, hover a card and an operation, drag a
 card by its canvas, header and name, and right-click it. Press `Esc` mid-drag, then again. Press Alt
 during a drawing drag, and Ctrl between pressing and releasing an operation. Under **tiles**,
-right-click a card and close its menu.
+right-click a card and close its menu. Draw a tile, choose **arrange**, press an arrow, Delete and
+`h` with the focus on the canvas and on an operation, and click a row of **Operations**. Under either
+tool, select an operation, right-click a card and press `Esc`. Alt-click a tensor with no tile.
 **Expect.** The switch shows which tool is on, and the line beside it says what a press does. A
 graph opens in **tiles**; a tool chosen before is remembered. Under **tiles** nothing moves: the
 canvas draws a tile and the operation is selected. The layout group reads `⌘-drag moves` on macOS
@@ -484,11 +486,17 @@ card whose menu or size dialog is open takes the same grey border, at full opaci
 and loses it when the menu closes. Tab reaches cards only under **arrange**, and the arrows move the
 focused node. The first `Esc` cancels the drag and keeps the tool; the second returns to **tiles**. A
 key pressed or released during a gesture changes nothing: the drag still draws, the operation is
-selected and not marked.
+selected and not marked. Under **arrange** the keys move, remove and hide no tile, no tile is
+outlined as the one they act on, and an **Operations** row selects and frames its operation, as a
+press on its node selects it, without placing a tile. A right-click keeps the selected operation and
+the keyboard's tile, and closing the menu leaves both. Cutting where there is no tile draws nothing
+and adds no undo step. With nothing drawn, the inspector says to switch to **tiles**.
 **Why.** Every press on a tensor under **tiles** edits the analysis, so arranging a graph with it
 left stray tiles behind. Two tools are enough: a separate tool for selecting would be **arrange**
 without its drag. **tiles** is where the canvas rests because reading what a tile needs is what the
-app is for. A small grip is a target that vanishes at low zoom, and a header drag competes with the
+app is for. A tool that kept tiles from the pointer but not from the keyboard or the list let
+arranging replace the analysis the reader was arranging the graph to show. Opening a menu is not a
+choice, so it must not undo one. A small grip is a target that vanishes at low zoom, and a header drag competes with the
 clicks the header owns. Borrowing is the common way to move one node, so it is written on the canvas
 in the key that works there: Ctrl+click on macOS is a right-click and opens the card menu.
 
@@ -563,7 +571,8 @@ picker at 1440×900. The source panel still gives the menu its full height so ev
 At 1280×420 only the menu should scroll. Collapse a panel afterwards. Pan away and click the same row again. Start a
 drag or a wheel while the view is still moving.
 **Expect.** A tensor reference centres that tensor; an operation row centres the **operator**, not
-the tensor it writes, while its starter tile still lands on the first output. The graph slides
+the tensor it writes, while its starter tile still lands on the first output (under **arrange** it
+places none, E3). The graph slides
 there in one continuous movement - no second jump, no page scroll, no drift from the scaled canvas.
 Collapsing a panel afterwards keeps the view where focus put it. Clicking the same row again
 centres it again. A wheel, drag or zoom during the slide takes over immediately rather than
@@ -1147,14 +1156,22 @@ an old link's source needing an edit, which takes the source and its errors on s
 ### H3 · Move, tidy and reset are ordinary undo steps
 **Do.** Move cards, use **reset** beside fit, then `Ctrl/Cmd + Z`. Group the attention half of an
 exported transformer block, fold it, move a weight sideways, press **tidy**, then `Ctrl/Cmd + Z`.
+Move a card, fold a group elsewhere, then use the fold button; do it again with the workspace exported
+and opened before the last step. Move the first card far back, press **tidy** and use the fold button.
+Group two operations and press **reset**.
 **Expect.** Reset returns every card to the generated layout and re-fits. Undo restores the moved
 layout. Reset is disabled when there is nothing to reset. Tidy closes the empty space the folded group
 left and re-fits: every node keeps its order along the layout and its place across it, no two come
 closer than the layout's own gap between ranks, and a frame moves with what it holds. It is disabled
-when no such space is left, as on any generated layout. Both are disabled in the Plan view.
+when no such space is left, as on any generated layout, framed groups included. Both are disabled in
+the Plan view. Folding or unfolding tensors keeps every card the reader moved displaced as they moved
+it, less what **tidy** closed, whatever groups were folded, sizes changed or space tidied in between,
+and also after a reload, a link or a file. A gap **tidy** closed stays closed, whichever side of it was moved.
 **Why.** Recovery actions that cannot themselves be undone are traps. Folding in place keeps the
 reader's picture but leaves it as long as it was, so a folded block stayed too small to read; reset
-closed the space only by dropping the arrangement. Empty space across the layout is left alone, since a
+closed the space only by dropping the arrangement. The layout leaves up to half a gap more beside a
+frame; counting that as space offered a tidy that moved nodes a few pixels. Folding tensors used to
+drop every offset once anything had held the graph in place, moves made by hand among them. Empty space across the layout is left alone, since a
 long connector may run through it.
 
 ### H4 · Expanding a composite is undoable, and says what it costs

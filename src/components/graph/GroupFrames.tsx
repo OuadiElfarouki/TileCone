@@ -79,7 +79,7 @@ export function GroupFrames({
         const mark = unitMark(marks, unit);
         const renaming = renamingGroup?.surface === "canvas" && renamingGroup.key === key;
         const select = () => setSelectedGroup(key);
-        const handlers = nodeHandlers(frameMoveKey(key), { unit, select, moves: nodes });
+        const handlers = nodeHandlers(frameMoveKey(key), { kind: "group", unit, select, moves: nodes });
         /* Which gesture a press starts is decided at the press: the body answers only
            presses on itself, not the label's bubbling up to it, and leaves a Shift
            press to the canvas, where a Shift-drag draws the marking rectangle. What

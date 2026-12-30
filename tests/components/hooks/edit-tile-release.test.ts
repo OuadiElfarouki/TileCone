@@ -10,6 +10,7 @@ const S = () => useStore.getState();
 const pressOn = (surfaces: string[], cardTensor?: string) => {
   const card = { getAttribute: (name: string) => (name === "data-tensor-id" ? cardTensor ?? null : null) };
   return {
+    button: 0, ctrlKey: false,
     target: {
       closest: (selectors: string) => {
         const wanted = selectors.split(", ");
@@ -39,6 +40,11 @@ describe("letting go of the keyboard's tile", () => {
 
   it("leaves the canvas background to the canvas, which releases on a click", () => {
     releaseEditTileOnPointer(pressOn([".graph-canvas"]));
+    expect(S().editBox).toBe(1);
+  });
+
+  it("keeps it for a right-click on another card", () => {
+    releaseEditTileOnPointer({ ...pressOn([".graph-canvas"], "X"), button: 2 });
     expect(S().editBox).toBe(1);
   });
 
