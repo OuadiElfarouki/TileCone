@@ -28,9 +28,17 @@ npm run build    # typecheck + production bundle
 The source panel has built-in examples: multi-head attention, KV-cache and grouped-query decode,
 a SwiGLU block, MoE dispatch, and three worked experiments on tile size, fusion and a split
 `layer_norm`. Expand **Operations** below the editor to jump to an operation and select a tile
-of its output. Ctrl/Cmd-click (or Shift-click) connected rows, then right-click the selection
-and choose **Group** to name that stage; the menu says why when a selection cannot be grouped.
-A collapsed group is drawn on the canvas as one node, which says what it hides.
+of its output.
+
+The canvas has two tools. **tiles**, the default, draws and edits tiles on the tensors.
+**arrange** moves cards, operations and groups, and opens a card's options on right-click.
+Clicking an operation on the canvas switches to **arrange**; `Esc` returns to **tiles**.
+
+To name a stage, Ctrl/Cmd-click its operations in the list or on the canvas, or click its first
+and Shift-click its last to take every operation on a path between them. Then right-click the
+selection and choose **Group**; the menu says why when a selection cannot be grouped.
+**Fold on canvas** draws a group as one node, which says what it hides.
+
 `P` switches between the two views and `?` lists the shortcuts.
 
 Use **open** below the editor to load a UTF-8 `.tc` file, including a

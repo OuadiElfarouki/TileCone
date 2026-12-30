@@ -1284,7 +1284,8 @@ clearance is layout rather than a hope that the title happens to be short.
 **Do.** Open the sheet with `?` and with the `?` control beside the zoom buttons. Cross-check every
 binding against the app.
 **Expect.** Every listed binding works and every working binding is listed, including ones owned by
-local controls such as `Ctrl/Cmd + Enter` in the source editor.
+local controls such as `Ctrl/Cmd + Enter` in the source editor, and the pointer gestures that take a
+modifier: Alt-drag to cut, Ctrl/Cmd-click, Shift-click and Shift-drag to mark, Ctrl/Cmd-drag to move.
 **Why.** One manifest drives key matching *and* the sheet, so they cannot disagree - but a binding
 added outside the manifest would break that silently. This scenario is what catches it.
 

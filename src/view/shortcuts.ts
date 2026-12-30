@@ -48,15 +48,35 @@ export const SHORTCUTS = {
     action: "show or hide the focused tile's needs and feeds",
     keys: ["h"],
   },
+  cutTile: {
+    id: "cut-tile",
+    label: "Alt + drag",
+    action: "cut the dragged range out of the tiles on a tensor",
+  },
+  markOperation: {
+    id: "mark-operation",
+    label: "Ctrl/Cmd + click",
+    action: "mark or unmark an operation or group",
+  },
+  markRange: {
+    id: "mark-range",
+    label: "Shift + click",
+    action: "mark every operation on a path between the last one clicked and this one",
+  },
+  markRectangle: {
+    id: "mark-rectangle",
+    label: "Shift + drag",
+    action: "on empty canvas, mark the operations a rectangle touches",
+  },
   borrowMove: {
     id: "borrow-move",
     label: "Ctrl/Cmd + drag",
-    action: "move a card or operation from anywhere on it",
+    action: "move a card, operation or group without switching to arrange",
   },
   moveNode: {
     id: "move-node",
     label: "Arrow keys",
-    action: "move the focused card or operation",
+    action: "move the focused card, operation or group",
     keys: ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"],
   },
   moveNodeFast: {
@@ -81,13 +101,13 @@ export const SHORTCUTS = {
   escape: {
     id: "escape",
     label: "Esc",
-    action: "cancel a gesture, return from Arrange to Tiles, let go of a selection, unpin a tile, or leave a field",
+    action: "cancel a gesture, clear the marks, return from arrange to tiles, let go of a selection, unpin a tile, or leave a field",
     keys: ["Escape"],
   },
   undo: {
     id: "undo",
     label: "Ctrl/Cmd + Z",
-    action: "undo the last tile, tensor, plan or operation group edit",
+    action: "undo the last tile, tensor, plan, layout or group edit",
     keys: ["z"],
     primary: true,
   },
@@ -103,7 +123,7 @@ export const SHORTCUTS = {
   focusOp: {
     id: "focus-op",
     label: "O",
-    action: "zoom to the selected operation and the cards it reads and writes",
+    action: "zoom to the selected operation or group and the cards it reads and writes",
     keys: ["o"],
   },
   viewMode: {
@@ -125,7 +145,7 @@ export const SHORTCUTS = {
   options: {
     id: "options",
     label: "Right-click / Shift+F10",
-    action: "options: a group's, a card's under arrange, or the inspected tile's",
+    action: "options: an operation's or group's, a card's under arrange, or the inspected tile's",
   },
   help: { id: "help", label: "?", action: "open this shortcut sheet", keys: ["?"] },
   leftPanel: {
@@ -160,6 +180,7 @@ export const SHORTCUT_GROUPS = [
     items: [
       SHORTCUTS.move,
       SHORTCUTS.moveFast,
+      SHORTCUTS.cutTile,
       SHORTCUTS.deleteTile,
       SHORTCUTS.toggleTile,
       SHORTCUTS.escape,
@@ -176,13 +197,18 @@ export const SHORTCUT_GROUPS = [
     items: [SHORTCUTS.movePlanTask, SHORTCUTS.planBack, SHORTCUTS.replayPause],
     note: "Applies in the Plan view, where the task is named.",
   },
+  {
+    title: "Grouping",
+    items: [SHORTCUTS.markOperation, SHORTCUTS.markRange, SHORTCUTS.markRectangle],
+    note: "Then right-click a marked operation to group. On a focused operation, Enter works as a click, with the same keys held.",
+  },
   /* Layout keys are reached through the thing they move, not globally: they
      act on whatever has focus, which is what makes one pair of arrows mean the
      tile in one place and the card in another without either claiming them. */
   {
     title: "Layout",
     items: [SHORTCUTS.borrowMove, SHORTCUTS.moveNode, SHORTCUTS.moveNodeFast],
-    note: "The arrows apply while Arrange is on: Tab to a card or an operation.",
+    note: "The arrows apply under arrange: Tab to a card, an operation or a group.",
   },
   { title: "Panels", items: [SHORTCUTS.leftPanel, SHORTCUTS.rightPanel] },
   { title: "Source", items: [SHORTCUTS.run] },
