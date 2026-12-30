@@ -744,6 +744,8 @@ textarea.source.error-state { border-color: var(--err); outline-color: var(--err
   position: absolute; display: flex; align-items: center; justify-content: center; gap: 4px;
   background: var(--panel); border: 1px solid var(--line); border-radius: var(--r);
   font-size: var(--t-body); font-weight: 500; color: var(--muted); cursor: pointer;
+  --node-line: max(1px, 1px / var(--label-scale, 1)); --node-ring: 0 0 #0000; --node-stack: 0 0 #0000;
+  box-shadow: var(--node-ring), var(--node-stack);
 }
 .op-node.dim { opacity: var(--dim); }
 /* A node has one border, and its colour says how the node is engaged: accent
@@ -751,21 +753,25 @@ textarea.source.error-state { border-color: var(--err); outline-color: var(--err
    moved, warning when a neighbour refuses the move. Thin is pointing at it,
    thick is holding it. The rules run in that order at one specificity, so a
    later state recolours the border rather than drawing a second one beside it;
-   keyboard focus included, which takes the border instead of an outer ring. */
-.op-node:hover, .op-node:focus-visible, .op-node.selected {
+   keyboard focus included, which takes the border instead of an outer ring.
+   An operation and a folded group take the same rules: a state sets the border and
+   `--node-ring`, never the inside of the node, and the group adds only its stack.
+   The ring keeps its width on screen when zoomed out, or selecting would not show.
+   A group holding the selected operation has the thin border, as if pointed at. */
+.op-node:hover, .op-node:focus-visible, .op-node.selected, .op-node.contains-selected {
   opacity: 1; color: var(--ink); border-color: var(--accent);
 }
 .op-node:focus-visible { outline: none; }
-.op-node.selected { box-shadow: 0 0 0 1px var(--accent); }
-:where(.graph-canvas.move-tool) .op-node:hover { border-color: var(--muted); box-shadow: none; }
+.op-node.selected { --node-ring: 0 0 0 var(--node-line) var(--accent); }
+:where(.graph-canvas.move-tool) .op-node:hover { border-color: var(--muted); --node-ring: 0 0 #0000; }
 .op-node.moving, .op-node:where([data-node-move]):focus-visible {
-  border-color: var(--muted); box-shadow: 0 0 0 1px var(--muted);
+  border-color: var(--muted); --node-ring: 0 0 0 var(--node-line) var(--muted);
 }
 .op-node.moving { z-index: 5; opacity: 1; }
 /* Blocked is not drag-only: an arrow press that a neighbour refuses has no
    motion of its own to report the refusal with, so the mark is the feedback. */
 .op-node.blocked {
-  color: var(--warn-ink); border-color: var(--warn-ink); box-shadow: 0 0 0 1px var(--warn-ink);
+  color: var(--warn-ink); border-color: var(--warn-ink); --node-ring: 0 0 0 var(--node-line) var(--warn-ink);
 }
 /* Below the overview scale the label is counter-scaled to hold a readable size,
    down to the label floor (`--label-scale`, see `overviewTextScale`), which
@@ -799,47 +805,28 @@ textarea.source.error-state { border-color: var(--err); outline-color: var(--err
   transition: opacity 90ms linear, color 90ms linear;
 }
 .expand-btn:hover, .expand-btn:focus-visible { opacity: 1; }
-/* A collapsed group stands for several operations, so it is drawn as a stack of
-   cards rather than a pill: two offset outlines behind a 2px border. A thin double
-   border read as one line at rest and the node passed for an operation. The
-   offsets grow as the view zooms out, down to the label floor, so the stack stays
-   visible at the opening zoom. The state rules above recolour the border as they
-   do for an operation; the rules below keep the stack under every state that
-   sets a shadow. The stack is drawn in muted ink, since at the opening zoom a
-   group's label often has no room and the stack is what says it is a group;
-   the faint line colour all but vanished there in the dark theme. */
-.group-node {
-  --stack-ink: var(--muted);
+/* A folded group stands for several operations, so it is an operation node with a
+   stack of cards behind it: two offset outlines. The offsets grow as the view zooms
+   out, down to the label floor, so the stack stays visible at the opening zoom,
+   where the group's label often has no room and the stack is what says it is a
+   group. It is muted ink in every state for the same reason: the faint line colour
+   all but vanished there in the dark theme. */
+.op-node.group-node {
   --stack-step: max(3px, 3px / var(--label-scale, 1));
   --stack-line: max(1px, 1px / var(--label-scale, 1));
-  --stack:
+  --node-stack:
     var(--stack-step) var(--stack-step) 0 calc(-1 * var(--stack-line)) var(--panel),
-    var(--stack-step) var(--stack-step) 0 0 var(--stack-ink),
+    var(--stack-step) var(--stack-step) 0 0 var(--muted),
     calc(2 * var(--stack-step)) calc(2 * var(--stack-step)) 0 calc(-1 * var(--stack-line)) var(--panel),
-    calc(2 * var(--stack-step)) calc(2 * var(--stack-step)) 0 0 var(--stack-ink);
-  border: 2px solid var(--line); box-shadow: var(--stack);
+    calc(2 * var(--stack-step)) calc(2 * var(--stack-step)) 0 0 var(--muted);
+  padding-inline: 8px;
 }
-.op-node.group-node.approximate { border-width: 2px; border-style: dashed; }
-:where(.graph-canvas.move-tool) .op-node.group-node:hover { box-shadow: var(--stack); }
-/* Selected and containing the selected operation stay apart, as in the sidebar:
-   the group itself selected is filled, with an accent stack and bar; a group
-   holding the selected operation has the bar only. */
-.op-node.group-node.selected {
-  --stack-ink: var(--accent);
-  background: color-mix(in srgb, var(--accent) 12%, var(--panel));
-  box-shadow: inset 3px 0 0 var(--accent), var(--stack);
-}
-.op-node.group-node.contains-selected { opacity: 1; box-shadow: inset 3px 0 0 var(--accent), var(--stack); }
-.op-node.group-node.moving, .op-node.group-node:where([data-node-move]):focus-visible {
-  box-shadow: 0 0 0 1px var(--muted), var(--stack);
-}
-.op-node.group-node.blocked { box-shadow: 0 0 0 1px var(--warn-ink), var(--stack); }
 .group-text {
   display: flex; flex-direction: column; align-items: center; min-width: 0; max-width: 100%;
   line-height: 1.3;
 }
 .group-name {
-  max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink);
+  max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 /* The layout sizes the node for its name and its longest count line; a cut only
    happens at the width cap, and the tooltip and accessible name keep the counts. */
@@ -849,23 +836,6 @@ textarea.source.error-state { border-color: var(--err); outline-color: var(--err
 }
 /* What the box hides that takes part in the answer. */
 .group-active { color: var(--accent); font-weight: 500; }
-/* The disclosure arrow sits on the right edge rather than in flow: at the overview
-   zoom the label is taken out of flow, and an arrow left in the middle of the box
-   would take the press that selects the group.
-   Zoomed out, the arrow is enlarged against `--label-scale`, as the overview label
-   is, or its glyph shrank to a 2-3 px target at the fitted zoom. Its box is capped
-   at the right 35% of the node's width, so the rest of the node still selects and
-   moves the group; it may reach above and below a thin node, over empty canvas. */
-.group-node > .expand-btn {
-  position: absolute; right: 0; top: 50%; transform: translateY(-50%);
-  display: flex; align-items: center; justify-content: center; padding: 0; overflow: hidden;
-  font-size: calc(var(--t-base) / var(--label-scale, 1)); line-height: 1;
-  width: min(18px / var(--label-scale, 1), 35%);
-  /* Never past half the gap kept between nodes, so it cannot take a neighbour's press. */
-  height: min(max(100%, 18px / var(--label-scale, 1)), 100% + 18px);
-}
-/* Room on both sides for the arrow, so the centred text is cut before reaching it. */
-.op-node.group-node { padding-inline: 18px; }
 /* A folded group's name, edited in place from the canvas menu. */
 .group-name-field {
   width: 100%; min-width: 0; padding: 1px 4px; border: 1px solid var(--accent); border-radius: 3px;
@@ -887,8 +857,6 @@ textarea.source.error-state { border-color: var(--err); outline-color: var(--err
   background: color-mix(in srgb, var(--muted) 4%, transparent);
 }
 .group-frame.dim { opacity: var(--dim-soft); }
-/* A block move refused by a neighbour, as a node's is. */
-.group-frame.blocked { --frame-ink: var(--warn-ink); }
 /* Where a press can move things, the frame's empty area is a handle for the whole
    block, as its label is; elsewhere it lets presses through to pan and draw tiles. */
 .graph-canvas.move-tool .group-frame { pointer-events: auto; cursor: grab; }
@@ -904,27 +872,29 @@ textarea.source.error-state { border-color: var(--err); outline-color: var(--err
   border: 1.5px solid color-mix(in srgb, var(--muted) 60%, transparent);
   background: color-mix(in srgb, var(--muted) 8%, transparent);
 }
-/* Selected and containing the selected operation stay apart, as on a folded
-   group's node and the sidebar header: the group selected has an accent outline
-   and a filled, barred label; a group holding the selected operation, the bar only. */
-.group-frame.selected { --frame-ink: var(--accent); opacity: 1; }
-.group-frame.contains-selected { opacity: 1; }
+/* A frame and its label are the group's node while it is unfolded, and take a node's
+   states in a node's order, on their borders: the group selected has both in accent
+   and the label ringed; a group holding the selected operation, the label's border. */
+.group-frame:is(.selected, .contains-selected, .moving) { opacity: 1; }
+.group-frame.selected { --frame-ink: var(--accent); }
+.group-frame.moving { --frame-ink: var(--muted); }
+.group-frame.blocked { --frame-ink: var(--warn-ink); }
 .group-frame-label {
   position: absolute; display: flex; align-items: center; gap: 0.3em; box-sizing: border-box;
-  padding: 0 0.45em 0 0.15em; overflow: hidden; white-space: nowrap; pointer-events: auto; cursor: pointer;
+  padding: 0 0.4em; overflow: hidden; white-space: nowrap; pointer-events: auto; cursor: pointer;
   border: var(--frame-line) solid var(--frame-ink); border-radius: 4px;
   background: var(--panel); color: var(--ink); font-weight: 500; line-height: 1.2;
 }
-.group-frame-label:hover, .group-frame-label:focus-visible { outline: none; border-color: var(--accent); }
-.group-frame.selected > .group-frame-label {
-  background: color-mix(in srgb, var(--accent) 12%, var(--panel));
-  box-shadow: inset 3px 0 0 var(--accent);
+.group-frame:is(.selected, .moving, .blocked) > .group-frame-label {
+  box-shadow: 0 0 0 max(1px, 1px / var(--label-scale, 1)) var(--frame-ink);
 }
-.group-frame.contains-selected > .group-frame-label { box-shadow: inset 3px 0 0 var(--accent); }
+.group-frame.contains-selected > .group-frame-label { border-color: var(--accent); }
 /* The members carry the marks' trail; the label says the whole group is marked. */
 .group-frame.marked > .group-frame-label { border-color: var(--accent); color: var(--accent); }
 .group-frame.marked-some > .group-frame-label { border-style: dashed; border-color: var(--accent); }
-.group-frame-label > .frame-fold { flex: none; padding: 0 0.1em; font: inherit; line-height: 1; opacity: 0.6; }
+.group-frame > .group-frame-label:is(:hover, :focus-visible) { outline: none; border-color: var(--accent); }
+:where(.graph-canvas.move-tool) .group-frame > .group-frame-label:is(:hover, :focus-visible) { border-color: var(--muted); }
+.group-frame:is(.moving, .blocked) > .group-frame-label { border-color: var(--frame-ink); }
 .group-frame-label > .frame-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .group-frame-label > .frame-count { flex: none; color: var(--muted); font-weight: 400; }
 .group-frame-label > .group-name-field { flex: 1; text-align: left; }
@@ -942,7 +912,6 @@ textarea.source.error-state { border-color: var(--err); outline-color: var(--err
 @keyframes mark-orbit { to { --mark-angle: 360deg; } }
 .op-node, .card-slot { --mark-line: max(2px, 2px / var(--label-scale, 1)); --mark-border: 0px; }
 .op-node { --mark-border: 1px; }
-.op-node.group-node { --mark-border: 2px; }
 .op-node:is(.marked, .marked-some, .in-the-way)::after,
 .card-slot.fold-preview::after {
   content: ""; position: absolute; pointer-events: none; box-sizing: border-box;
@@ -1499,12 +1468,6 @@ textarea.source.error-state { border-color: var(--err); outline-color: var(--err
   border-radius: var(--r-pop); box-shadow: var(--shadow-pop);
 }
 .options-menu[aria-label="operation options"] { max-width: min(320px, calc(100vw - 8px)); }
-/* Here the info line explains why Group is unavailable. It is read as text,
-   so it takes the ink colour rather than the muted one disabled items use. */
-.options-menu[aria-label="operation options"] .options-info {
-  margin-top: 3px; padding-top: 6px; border-top: 1px solid var(--line);
-  color: var(--ink); white-space: normal;
-}
 .options-item {
   display: block; width: 100%; padding: 4px 8px; border: 0; border-radius: var(--r);
   background: transparent; color: var(--ink); text-align: left;
@@ -1513,6 +1476,12 @@ textarea.source.error-state { border-color: var(--err); outline-color: var(--err
 .options-item:hover, .options-item:focus-visible { background: var(--bg); outline: none; }
 .options-item[aria-disabled] { color: var(--muted); cursor: default; }
 .options-item[aria-disabled]:hover { background: transparent; }
+/* Why an entry does not apply, beside it while it is pointed at. */
+.options-refusal {
+  position: fixed; z-index: 41; width: max-content; max-width: min(260px, calc(100vw - 8px)); padding: 5px 8px;
+  background: var(--panel); color: var(--ink); font-size: var(--t-small); line-height: 1.35;
+  border: 1px solid var(--card-line); border-radius: var(--r); box-shadow: var(--shadow-pop); pointer-events: none;
+}
 /* A choice: its label, then its values in a row. The checked value is accent,
    as a pressed control is everywhere else. */
 .options-choice { display: flex; align-items: baseline; gap: 6px; padding: 3px 8px; }

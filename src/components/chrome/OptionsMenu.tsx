@@ -98,6 +98,39 @@ const ENTRY = "[role=menuitem], [role=menuitemradio]";
  */
 const contain = (e: React.SyntheticEvent) => e.stopPropagation();
 
+/** Why a disabled entry does not apply, and the entry it is said about. */
+type Refusal = { reason: string; entry: HTMLElement };
+
+/**
+ * The reason a disabled entry gives, beside it. The browser's own tooltip comes
+ * late, is easy to miss and never shows for the keyboard; a line in the menu is
+ * there for readers who never tried the entry. It goes right of the menu, left
+ * where there is no room, and below the entry on a screen with room for neither.
+ */
+function RefusalPopup({ reason, entry }: Refusal): React.ReactElement {
+  const ref = useRef<HTMLDivElement>(null);
+  const [at, setAt] = useState<{ left: number; top: number } | null>(null);
+  useLayoutEffect(() => {
+    const menu = entry.closest("[role=menu]");
+    if (!ref.current || !menu) return;
+    const { width, height } = ref.current.getBoundingClientRect();
+    const item = entry.getBoundingClientRect();
+    const beside = menu.getBoundingClientRect();
+    const right = beside.right + EDGE, left = beside.left - EDGE - width;
+    const fits = right + width <= window.innerWidth - EDGE ? right : left >= EDGE ? left : null;
+    const top = fits === null ? item.bottom + EDGE : item.top;
+    setAt({
+      left: fits ?? Math.max(EDGE, Math.min(item.left, window.innerWidth - EDGE - width)),
+      top: Math.max(EDGE, Math.min(top, window.innerHeight - EDGE - height)),
+    });
+  }, [reason, entry]);
+  return (
+    <div ref={ref} role="tooltip" className="options-refusal" style={at ?? { left: 0, top: 0, visibility: "hidden" }}>
+      {reason}
+    </div>
+  );
+}
+
 /** The ⋯ button that opens a menu, for an owner with room for one. */
 export function OptionsMenuButton({
   menu,
@@ -137,6 +170,13 @@ export function OptionsMenu<A extends string, C extends string = never>({
   const listRef = useRef<HTMLUListElement>(null);
   const [place, setPlace] = useState<{ left: number; top: number } | null>(null);
   const groupId = useId();
+  const [refusal, setRefusal] = useState<Refusal | null>(null);
+  // The menu opens with its first entry focused, which is not the reader trying it.
+  const walked = useRef(false);
+  useEffect(() => {
+    walked.current = false;
+    setRefusal(null);
+  }, [anchor]);
 
   // Keep the whole menu on screen: flip above the anchor, or pull it left,
   // when it would run past the viewport's edge.
@@ -177,6 +217,7 @@ export function OptionsMenu<A extends string, C extends string = never>({
     const at = entries.indexOf(document.activeElement as HTMLElement);
     const go = (i: number) => {
       e.preventDefault();
+      walked.current = true;
       entries[(i + entries.length) % entries.length]?.focus();
     };
     // Entries are walked in reading order, a choice's options included, so
@@ -191,74 +232,91 @@ export function OptionsMenu<A extends string, C extends string = never>({
     } else if (e.key === "Tab") close(false);
   };
 
+  /** What an entry says of itself: what it does, or, when it does not apply, why
+   * not, as soon as the reader points at it, presses it or walks to it. */
+  const about = (title: string, disabled?: boolean) => {
+    if (!disabled) return { title };
+    const show = (e: React.SyntheticEvent<HTMLElement>) => setRefusal({ reason: title, entry: e.currentTarget });
+    const hide = () => setRefusal(null);
+    return {
+      "aria-disabled": true,
+      "aria-description": title,
+      onPointerEnter: show,
+      onPointerLeave: hide,
+      onFocus: (e: React.FocusEvent<HTMLElement>) => { if (walked.current) show(e); },
+      onBlur: hide,
+      onClick: show,
+    };
+  };
+
   return createPortal(
-    <ul
-      ref={listRef}
-      className="options-menu"
-      role="menu"
-      aria-label={label}
-      aria-describedby={described || undefined}
-      style={place ?? { left: anchor.x, top: anchor.y, visibility: "hidden" }}
-      onKeyDown={(e) => {
-        contain(e);
-        onKeyDown(e);
-      }}
-      onContextMenu={(e) => {
-        contain(e);
-        e.preventDefault();
-      }}
-      onPointerDown={contain}
-      onPointerMove={contain}
-      onPointerUp={contain}
-      onClick={contain}
-    >
-      {spec.map((entry, i) => {
-        if (entry.kind === "separator") return <li key={i} role="separator" className="options-separator" />;
-        if (entry.kind === "info")
-          return <li key={i} id={infoId(i)} role="none" aria-hidden="true" className="options-info" title={entry.title}>{entry.label}</li>;
-        if (entry.kind === "action")
+    <>
+      <ul
+        ref={listRef}
+        className="options-menu"
+        role="menu"
+        aria-label={label}
+        aria-describedby={described || undefined}
+        style={place ?? { left: anchor.x, top: anchor.y, visibility: "hidden" }}
+        onKeyDown={(e) => {
+          contain(e);
+          onKeyDown(e);
+        }}
+        onContextMenu={(e) => {
+          contain(e);
+          e.preventDefault();
+        }}
+        onPointerDown={contain}
+        onPointerMove={contain}
+        onPointerUp={contain}
+        onClick={contain}
+      >
+        {spec.map((entry, i) => {
+          if (entry.kind === "separator") return <li key={i} role="separator" className="options-separator" />;
+          if (entry.kind === "info")
+            return <li key={i} id={infoId(i)} role="none" aria-hidden="true" className="options-info" title={entry.title}>{entry.label}</li>;
+          if (entry.kind === "action")
+            return (
+              <li key={entry.id} role="none">
+                <button
+                  role="menuitem"
+                  className="options-item"
+                  onClick={() => {
+                    close(true);
+                    handlers.action[entry.id]();
+                  }}
+                  {...about(entry.title, entry.disabled)}
+                >
+                  {entry.label}
+                </button>
+              </li>
+            );
+          const labelId = `${groupId}-${entry.id}`;
           return (
-            <li key={entry.id} role="none">
-              <button
-                role="menuitem"
-                className="options-item"
-                aria-disabled={entry.disabled || undefined}
-                title={entry.title}
-                onClick={() => {
-                  if (entry.disabled) return;
-                  close(true);
-                  handlers.action[entry.id]();
-                }}
-              >
-                {entry.label}
-              </button>
+            <li key={entry.id} role="none" className="options-choice">
+              <span id={labelId} className="options-choice-label">{entry.label}</span>
+              <span role="group" aria-labelledby={labelId} className="options-choice-values">
+                {entry.options.map((option) => (
+                  <button
+                    key={option.value}
+                    role="menuitemradio"
+                    className={`options-value${option.checked ? " on" : ""}`}
+                    aria-checked={option.checked}
+                    onClick={() => {
+                      if (!option.checked) handlers.choice[entry.id](option.value);
+                    }}
+                    {...about(option.title, option.disabled)}
+                  >
+                    {option.label}
+                  </button>
+                ))}
+              </span>
             </li>
           );
-        const labelId = `${groupId}-${entry.id}`;
-        return (
-          <li key={entry.id} role="none" className="options-choice">
-            <span id={labelId} className="options-choice-label">{entry.label}</span>
-            <span role="group" aria-labelledby={labelId} className="options-choice-values">
-              {entry.options.map((option) => (
-                <button
-                  key={option.value}
-                  role="menuitemradio"
-                  className={`options-value${option.checked ? " on" : ""}`}
-                  aria-checked={option.checked}
-                  aria-disabled={option.disabled || undefined}
-                  title={option.title}
-                  onClick={() => {
-                    if (!option.checked && !option.disabled) handlers.choice[entry.id](option.value);
-                  }}
-                >
-                  {option.label}
-                </button>
-              ))}
-            </span>
-          </li>
-        );
-      })}
-    </ul>,
+        })}
+      </ul>
+      {refusal && <RefusalPopup {...refusal} />}
+    </>,
     document.body
   );
 }

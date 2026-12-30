@@ -24,8 +24,7 @@ const corner = { x: 3, y: 3 };
 const Q = ["einsum_Qp", "reshape_Q4", "permute_dims_Qh"];
 
 /**
- * Clicks a frame's label near its right end, clear of the fold arrow, which owns
- * its presses. Through the mouse at the label's box on screen: the label sits in
+ * Clicks a frame's label through the mouse at its box on screen: the label sits in
  * the scaled graph layer, where a locator's click reported the layer as covering it.
  */
 async function clickLabel(page: Page, key: string, options: { button?: "right"; modifiers?: ("ControlOrMeta" | "Shift")[] } = {}) {
@@ -107,9 +106,11 @@ test("an unfolded group is drawn in a labelled frame that holds its operations a
   await expect(label(page, Q[0])).toHaveAttribute("aria-label", /^Queries group/);
   await expect(label(page, Q[0])).toBeFocused();
 
-  // The arrow folds the group into one node; undo brings the frame back.
+  // The menu folds the group into one node; undo brings the frame back.
   const history = (await snapshot(page)).history;
-  await label(page, Q[0]).getByRole("button", { name: "fold Queries" }).click();
+  await expect(label(page, Q[0]).getByRole("button")).toHaveCount(0);
+  await clickLabel(page, Q[0], { button: "right" });
+  await item(page, "Fold on canvas").click();
   await expect(frame(page, Q[0])).toHaveCount(0);
   await expect(page.locator(".group-node")).toHaveCount(1);
   await expect.poll(async () => (await snapshot(page)).history).toBe(history + 1);

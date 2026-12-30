@@ -11,8 +11,8 @@ describe("the menu of a tensor drawn with the marks", () => {
     expect(read(withMarksMenu(marks, 2, own, "Qp"))).toEqual(["2 operations marked", "group", "-", "tensor Qp", "resize"]);
   });
 
-  it("keeps a refused Group with its reason, and the tensor's own entries as they are", () => {
-    const marks: MenuSpec<"group"> = [action("group", true), { kind: "info", label: "Q4 lies between", title: "" }];
-    expect(read(withMarksMenu(marks, 2, own, "Qp"))).toEqual(["2 operations marked", "group", "Q4 lies between", "-", "tensor Qp", "resize"]);
+  it("keeps a refused Group, and the tensor's own entries as they are", () => {
+    const marks: MenuSpec<"group"> = [action("group", true)];
+    expect(read(withMarksMenu(marks, 2, own, "Qp"))).toEqual(["2 operations marked", "group", "-", "tensor Qp", "resize"]);
   });
 });

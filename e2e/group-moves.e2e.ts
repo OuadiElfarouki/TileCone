@@ -115,7 +115,6 @@ test("a frame's label moves the whole group as one undo step", async ({ page }) 
   const history = (await snapshot(page)).history;
   const before = await drawn(page);
   const at = (await label(page, Q[0]).boundingBox())!;
-  // Clear of the fold arrow at the label's left.
   await ctrlDrag(page, { x: at.x + at.width - 3, y: at.y + at.height / 2 }, { x: 0, y: -12 });
 
   const after = await drawn(page);

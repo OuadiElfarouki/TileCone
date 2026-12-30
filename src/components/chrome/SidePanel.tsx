@@ -373,7 +373,7 @@ function Operations(): React.ReactElement {
     [...(list.current?.querySelectorAll<HTMLButtonElement>(".operation-row") ?? [])]
       .find((row) => row.dataset.nodeId === id)?.focus());
   // An ungrouped group's header is gone, so focus goes to its first row.
-  const groupMenu = useOperationGroupMenu(menuIds, "list", focusRow);
+  const groupMenu = useOperationGroupMenu(menuIds, "list", { ungrouped: focusRow });
 
   useEffect(() => {
     setMenuIds(NO_IDS);

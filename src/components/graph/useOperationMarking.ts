@@ -7,7 +7,8 @@ import { graphIsInteractive } from "../../view/workspace";
 import { useOptionsMenu, type OptionsMenuState } from "../chrome/OptionsMenu";
 import { useOperationGroupMenu, type OperationGroupAction } from "../hooks/useOperationGroupMenu";
 import { isPrimaryPress } from "../pointer";
-import { focusOperationNode } from "./focus-when-drawn";
+import { canvasGroupFocus } from "./focus-when-drawn";
+import type { useGraphGestures } from "./useGraphGestures";
 import type { MenuHandlers, MenuSpec } from "../../view/menu";
 
 /** Under Tiles a press anywhere on an operation selects it, except on
@@ -40,9 +41,7 @@ export type MarkTarget = {
   moves?: readonly string[];
 };
 
-type StartNodeDrag = (
-  e: React.PointerEvent<HTMLElement>, key: string, onRelease?: (dragged: boolean) => void, moving?: readonly string[]
-) => boolean;
+type NodeMoves = Pick<ReturnType<typeof useGraphGestures>, "startNodeDrag" | "nudgeNode" | "clearBlocked">;
 
 /**
  * Marking operations on the canvas, as the Operations list does, on the same
@@ -50,14 +49,16 @@ type StartNodeDrag = (
  * marks the operations on a path from the anchor, right-click opens the group
  * menu for the marks or the node. A modified press may also be the start of a
  * borrowed move; it marks only if released inside the click slop.
+ *
+ * `nodeHandlers` is every gesture a node takes, by pointer and by keyboard, so an
+ * operation, a fold node, a folded group and a frame's label cannot differ in one.
  */
-export function useOperationMarking(startNodeDrag: StartNodeDrag): {
+export function useOperationMarking({ startNodeDrag, nudgeNode, clearBlocked }: NodeMoves): {
   preview: MarkPreview;
   menu: OptionsMenuState;
   groupMenu: { spec: MenuSpec<OperationGroupAction>; handlers: MenuHandlers<OperationGroupAction> };
   nodeHandlers: (key: string, target: MarkTarget) => Pick<React.HTMLAttributes<HTMLElement>,
-    "onPointerDownCapture" | "onPointerDown" | "onClick" | "onContextMenu">;
-  markingKeyDown: (e: React.KeyboardEvent<HTMLElement>, unit: readonly string[]) => boolean;
+    "onPointerDownCapture" | "onPointerDown" | "onClick" | "onContextMenu" | "onKeyDown" | "onBlur">;
 } {
   const interactive = useStore(graphIsInteractive);
   const resolved = useStore((s) => s.resolved);
@@ -67,7 +68,7 @@ export function useOperationMarking(startNodeDrag: StartNodeDrag): {
   const seedOperationMarks = useStore((s) => s.seedOperationMarks);
   const menu = useOptionsMenu(interactive);
   const [menuIds, setMenuIds] = useState<readonly string[]>(NO_IDS);
-  const groupMenu = useOperationGroupMenu(menuIds, "canvas", focusOperationNode);
+  const groupMenu = useOperationGroupMenu(menuIds, "canvas", canvasGroupFocus);
   /** Whether the last press was taken by a node drag, whose release has already
    * decided what the press meant; the click that follows it then does nothing. */
   const pressTaken = useRef(false);
@@ -191,19 +192,22 @@ export function useOperationMarking(startNodeDrag: StartNodeDrag): {
       }
       openMenu(e, target);
     },
+    /* Enter and Space are the plain click, Ctrl/Cmd+Enter and Shift+Enter the
+       marking clicks, and the arrows move the node under Arrange. Shift+F10 and the
+       context-menu key raise the context menu event, handled as a right-click. */
+    onKeyDown: (e: React.KeyboardEvent<HTMLElement>) => {
+      if (!graphIsInteractive(useStore.getState()) || e.target !== e.currentTarget) return;
+      if (e.key !== "Enter" && e.key !== " ") {
+        nudgeNode(e, key, { select: target.select, moving: target.moves });
+        return;
+      }
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.key !== "Enter" || !mark(e, target.unit)) plain(target);
+    },
+    onBlur: () => clearBlocked(key),
   });
 
-  /** Ctrl/Cmd+Enter and Shift+Enter on a focused node, the keyboard's marking
-   * clicks. True when the press was taken. Shift+F10 and the context-menu key
-   * raise the context menu event, handled as a right-click. */
-  const markingKeyDown = (e: React.KeyboardEvent<HTMLElement>, unit: readonly string[]): boolean => {
-    if (e.key !== "Enter" || clickOf(e).click === "select") return false;
-    if (!graphIsInteractive(useStore.getState()) || !mark(e, unit)) return false;
-    e.preventDefault();
-    e.stopPropagation();
-    return true;
-  };
-
-  return { preview, menu, groupMenu, nodeHandlers, markingKeyDown };
+  return { preview, menu, groupMenu, nodeHandlers };
 }
 

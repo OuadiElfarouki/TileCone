@@ -20,10 +20,6 @@ export function operationGroupMenuSpec(
 ): { spec: MenuSpec<OperationGroupAction>; group: OperationGroup | undefined } {
   const reason = operationGroupSelection(graph, groups, ids, drawnFolds).reason;
   const group = ids.length ? groups.find((item) => ids.every((id) => item.nodeIds.includes(id))) : undefined;
-  /* Opening the menu on a group's header or node picks exactly that group. The
-     disabled Group item's title is enough there; the info line is kept for
-     selections the reader built and could change. */
-  const wholeGroup = !!group && group.nodeIds.length === new Set(ids).size;
   const oneGroup = "Select operations from one group";
   const spec: MenuSpec<OperationGroupAction> = [
     { kind: "action", id: "group", label: "Group", disabled: !!reason,
@@ -37,19 +33,25 @@ export function operationGroupMenuSpec(
       title: group ? "Rename this group" : oneGroup },
     { kind: "action", id: "ungroup", label: "Ungroup", disabled: !group,
       title: group ? "Ungroup these operations" : oneGroup },
-    ...(reason && !wholeGroup ? [{ kind: "info" as const, label: reason, title: reason }] : []),
   ];
   return { spec, group };
 }
 
+/** Where focus goes when an entry removes what the menu was opened on. */
+export type GroupFocus = {
+  /** Given the first operation of the group that was ungrouped. */
+  ungrouped?: (firstId: string) => void;
+  /** Given the group's key, and whether it is folded now. */
+  disclosed?: (key: string, folded: boolean) => void;
+};
+
 /**
  * The group menu for `ids` with its handlers, for `OptionsMenu`. Group and
  * Rename open the group's name for editing on `surface`, the one the menu was
- * chosen from. `onUngrouped` receives the first operation of an ungrouped
- * group, so the caller can put focus back on something that still exists.
+ * chosen from.
  */
 export function useOperationGroupMenu(
-  ids: readonly string[], surface: OperationGroupSurface, onUngrouped?: (firstId: string) => void
+  ids: readonly string[], surface: OperationGroupSurface, focus: GroupFocus = {}
 ): { spec: MenuSpec<OperationGroupAction>; handlers: MenuHandlers<OperationGroupAction> } {
   const resolved = useStore((s) => s.resolved);
   const groups = useStore((s) => s.operationGroups);
@@ -75,7 +77,9 @@ export function useOperationGroupMenu(
           state.setRenamingGroup({ key, surface });
       },
       disclosure: () => {
-        if (group) useStore.getState().toggleOperationGroup(group.nodeIds[0]);
+        if (!group) return;
+        useStore.getState().toggleOperationGroup(group.nodeIds[0]);
+        focus.disclosed?.(group.nodeIds[0], !group.collapsed);
       },
       rename: () => {
         if (group) useStore.getState().setRenamingGroup({ key: group.nodeIds[0], surface });
@@ -84,7 +88,7 @@ export function useOperationGroupMenu(
         if (!group) return;
         const firstId = group.nodeIds[0];
         useStore.getState().ungroupOperations(firstId);
-        onUngrouped?.(firstId);
+        focus.ungrouped?.(firstId);
       },
     },
     choice: {},

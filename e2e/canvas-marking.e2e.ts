@@ -116,7 +116,8 @@ test("operations are marked on the canvas as in the list, and the marks preview 
   // Right-click on a marked node opens the menu for all the marks.
   await node(page, "einsum_Scores").click({ position: corner, button: "right" });
   await expect(item(page, "Group")).toHaveAttribute("aria-disabled", "true");
-  await expect(menu(page).locator(".options-info")).toContainText("Q4");
+  await item(page, "Group").hover();
+  await expect(page.getByRole("tooltip")).toContainText("Q4");
   await page.keyboard.press("Escape");
   await expect(menu(page)).toHaveCount(0);
   expect(await marks(page)).toEqual(["einsum_Qp", "einsum_Scores"]);
@@ -124,6 +125,9 @@ test("operations are marked on the canvas as in the list, and the marks preview 
   // Right-click on an unmarked node opens its menu without marking it: one operation cannot form a group.
   await node(page, "softmax_P").click({ position: corner, button: "right" });
   await expect(item(page, "Group")).toHaveAttribute("aria-disabled", "true");
+  await expect(page.getByRole("tooltip")).toHaveCount(0);
+  await item(page, "Group").hover();
+  await expect(page.getByRole("tooltip")).toHaveText("Select at least two operations to group.");
   await expect(node(page, "softmax_P")).not.toHaveClass(/\bmarked\b/);
   expect(await marks(page)).toEqual(["einsum_Qp", "einsum_Scores"]);
   await page.keyboard.press("Escape");

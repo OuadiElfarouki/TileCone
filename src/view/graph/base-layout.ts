@@ -70,11 +70,10 @@ export function operationText(calls: readonly Node[]): string {
 /** A collapsed group's node holds its name and its operation count on two lines. */
 export const GROUP_NODE_HEIGHT = 44;
 /** Wide enough for the name and for the longest count line the node can show:
- * at most every tensor it hides is active, so the line fits whatever is selected.
- * The padding keeps the centred text clear of the expand arrow on the right. */
+ * at most every tensor it hides is active, so the line fits whatever is selected. */
 export const groupNodeWidth = (group: Pick<CollapsedGroup, "name" | "nodeIds">, hidden: number): number =>
-  Math.min(260, Math.max(96, group.name.length * 8 + 46,
-    `${group.nodeIds.length} ops${hidden ? ` · ${hidden} hidden active` : ""}`.length * 6.5 + 46));
+  Math.min(260, Math.max(96, group.name.length * 8 + 26,
+    `${group.nodeIds.length} ops${hidden ? ` · ${hidden} hidden active` : ""}`.length * 6.5 + 26));
 
 function layoutAlong(
   resolved: ResolvedGraph,

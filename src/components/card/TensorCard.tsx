@@ -32,7 +32,7 @@ import { CardGridDialog, CardScaleDialog } from "./CardDialogs";
 import { useCardGesture } from "./useCardGesture";
 import { useCardPaint } from "./useCardPaint";
 import { useLensPaint } from "./useLensPaint";
-import { focusOperationNode } from "../graph/focus-when-drawn";
+import { canvasGroupFocus } from "../graph/focus-when-drawn";
 import { useOperationGroupMenu } from "../hooks/useOperationGroupMenu";
 
 export { cardSize } from "../../view/tensor/card-size";
@@ -221,7 +221,7 @@ function TensorCardView({
   /* A tensor drawn with the marks offers what the marks do above its own entries:
      it looks part of them, and it is still this tensor. */
   const markedIds = useStore((s) => (withMarks ? s.operationMarks.ids : NO_IDS));
-  const marksMenu = useOperationGroupMenu(markedIds, "canvas", focusOperationNode);
+  const marksMenu = useOperationGroupMenu(markedIds, "canvas", canvasGroupFocus);
   const menuSpec = withMarks
     ? withMarksMenu(marksMenu.spec, markedIds.length, viewSpec, tensor.name)
     : viewSpec;

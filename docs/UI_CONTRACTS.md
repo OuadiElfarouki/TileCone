@@ -645,13 +645,14 @@ group's header, into view in the panel without opening the section or the group.
 managers and layer panels, the first Ctrl/Cmd-click after a plain click also marks the
 plain-clicked row, so clicking `Qp` and Ctrl-clicking `Q4` and `Qh` marks all three; a plain
 click alone marks nothing. Right-click on a row or node that is not marked opens its menu without
-marking it, with **Group** disabled; the marks stay as they were. One operation cannot form a
+marking it, with **Group** disabled; pointing at the entry, or walking to it with the arrows, says
+why in a popup beside the menu, and no line of the menu does. The marks stay as they were. One operation cannot form a
 group, and a mark on it would show a selection that nothing can act on. **Group** requires
 two or more ungrouped operations connected through tensors among themselves, with no other
-operation between them; otherwise it is disabled and the menu says why, naming the operations
+operation between them; otherwise it is disabled and its popup says why, naming the operations
 in between (`Q4, Qh` for `Qp` with `Scores`) or calling the selection independent (`Kp` with
 `Qp`). Operations the canvas draws as one node, a fold such as `einsum +2`, are refused too,
-whole or in part, because the group's frame would hold that single node; the menu says to
+whole or in part, because the group's frame would hold that single node; the popup says to
 unfold the layout first. The rule reads the folds the canvas draws, so the list and the canvas
 answer alike. The new group appears as one block where its first operation was listed, named
 "Group N" with the name ready to edit. **Ungroup** and **Rename group** are available on a
@@ -667,7 +668,9 @@ with its primitive subgraph, or editing the source, keeps every group that still
 names any it removed; loading another example starts without groups. With fewer than two
 operations no grouping is offered.
 
-**Why.** Readers can find a named stage in a long listing and unfold it to inspect the
+**Why.** The reason for a refusal is an answer to trying the entry. As a line of the menu it was
+read on every right-click of a node, by readers who were not grouping. Every disabled entry of every
+menu answers in the same way. Readers can find a named stage in a long listing and unfold it to inspect the
 individual operations. Seeding the selection from the plain-clicked row matches what readers expect from other
 list selections; marking on every plain click would leave a mark behind each probe. The rule
 follows the graph rather than list position because the
@@ -681,7 +684,7 @@ scrolls to it instead of opening it.
 **Do.** On Multi-head attention, group `Qp`, `Q4` and `Qh` (E11a) and fold it. Click its node,
 then press Escape. Tile `Out`, switch the direction between backward, forward and both, and hover
 the node. Open the Plan view, tile `Out` and inspect a task that reads `Qh`. Double-click the
-node, then click its arrow and undo, then group `Q4`, `Qh` and `Scores` instead while the graph is folded (E12).
+node, then choose **Unfold on canvas** in its right-click menu and undo, then group `Q4`, `Qh` and `Scores` instead while the graph is folded (E12).
 
 **Expect.** The group is drawn as one node with its name and "3 ops"; `Qp` and `Q4`, made and read
 only inside it, have no cards, while `X`, `Wq` and `Qh` are drawn with one link each to or from the
@@ -692,17 +695,19 @@ forward apart, entangled regions, and in the Plan view the task's reads, compute
 plan's tilings of hidden tensors are listed apart and not counted, since a tiling is configured
 rather than reached by the question asked. A hidden over-approximated region gives the node `≈` and a dashed border, in
 the Plan view too. While the selected operation is a member, the node says it contains it,
-distinct from the group being selected. The node's arrow unfolds the group on the canvas and in the
-list, and undo folds it again; double-clicking does nothing. Folding and unfolding change only
+distinct from the group being selected. The node takes its states as an operation node does, on the
+border: thin accent when pointed at or holding the selected operation, thick accent when selected,
+grey while moved, warning when blocked, and never a fill; only the stacked outline behind it differs,
+and it looks the same in every state. An unfolded group's frame and label take the same states on
+their borders. Neither the node nor the label draws an arrow or any other control: **Fold on
+canvas** and **Unfold on canvas** in the menu fold and unfold the group on the canvas and in the list,
+and undo reverts it; double-clicking does nothing. Folding and unfolding change only
 the group: every other card stays where it is drawn, the node takes the frame's centre and the frame
 opens where the node was, pushing aside only the nodes in its way, over about 250 ms (at once with
 reduced motion), without the view moving; undo gives back the earlier positions exactly. Focus moves
-from the arrow to the node or the frame's label. Zoomed out, the label keeps
+to the node or the frame's label. Zoomed out, the label keeps
 `≈` first, then the active count, then the name, then "N ops", as a fold's name gives way to its
-count; where nothing fits, the node's stacked outline still marks it as a group. Its arrow also
-unfolds it, and is enlarged against the label floor as the label is, within the right 35% of the
-node's width and no taller than the node and half the gap kept between nodes: at the fitted zoom a fixed-size arrow was a 2-3 px target, and a larger fixed box
-would cover the node and take the press that selects and moves the group. With the group selected, `O` frames the node, or, once unfolded, all its members and
+count; where nothing fits, the node's stacked outline still marks it as a group. With the group selected, `O` frames the node, or, once unfolded, all its members and
 their tensors. Every figure, list and tile is the
 same folded and unfolded. No fold crosses the group's edge: with the graph folded, the `Qp`
 card is drawn and its operation stays outside the group's node.
@@ -712,7 +717,10 @@ Each outside tensor has one link to the node however many times its members read
 **Why.** A reader who has organized a graph into stages explores tiles against that picture, so the
 app never opens a folded group for them; a group opened by a tile would move every card. The
 node says what it hides instead, so the picture is still never a lie. A group is a selection of its
-own because the last of its operations is not what it stands for. Disclosure moves only the group, and shows the
+own because the last of its operations is not what it stands for. It is a node to the reader, so one
+set of rules draws and handles both kinds (`operationNodeProps`, `nodeStateClass`). The canvas had
+arrows for folding, which repeated the menu, took part of the press area that selects and moves the
+group, and were a 2-3 px target at the fitted zoom; the list keeps its arrow, the usual control of a row that opens. Disclosure moves only the group, and shows the
 move, so the reader keeps their place in a picture they may have arranged by hand.
 
 

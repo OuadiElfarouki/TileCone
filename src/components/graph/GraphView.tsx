@@ -34,17 +34,17 @@ import { useGraphLayout } from "../hooks/useGraphLayout";
 import { useMoveModifier } from "../hooks/useMoveModifier";
 import { useGraphGestures } from "./useGraphGestures";
 import { INITIAL_TRANSFORM, useGraphViewport, type Transform } from "./useGraphViewport";
-import { focusWhenDrawn } from "./focus-when-drawn";
 import { useMarkingRectangle } from "./useMarkingRectangle";
 import { useLitTensors } from "../hooks/useLitTensors";
 import { useArrangeTween } from "./useArrangeTween";
 import { usePlacementCarry } from "./usePlacementCarry";
 import { canSelectOperation, useOperationMarking } from "./useOperationMarking";
 import { CanvasGroupName } from "./CanvasGroupName";
-import { GroupFrames, labelSelector } from "./GroupFrames";
+import { GroupFrames } from "./GroupFrames";
 import { frameLabels as placeFrameLabels } from "../../view/graph/frame-label";
 import { OptionsMenu } from "../chrome/OptionsMenu";
 import { nodeUnit, unitInTheWay } from "../../view/graph/marking";
+import { nodeStateClass, nodeStateHint, nodeStateLabel, type NodeState } from "../../view/graph/node-state";
 import { unitMark } from "../../view/operation-marks";
 
 export { canSelectOperation };
@@ -84,10 +84,6 @@ export function visibleEntangledTensorIds(
 const MARKING_HINT = "\nCtrl/Cmd-click to mark for grouping, Shift-click to mark the operations between, right-click for group options";
 const MARKING_KEYS = "Control+Enter Meta+Enter Shift+Enter Shift+F10";
 
-/** How a node's accessible name says what the marks make of it. */
-const markLabel = (mark: "all" | "some" | "none", inTheWay: boolean): string =>
-  `${mark === "all" ? ", marked" : mark === "some" ? ", partly marked" : ""}${inTheWay ? ", lies between the marked operations" : ""}`;
-
 export function GraphView(): React.ReactElement {
   const interactive = useStore(graphIsInteractive);
   const resolved = useStore((s) => s.resolved);
@@ -107,8 +103,6 @@ export function GraphView(): React.ReactElement {
   const selectedOp = useStore((s) => s.selectedOp);
   const setSelectedGroup = useStore((s) => s.setSelectedGroup);
   const selectedGroup = useStore((s) => s.selectedGroup);
-  const toggleOperationGroup = useStore((s) => s.toggleOperationGroup);
-  const seedOperationMarks = useStore((s) => s.seedOperationMarks);
   const marks = useStore((s) => s.operationMarks);
   const renamingGroup = useStore((s) => s.renamingGroup);
   const focusOp = useStore(focusOperation);
@@ -331,7 +325,7 @@ export function GraphView(): React.ReactElement {
     nudgeNode, clearBlocked, dragFollow, isDraggingNode, isResizing } = useGraphGestures({
       sceneRef, baseLayoutRef, tfRef, movedRef, interactive,
     });
-  const { preview, menu, groupMenu, nodeHandlers, markingKeyDown } = useOperationMarking(startNodeDrag);
+  const { preview, menu, groupMenu, nodeHandlers } = useOperationMarking({ startNodeDrag, nudgeNode, clearBlocked });
   const { containerRef, tf, viewport, panning, fit, zoomBy, refitAfterLayout, atFloor, panHandlers } = useGraphViewport({
     resolved, baseLayout, layoutPending, scene: placedScene, sceneRef, nodeById, tfRef, movedRef, keepViewRef, isResizing,
   });
@@ -438,6 +432,50 @@ export function GraphView(): React.ReactElement {
   const focusLabel = focusGroup !== undefined ? `the ${focusGroup} group` : focused
     ? `${focused.outputs.map((id) => resolved.tensors[id]?.name ?? id).join(", ")} = ${opCallLabel(focused)}`
     : "the operation";
+  /** What an operation node and a folded group's have in common, which is all but
+   * their content: how they are placed, show their state, are named and take input. */
+  const operationNodeProps = (p: PlacedGraphNode, node: {
+    kind: "operation" | "group";
+    selected: boolean;
+    containsSelected?: boolean;
+    approximate: boolean;
+    /** The tooltip and the accessible name, before the state and the gestures. */
+    title: string;
+    name: string;
+    select: () => void;
+  }) => {
+    const key = nodeKey("op", p.id);
+    const unit = nodeUnit(p, operationGroups);
+    const state: NodeState = {
+      hot: !hasResult || hotNodes.has(p.id),
+      selected: node.selected, containsSelected: node.containsSelected,
+      moving: movingNode === key, blocked: blockedNode === key,
+      mark: unitMark(marks, unit), inTheWay: unitInTheWay(unit, preview.between),
+    };
+    return {
+      className: `op-node${node.kind === "group" ? " group-node" : ""}${overview.ops.has(p.id) ? " overview" : ""}${
+        node.approximate ? " approximate" : ""}${nodeStateClass(state)}`,
+      style: {
+        left: p.x, top: p.y, width: p.w, height: p.h,
+        "--view-scale": tf.k,
+        "--label-scale": overviewTextScale(tf.k),
+        ...arrange.nodeStyle(key),
+      } as React.CSSProperties,
+      // Arrange adds a line rather than replacing the others: the operation is
+      // still the subject, dragging is just now available.
+      title: `${node.title}${nodeStateHint(state)}${markingHint}${
+        !arranging ? "" : state.blocked ? "\ndrag: blocked by a neighbouring node" : "\ndrag to reposition"}`,
+      tabIndex: 0,
+      role: "group",
+      "data-node-move": arranging ? "" : undefined,
+      "data-unit": unit.join(" "),
+      "aria-label": `${node.name}${nodeStateLabel(state)}`,
+      "aria-keyshortcuts": `${arranging ? "Enter Space ArrowUp ArrowDown ArrowLeft ArrowRight" : "Enter Space"} ${MARKING_KEYS}`,
+      ...nodeHandlers(key, { kind: node.kind, unit, select: node.select }),
+      ...dragFollow,
+    };
+  };
+
   const renderEdges = (layer: EdgePresentation["layer"]) => (
     <svg className={`edges ${layer}`} width={scene.width} height={scene.height} aria-hidden>
       {scene.edges.map((edge) => {
@@ -500,7 +538,7 @@ export function GraphView(): React.ReactElement {
         <GroupFrames
           frames={scene.frames} labels={frameLabels} placed={overview.frames} viewScale={tf.k}
           hot={(unit) => !hasResult || unit.some((id) => hotNodes.has(id))}
-          nodeHandlers={nodeHandlers} markingKeyDown={markingKeyDown} nudgeNode={nudgeNode} dragFollow={dragFollow} clearBlocked={clearBlocked}
+          nodeHandlers={nodeHandlers} dragFollow={dragFollow}
           movingNode={movingNode} blockedNode={blockedNode} hint={markingHint}
         />
         {renderEdges("behind")}
@@ -520,65 +558,25 @@ export function GraphView(): React.ReactElement {
             const { calls, approximate } = operationOf(p);
             const hidden = groupHidden.get(p.id) ?? [];
             const active = activeHidden(hidden, roles).length;
-            const selected = selectedGroup === groupKey;
-            // A member chosen elsewhere is inside the box: the node says so without
-            // reading as the group itself being selected.
-            const containsSelected = !selected && selectedOp !== null && calls.some((call) => call.id === selectedOp);
-            const toggle = () => toggleOperationGroup(groupKey);
-            const hot = !hasResult || hotNodes.has(p.id);
             const label = overview.ops.get(p.id);
-            const key = nodeKey("op", p.id);
-            const select = () => setSelectedGroup(groupKey);
-            const unit = nodeUnit(p, operationGroups);
-            const mark = unitMark(marks, unit);
-            const inTheWay = unitInTheWay(unit, preview.between);
             const renaming = renamingGroup?.surface === "canvas" && renamingGroup.key === groupKey;
             return (
               <div
                 key={`n:${p.id}`}
-                className={`op-node group-node${hot ? "" : " dim"}${label ? " overview" : ""}${approximate ? " approximate" : ""}${
-                  selected ? " selected" : containsSelected ? " contains-selected" : ""
-                }${movingNode === key ? " moving" : ""}${blockedNode === key ? " blocked" : ""}${
-                  mark === "all" ? " marked" : mark === "some" ? " marked-some" : ""}${inTheWay ? " in-the-way" : ""}`}
-                style={{
-                  left: p.x, top: p.y, width: p.w, height: p.h,
-                  "--view-scale": tf.k,
-                  "--label-scale": overviewTextScale(tf.k),
-                  ...arrange.nodeStyle(key),
-                } as React.CSSProperties}
-                title={`${groupNodeTitle(name, calls.length, hidden, roles, (id) => resolved.tensors[id]?.name ?? id, approximateFolds)}${
-                  containsSelected ? "\ncontains the selected operation" : ""}${
-                  inTheWay ? "\nlies between the marked operations" : ""}${markingHint}${
-                  arranging
-                    ? blockedNode === key
-                      ? "\ndrag: blocked by a neighbouring node"
-                      : "\ndrag to reposition"
-                    : "\nthe arrow unfolds it"
-                }`}
-                tabIndex={0}
-                role="group"
-                data-node-move={arranging ? "" : undefined}
+                {...operationNodeProps(p, {
+                  kind: "group",
+                  selected: selectedGroup === groupKey,
+                  // A member chosen elsewhere is inside the box: the node says so without
+                  // reading as the group itself being selected.
+                  containsSelected: selectedOp !== null && calls.some((call) => call.id === selectedOp),
+                  approximate,
+                  title: groupNodeTitle(name, calls.length, hidden, roles, (id) => resolved.tensors[id]?.name ?? id, approximateFolds),
+                  name: `${name} group, ${calls.length} operations, folded${
+                    active ? `, ${active} active hidden tensor${active === 1 ? "" : "s"}` : ""}${
+                    approximate ? ", over-approximated" : ""}`,
+                  select: () => setSelectedGroup(groupKey),
+                })}
                 data-group={groupKey}
-                data-unit={unit.join(" ")}
-                aria-label={`${name} group, ${calls.length} operations, folded${
-                  active ? `, ${active} active hidden tensor${active === 1 ? "" : "s"}` : ""}${
-                  approximate ? ", over-approximated" : ""}${
-                  selected ? ", selected" : containsSelected ? ", contains the selected operation" : ""}${
-                  markLabel(mark, inTheWay)}`}
-                aria-keyshortcuts={`${arranging ? "Enter Space ArrowUp ArrowDown ArrowLeft ArrowRight" : "Enter Space"} ${MARKING_KEYS}`}
-                onKeyDown={(e) => {
-                  if (!graphIsInteractive(useStore.getState())) return;
-                  if (e.target !== e.currentTarget) return;
-                  if (markingKeyDown(e, unit)) return;
-                  if (e.key === "Enter" || e.key === " ") {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    select();
-                  } else nudgeNode(e, key, { select });
-                }}
-                onBlur={() => clearBlocked(key)}
-                {...nodeHandlers(key, { kind: "group", unit, select })}
-                {...dragFollow}
               >
                 {/* Rename group chosen from the canvas menu edits the name here. */}
                 {renaming && (
@@ -608,91 +606,29 @@ export function GraphView(): React.ReactElement {
                     )}
                   </span>
                 )}
-                {/* How the canvas expands a group, drawn as a folded operation's
-                    substitute button is and blocked from selecting the node in the
-                    same way; the sidebar's arrow and group menu do the same. */}
-                <button
-                  className="expand-btn"
-                  title={`unfold ${name}`}
-                  aria-label={`unfold ${name}`}
-                  onClick={(ev) => {
-                    ev.stopPropagation();
-                    if (!graphIsInteractive(useStore.getState())) return;
-                    toggle();
-                    // The frame's label takes focus from the arrow, which goes with the node.
-                    focusWhenDrawn(labelSelector(groupKey), ev.currentTarget);
-                  }}
-                >
-                  ⌄
-                </button>
               </div>
             );
           }
           if (p.kind === "op") {
             const node = nodeById.get(p.id)!;
             const { calls, main, folds, approximate } = operationOf(p);
-            const selected = selectedOp !== null && calls.some((call) => call.id === selectedOp);
-            const hot = !hasResult || hotNodes.has(p.id);
             const label = overview.ops.get(p.id);
-            const key = nodeKey("op", p.id);
-            const unit = nodeUnit(p, operationGroups);
-            const mark = unitMark(marks, unit);
-            const inTheWay = unitInTheWay(unit, preview.between);
             return (
               <div
                 key={`n:${p.id}`}
-                className={`op-node${hot ? "" : " dim"}${label ? " overview" : ""}${approximate ? " approximate" : ""}${
-                  selected ? " selected" : ""
-                }${movingNode === key ? " moving" : ""}${blockedNode === key ? " blocked" : ""}${
-                  mark === "all" ? " marked" : mark === "some" ? " marked-some" : ""}${inTheWay ? " in-the-way" : ""}`}
-                style={{
-                  left: p.x, top: p.y, width: p.w, height: p.h,
-                  "--view-scale": tf.k,
-                  "--label-scale": overviewTextScale(tf.k),
-                  ...arrange.nodeStyle(key),
-                } as React.CSSProperties}
-                /* The registry name stays in the tooltip beside the attributes:
-                   the card says what was written, the title says what runs. The
-                   Arrange tool adds a line rather than replacing them: the
-                   operation is still the subject, dragging is just now available. */
-                title={`${calls.length > 1
-                  ? calls.map((call) => `${call.outputs.map((id) => resolved.tensors[id].name).join(", ")} = ${opCallLabel(call)}`).join("\n")
-                  : `${node.op}\n${JSON.stringify(node.attrs)}`}${
-                  inTheWay ? "\nlies between the marked operations" : ""}${markingHint}${
-                  arranging
-                    ? blockedNode === key
-                      ? "\ndrag: blocked by a neighbouring node"
-                      : "\ndrag to reposition"
-                    : ""
-                }`}
-                /* Selection is always available; Arrange adds movement. */
-                tabIndex={0}
-                role="group"
-                data-node-move={arranging ? "" : undefined}
-                data-op={p.id}
-                data-unit={unit.join(" ")}
-                aria-label={`${opCallLabel(main)} operation${calls.length > 1 ? ` with ${calls.length - 1} folded` : ""}${selected ? ", selected" : ""}${
-                  markLabel(mark, inTheWay)}`}
-                aria-keyshortcuts={`${arranging ? "Enter Space ArrowUp ArrowDown ArrowLeft ArrowRight" : "Enter Space"} ${MARKING_KEYS}`}
-                onKeyDown={(e) => {
-                  if (!graphIsInteractive(useStore.getState())) return;
-                  if (e.target !== e.currentTarget) return;
-                  if (markingKeyDown(e, unit)) return;
-                  if (e.key === "Enter" || e.key === " ") {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    // The keyboard's plain click: it probes and clears the marks.
-                    seedOperationMarks(unit);
-                    setSelectedOp(main.id);
-                  } else nudgeNode(e, key, { select: () => setSelectedOp(main.id) });
-                }}
-                onBlur={() => clearBlocked(key)}
-                {...nodeHandlers(key, {
+                {...operationNodeProps(p, {
                   kind: "operation",
-                  unit,
+                  selected: selectedOp !== null && calls.some((call) => call.id === selectedOp),
+                  approximate,
+                  /* The registry name stays in the tooltip beside the attributes:
+                     the card says what was written, the title says what runs. */
+                  title: calls.length > 1
+                    ? calls.map((call) => `${call.outputs.map((id) => resolved.tensors[id].name).join(", ")} = ${opCallLabel(call)}`).join("\n")
+                    : `${node.op}\n${JSON.stringify(node.attrs)}`,
+                  name: `${opCallLabel(main)} operation${calls.length > 1 ? ` with ${calls.length - 1} folded` : ""}`,
                   select: () => setSelectedOp(main.id),
                 })}
-                {...dragFollow}
+                data-op={p.id}
               >
                 {/* Below the overview scale a label the solver could not place
                     is left out rather than drawn at its 100% size inside the

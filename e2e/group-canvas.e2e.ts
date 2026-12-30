@@ -53,10 +53,12 @@ test("a collapsed group is one node on the canvas that a tile reaches without op
   await expect(groupNode(page)).toHaveAttribute("title", /Qp {2}backward dependency/);
   await expect(card(page, "Qp")).toHaveCount(0);
 
-  // A double-click is not a way to expand: only the arrow and the menus are.
+  // A double-click is not a way to expand: only the menus are, and the node draws no control.
   await groupNode(page).dblclick();
   await expect(groupNode(page)).toHaveCount(1);
-  await groupNode(page).locator(".expand-btn").click();
+  await expect(groupNode(page).getByRole("button")).toHaveCount(0);
+  await groupNode(page).click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Unfold on canvas" }).click();
   await expect(groupNode(page)).toHaveCount(0);
   await page.keyboard.press("Control+z");
   await expect(groupNode(page)).toHaveCount(1);
@@ -84,7 +86,7 @@ const inView = (page: Page, id: string) => page.evaluate((tensorId) => {
 
 const OUT_TILE = { boxes: [[{ lo: 0, hi: 1 }, { lo: 0, hi: 8 }, { lo: 0, hi: 128 }]], exact: true, reasons: [] };
 
-test("a collapsed group keeps its active hidden count at the fitted zoom, and its arrow expands it", async ({ page }) => {
+test("a collapsed group keeps its active hidden count at the fitted zoom, and its menu unfolds it", async ({ page }) => {
   await act(page, "loadExampleAsync", EXAMPLES.findIndex((e) => e.name === "Multi-head attention"));
   await expect(page.getByRole("button", { name: "8 folded" })).toBeVisible();
   // Grouping refuses operations drawn as one fold node: each member is drawn apart first.
@@ -108,8 +110,9 @@ test("a collapsed group keeps its active hidden count at the fitted zoom, and it
   await page.mouse.click(point!.x, point!.y);
   expect(await store(page)).toEqual({ selectedOp: null, selectedGroup: null });
 
-  // The arrow is the visible way to expand; pressing it does not select the group first.
-  await groupNode(page).getByRole("button", { name: "unfold Q projection" }).click();
+  // Unfolding from the menu does not select the group.
+  await groupNode(page).click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Unfold on canvas" }).click();
   await expect(groupNode(page)).toHaveCount(0);
   expect((await store(page)).selectedGroup).toBeNull();
 });
