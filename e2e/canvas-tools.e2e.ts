@@ -142,3 +142,88 @@ test("tidy closes the space a moved node leaves, keeps the arrangement, and is o
   await page.keyboard.press("ControlOrMeta+z");
   expect(await offsets()).toBe(before);
 });
+
+const tilesOf = (page: Page) => page.evaluate(() => JSON.stringify((window as unknown as {
+  __TILECONE__: { getState(): S } }).__TILECONE__.getState().selection?.parts ?? null));
+
+test("under Arrange the keys and the Operations list leave the tiles alone", async ({ page }) => {
+  const at = await centre(page, Y_CARD);
+  await page.mouse.click(at.x, at.y);
+  const tiles = await tilesOf(page);
+  await tool(page, "arrange").click();
+  await page.keyboard.press("ArrowRight");
+  await page.locator(Y_OP).focus();
+  await page.keyboard.press("Delete");
+  expect(await tilesOf(page)).toBe(tiles);
+  await page.locator("details.operations-section > summary").click();
+  const row = page.locator('.operation-row[data-node-id="elementwise_Z"]');
+  await row.click();
+  expect(await store(page)).toMatchObject({ op: "elementwise_Z", tiles: 1 });
+  expect(await tilesOf(page)).toBe(tiles);
+  // Under Tiles the same click starts from a tile on the operation's output.
+  await tool(page, "tiles").click();
+  await row.click();
+  expect(await tilesOf(page)).toContain('"tensorId":"Z"');
+});
+
+for (const name of ["tiles", "arrange"] as const)
+  test(`a right-click on a card keeps the selected operation (${name})`, async ({ page }) => {
+    await tool(page, name).click();
+    await page.locator(Y_OP).click();
+    const at = await centre(page, '[data-tensor-id="Z"] canvas');
+    await page.mouse.click(at.x, at.y, { button: "right" });
+    await expect(page.getByRole("menu")).toBeVisible();
+    expect((await store(page)).op).toBe("elementwise_Y");
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("menu")).toHaveCount(0);
+    expect((await store(page)).op).toBe("elementwise_Y");
+  });
+
+test("an Alt-click where nothing is drawn draws nothing", async ({ page }) => {
+  const at = await centre(page, Y_CARD);
+  await page.keyboard.down("Alt");
+  await page.mouse.click(at.x, at.y);
+  await page.keyboard.up("Alt");
+  expect((await store(page)).tiles).toBe(0);
+});
+
+test("folding tensors after a group fold keeps what the reader moved", async ({ page }) => {
+  await runSource(page, "X = Tensor(16, 32)\nW = Tensor(32, 32)\na = relu(X)\nb = reshape(a, [32, 16])\n" +
+    "c = permute_dims(b, [1, 0])\nd = matmul(c, W)\ne = relu(d)\nf = abs(e)\n");
+  const state = () => page.evaluate(() => {
+    const s = (window as unknown as { __TILECONE__: { getState(): {
+      nodeOffsets: Record<string, { dx: number; dy: number }>; placementOffsets: object; arrangement: { folded: string[] } } } }).__TILECONE__.getState();
+    return { f: s.nodeOffsets["t:f"], held: Object.keys(s.placementOffsets).length, folded: s.arrangement.folded };
+  });
+  await act(page, "setNodeOffsets", { "t:f": { dx: 60, dy: 300 } });
+  await act(page, "createOperationGroup", ["matmul_d", "elementwise_e"], "G");
+  await expect(page.locator(".group-frame")).toHaveCount(1);
+  await act(page, "toggleOperationGroup", "matmul_d");
+  await expect.poll(async () => (await state()).held).toBeGreaterThan(0);
+  await act(page, "setFolded", ["b", "c"]);
+  expect(await state()).toMatchObject({ f: { dx: 60, dy: 300 }, held: 0, folded: ["b", "c"] });
+});
+
+test("tidy has nothing to do on a generated layout with a framed group", async ({ page }) => {
+  await act(page, "createOperationGroup", ["elementwise_Y", "elementwise_Z"], "G");
+  await expect(page.locator(".group-frame")).toHaveCount(1);
+  await act(page, "resetNodeLayout");
+  await expect(page.getByRole("button", { name: "tidy", exact: true })).toBeDisabled();
+});
+
+test("a gap made by moving the first card back stays closed when tensors fold after tidy", async ({ page }) => {
+  await runSource(page, "X = Tensor(16, 32)\nW = Tensor(32, 32)\na = relu(X)\nb = reshape(a, [32, 16])\n" +
+    "c = permute_dims(b, [1, 0])\nd = matmul(c, W)\n");
+  const along = () => page.evaluate(() => {
+    const s = (window as unknown as { __TILECONE__: { getState(): {
+      nodeOffsets: Record<string, { dx: number; dy: number }>; arrangement: { direction: string } } } }).__TILECONE__.getState();
+    return { direction: s.arrangement.direction, x: s.nodeOffsets["t:X"] ?? { dx: 0, dy: 0 } };
+  });
+  const { direction } = await along();
+  await act(page, "setNodeOffsets", { "t:X": direction === "LR" ? { dx: -500, dy: 0 } : { dx: 0, dy: -500 } });
+  await page.getByRole("button", { name: "tidy", exact: true }).click();
+  await act(page, "setFolded", ["b"]);
+  const { x } = await along();
+  expect(Math.abs(x.dx) + Math.abs(x.dy)).toBeLessThan(1);
+  await expect(page.getByRole("button", { name: "tidy", exact: true })).toBeDisabled();
+});

@@ -29,13 +29,13 @@ const inField = (target: unknown): boolean =>
 const NO_IDS: readonly string[] = [];
 
 /** A drawn node the reader can mark: the operations it stands for, and what a
- * plain click on it does. `seed` is for an operation node, whose plain click
- * probes it and clears the marks; a folded group's click selects the group and
- * leaves the marks alone. */
+ * plain click on it does. A click on an `operation` node, which a fold node is
+ * too, probes it, clears the marks and seeds the next ones; a click on a `group`,
+ * folded or framed, selects the group and leaves the marks alone. */
 export type MarkTarget = {
+  kind: "operation" | "group";
   unit: readonly string[];
   select: () => void;
-  seed?: () => void;
   /** What a drag moves when not the node alone: a frame moves everything it holds. */
   moves?: readonly string[];
 };
@@ -64,6 +64,7 @@ export function useOperationMarking(startNodeDrag: StartNodeDrag): {
   const groups = useStore((s) => s.operationGroups);
   const drawnFolds = useStore((s) => s.drawnFolds);
   const marks = useStore((s) => s.operationMarks);
+  const seedOperationMarks = useStore((s) => s.seedOperationMarks);
   const menu = useOptionsMenu(interactive);
   const [menuIds, setMenuIds] = useState<readonly string[]>(NO_IDS);
   const groupMenu = useOperationGroupMenu(menuIds, "canvas", focusOperationNode);
@@ -106,11 +107,12 @@ export function useOperationMarking(startNodeDrag: StartNodeDrag): {
     return true;
   };
   const plain = (target: MarkTarget) => {
-    target.seed?.();
+    // The whole node, as a Ctrl/Cmd-click on it would mark.
+    if (target.kind === "operation") seedOperationMarks(target.unit);
     target.select();
   };
 
-  const openMenu = (e: React.MouseEvent<HTMLElement>, { unit, seed }: MarkTarget) => {
+  const openMenu = (e: React.MouseEvent<HTMLElement>, { kind, unit }: MarkTarget) => {
     const state = useStore.getState();
     /* The menu acts on the marks when the node is one of them, else on the node
        alone. Right-click never marks: one operation cannot form a group, so
@@ -120,7 +122,7 @@ export function useOperationMarking(startNodeDrag: StartNodeDrag): {
        node or frame offers the group's own entries unless all of it is marked, as
        its Operations header does. */
     const marked = unitMark(state.operationMarks, unit);
-    const onMarks = marked === "all" || (marked === "some" && seed !== undefined);
+    const onMarks = marked === "all" || (marked === "some" && kind === "operation");
     e.currentTarget.focus({ preventScroll: true });
     setMenuIds(onMarks ? state.operationMarks.ids : unit);
     if (state.renamingGroup?.surface === "canvas") state.setRenamingGroup(null);

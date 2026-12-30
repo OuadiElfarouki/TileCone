@@ -464,14 +464,14 @@ describe("node layout transactions", () => {
     const before = S().nodeOffsets, depth = S().workspaceHistory.length;
     S().tidyNodeLayout({ "t:B": { dx: 0, dy: 40 } });
     expect(S().nodeOffsets).toEqual({ "t:B": { dx: 0, dy: 40 } });
-    expect(S().offsetsCarried).toBe(true);
+    // The move is the reader's, less what tidying took back of it.
+    expect(S().placementOffsets).toEqual({});
     expect(S().workspaceHistory).toHaveLength(depth + 1);
     S().tidyNodeLayout({ "t:B": { dx: 0, dy: 40 } });
     expect(S().workspaceHistory).toHaveLength(depth + 1);
 
     S().undoWorkspace();
     expect(S().nodeOffsets).toEqual(before);
-    expect(S().offsetsCarried).toBe(false);
   });
 
   it("does not record resetting an untouched layout", () => {
@@ -904,6 +904,19 @@ describe("selection editing through the store", () => {
     S().setSelection("C", fromBox(box([80, 96], [0, 64])), "subtract");
     expect(selCount()).toBe(64 * 64 - 16 * 64);
     expect(selBoxes()).toHaveLength(2);
+  });
+
+  it("a cut that meets no tile changes nothing and records nothing", () => {
+    const { selection, workspaceHistory } = S();
+    S().setSelection("C", fromBox(box([0, 32], [100, 132])), "subtract");
+    S().setSelection("A", fromBox(box([0, 32], [0, 32])), "subtract");
+    expect(S().selection).toBe(selection);
+    expect(S().workspaceHistory).toBe(workspaceHistory);
+    S().clearSelection();
+    const cleared = S().workspaceHistory;
+    S().setSelection("C", fromBox(box([0, 32], [0, 32])), "subtract");
+    expect(sel()).toBeNull();
+    expect(S().workspaceHistory).toBe(cleared);
   });
 
   it("an explicit union gesture adds a part", () => {
@@ -1840,6 +1853,16 @@ describe("size-only runs", () => {
     expect(S().viewCfgs.X.projection).toBe(false);
     expect(S().viewCfgs.X.sliders).toEqual([1, 0, 0]);
     expect(S().selection).toBeNull();
+  });
+
+  it("keeps the reader's own moves apart from the placement it carries", () => {
+    S().applyDSL(program(4));
+    S().setNodeOffset("t:Y", { dx: 60, dy: 20 });
+    S().applyDSL(program(2));
+    // The canvas holds Y where it was drawn, 10 off the new layout's place for it.
+    S().carryPlacement({ "t:Y": { dx: 70, dy: 20 } });
+    expect(S().nodeOffsets["t:Y"]).toEqual({ dx: 70, dy: 20 });
+    expect(S().placementOffsets["t:Y"]).toEqual({ dx: 10, dy: 0 });
   });
 
   it("starts fresh when the graph itself changed", () => {

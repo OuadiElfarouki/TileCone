@@ -3,6 +3,7 @@ import { operationGroupsFit, operationGroupSelection, selectedGroupGone, type Op
 import { graphIsInteractive } from "../../view/workspace";
 import { groupNodeId } from "../../view/graph/collapse";
 import { nodeKey } from "../../view/graph/graph-scene";
+import { withoutOffset } from "../../view/graph/node-layout";
 import { recordWorkspace } from "../history";
 import {
   drawnUnits, foldedGroupUnits, liveSeed, marksWithout, NO_MARKS, rangeMarks, rectangleMarks, seededMarks, toggledMarks,
@@ -57,10 +58,10 @@ export function operationGroupActions(set: SetState, get: GetState): Pick<
       const created = groups[groups.length - 1];
       set({ operationMarks: NO_MARKS, groupPlacement: { kind: "create", key: created.nodeIds[0], nodeIds: created.nodeIds } });
       const key = nodeKey("op", groupNodeId(groups[groups.length - 1].nodeIds[0]));
-      if (key in get().nodeOffsets) {
-        const { [key]: _stale, ...rest } = get().nodeOffsets;
-        set({ nodeOffsets: rest });
-      }
+      // Either part of a displacement can be there without the other.
+      const { nodeOffsets, placementOffsets } = get();
+      if (key in nodeOffsets || key in placementOffsets)
+        set({ nodeOffsets: withoutOffset(nodeOffsets, key), placementOffsets: withoutOffset(placementOffsets, key) });
     },
     renameOperationGroup: (firstNodeId, name) => {
       const label = name.trim();

@@ -141,14 +141,15 @@ describe("a link that cannot be trusted is refused, not repaired", () => {
   });
 
   it("rejects malformed node layout offsets", () => {
-    for (const pos of [
+    for (const offsets of [
       { "t:B": [1] },
       { "t:B": [1, Infinity] },
       { "t:B": [1e20, 0] },
       { "t:B": "near" },
-    ]) {
-      const bad = btoa(JSON.stringify({ ...LINK, pos }));
-      expect(decodeWorkspace(`#s=${bad}`)).toBeNull();
+      [],
+    ]) for (const field of ["pos", "held"]) {
+      const bad = btoa(JSON.stringify({ ...LINK, [field]: offsets }));
+      expect(decodeWorkspace(`#s=${bad}`), `${field} ${JSON.stringify(offsets)}`).toBeNull();
     }
   });
 
@@ -299,6 +300,15 @@ describe("a tile plan in a link", () => {
     ["a view other than Plan", { tab: "execution" }],
   ])("refuses %s", (_name, patch) => {
     expect(decoded({ ...PLANNED, ...patch })).toBeNull();
+  });
+});
+
+describe("the part of the offsets that only holds a layout in place", () => {
+  it("travels apart from the whole, and a link without it holds nothing", () => {
+    const link: WorkspaceLink = { ...LINK, held: { "t:B": [30, 0], "t:C": [-5, 0] } };
+    expect(decodeWorkspace(`#s=${encodeWorkspace(link)}`)).toEqual(link);
+    expect(linkToRestore(link).placementOffsets).toEqual({ "t:B": { dx: 30, dy: 0 }, "t:C": { dx: -5, dy: 0 } });
+    expect(linkToRestore(LINK).placementOffsets).toBeUndefined();
   });
 });
 

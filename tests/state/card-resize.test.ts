@@ -159,6 +159,9 @@ describe("card resize workspace edits", () => {
     S().applyDSL(SOURCE.replace("8, 16", "8, 64"));
     expect(S().viewCfgs.X.scale).toBe(3);
     expect(displayedCards(S().viewCfgs, S().resolved!, S().graphPx).scales["t:X"]).toBe(3);
+    // The room made for it is the reader's arrangement, which the rebuild keeps.
+    expect(roomy()).toBe(true);
+    S().resetNodeLayout();
     expect(roomy()).toBe(false);
     S().makeRoomForCard("X", layoutFor());
     expect(roomy()).toBe(true);

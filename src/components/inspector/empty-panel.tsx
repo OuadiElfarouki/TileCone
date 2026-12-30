@@ -4,6 +4,7 @@ import React, { useMemo } from "react";
 import { fromBox } from "../../core/region";
 import { startingTiles } from "../../view/tensor/seeds";
 import { useStore } from "../../state/store";
+import { activeCanvasTool } from "../../view/workspace";
 import { useCanvasGrid } from "../hooks/useCanvasGrid";
 
 /** Nothing drawn yet: teach the three relations instead of rendering empty tables. */
@@ -13,6 +14,7 @@ export function EmptyPanel(): React.ReactElement {
   const viewCfgs = useStore((s) => s.viewCfgs);
   const layout = useStore((s) => s.baseLayout);
   const setSelection = useStore((s) => s.setSelection);
+  const arranging = useStore((s) => activeCanvasTool(s) === "arrange");
   const starts = useMemo(
     () => startingTiles(resolved, grid, viewCfgs, layout),
     [resolved, grid, viewCfgs, layout]
@@ -22,7 +24,7 @@ export function EmptyPanel(): React.ReactElement {
     <div className="empty-panel">
       <h2 className="panel-title">No tile drawn</h2>
       <p className="hint">
-        Draw a tile on any tensor, and this panel answers three questions about it.
+        {arranging ? <>Switch to <strong>tiles</strong> to draw</> : "Draw"} a tile on any tensor, and this panel answers three questions about it.
       </p>
       <dl className="empty-questions">
         <div>

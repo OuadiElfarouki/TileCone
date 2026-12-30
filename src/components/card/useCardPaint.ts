@@ -10,7 +10,7 @@ import { HeatPaint, Layer, paintScale, PlanPaint, type GridGeom } from "../../vi
 import { buildLayers, buildPlanPaint, composeCardLayers } from "../../view/tensor/layers";
 import { buildReplayPaint } from "../../view/tensor/replay-paint";
 import { viewAxes, type ViewCfg } from "../../view/tensor/tensor-view";
-import { keyboardTile, nextHue, partHue, partsOn } from "../../view/workspace";
+import { editsTiles, keyboardTile, nextHue, partHue, partsOn } from "../../view/workspace";
 import { useDebounced } from "../hooks/useDebounced";
 import { cancelDeal, deal, holdPicture, prefersStill } from "./deal";
 import { drawGrid } from "./draw-grid";
@@ -66,7 +66,8 @@ export function useCardPaint({
   const prevForward = useStore((s) => s.preview?.forward?.tensors.get(tensor.id));
   const perBox = useStore((s) => s.perBox);
   const focusedBox = useStore((s) => s.focusedBox);
-  const keyTile = useStore(keyboardTile);
+  // The heavier outline says which tile the keys act on, so it goes where they do.
+  const keyTile = useStore((s) => (editsTiles(s) ? keyboardTile(s) : null));
   const hiddenBoxes = useStore((s) => s.hiddenBoxes);
   const direction = useStore((s) => s.direction);
   const showEntangled = useStore((s) => s.showEntangled);

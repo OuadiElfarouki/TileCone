@@ -251,7 +251,7 @@ export const workspaceActions = (set: SetState, get: GetState): Pick<
         diagnosticsSource: source.diagnosticsSource,
         loadError: source.loadError,
         exampleIndex: source.exampleIndex,
-        nodeOffsets: prev.nodeOffsets, offsetsCarried: prev.offsetsCarried,
+        nodeOffsets: prev.nodeOffsets, placementOffsets: prev.placementOffsets,
         arrangement: prev.arrangement,
         operationGroups: prev.operationGroups,
         selection: prev.selection,
@@ -279,7 +279,7 @@ export const workspaceActions = (set: SetState, get: GetState): Pick<
         /* A group edit places the group in place, which moves nodes without an
            undo step of its own; undo gives back the positions from before the
            edit with the groups, so the earlier picture returns exactly. */
-        nodeOffsets: prev.nodeOffsets, offsetsCarried: prev.offsetsCarried, groupPlacement: null,
+        nodeOffsets: prev.nodeOffsets, placementOffsets: prev.placementOffsets, groupPlacement: null,
         ...(selectedGroupGone(get().selectedGroup, prev.operationGroups) ? { selectedGroup: null } : {}),
         operationMarks: marksWithout(get().operationMarks, hidden),
         ...(renaming && selectedGroupGone(renaming.key, prev.operationGroups) ? { renamingGroup: null } : {}),
@@ -288,7 +288,7 @@ export const workspaceActions = (set: SetState, get: GetState): Pick<
     }
     set({
       selection: prev.selection,
-      nodeOffsets: prev.nodeOffsets, offsetsCarried: prev.offsetsCarried,
+      nodeOffsets: prev.nodeOffsets, placementOffsets: prev.placementOffsets,
       arrangement: prev.arrangement,
       viewCfgs: withCardScales(get().viewCfgs, prev.cardScales),
       workspaceHistory: workspaceHistory.slice(0, -1),

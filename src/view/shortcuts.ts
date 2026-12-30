@@ -165,7 +165,7 @@ export const SHORTCUT_GROUPS = [
       SHORTCUTS.escape,
       SHORTCUTS.undo,
     ],
-    note: "Tile edits apply in the Dependencies view.",
+    note: "Tile edits apply in the Dependencies view, under tiles.",
   },
   { title: "View", items: [SHORTCUTS.viewMode, SHORTCUTS.needs, SHORTCUTS.feeds, SHORTCUTS.entangled, SHORTCUTS.fit, SHORTCUTS.focusOp, SHORTCUTS.scrub, SHORTCUTS.zoom, SHORTCUTS.options, SHORTCUTS.help] },
   /* `run` builds the source; it is not a panel control. The sheet is the one

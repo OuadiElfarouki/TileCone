@@ -108,7 +108,7 @@ export const useStore = create<State>((set, get) => {
   panelW: { left: 330, right: 300 },
   panelCollapsed: { left: false, right: false },
   nodeOffsets: idRecord<NodeOffset>(),
-  offsetsCarried: false,
+  placementOffsets: idRecord<NodeOffset>(),
   placementCarry: false,
   canvasTool: initialCanvasTool(),
     resizingTensor: null,

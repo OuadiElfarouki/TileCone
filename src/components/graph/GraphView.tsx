@@ -8,6 +8,7 @@ import { foldTargets, hiddenTensors, mainCall } from "../../view/graph/folds";
 import { buildGraphScene, nodeKey, sameFolds, type DrawnArrangement, type PlacedGraphNode } from "../../view/graph/graph-scene";
 import { drawnFoldsOf } from "../../view/graph/collapse";
 import { tidiedOffsets } from "../../view/graph/tidy";
+import { subtractOffsets } from "../../view/graph/node-layout";
 import {
   activeHidden, approximateTensors, foldCounts, groupNodeTitle, groupOverviewText, tensorRoles,
 } from "../../view/graph/group-activity";
@@ -113,7 +114,7 @@ export function GraphView(): React.ReactElement {
   const focusOp = useStore(focusOperation);
   const setFocusNode = useStore((s) => s.setFocusNode);
   const storedOffsets = useStore((s) => s.nodeOffsets);
-  const offsetsCarried = useStore((s) => s.offsetsCarried);
+  const placementOffsets = useStore((s) => s.placementOffsets);
   const arranging = useStore((s) => activeCanvasTool(s) === "arrange");
   const movable = useStore((s) => layoutMovable(s.inspectorTab));
   // Holding Ctrl/Cmd shows the move cursor only where a drag could follow.
@@ -179,13 +180,14 @@ export function GraphView(): React.ReactElement {
     if (baseLayout && !layoutPending) recordArrangement(baseLayout);
   }, [baseLayout, layoutPending, recordArrangement]);
 
-  /* The Plan view may draw folded tensors, among which offsets carried from the folded
-     layout would scatter the cards. Nothing moves there, so they are only left out.
+  /* The Plan view may draw folded tensors, among which the offsets that hold the folded
+     layout in place would scatter the cards. Nothing moves there, so they are only left
+     out, and what the reader moved stays moved.
      Groups cut folds before the layout sees them, so the comparison is with the folds
      drawn (`drawnFoldsOf`), not with every stored fold. */
-  const nodeOffsets = useMemo(() => planView && offsetsCarried && arrangement && baseLayout && resolved &&
-    !sameFolds(drawnFoldsOf(resolved, arrangement.folded, operationGroups), baseLayout.folded) ? {} : storedOffsets,
-  [planView, offsetsCarried, arrangement, baseLayout, resolved, operationGroups, storedOffsets]);
+  const nodeOffsets = useMemo(() => planView && arrangement && baseLayout && resolved &&
+    !sameFolds(drawnFoldsOf(resolved, arrangement.folded, operationGroups), baseLayout.folded) ? subtractOffsets(storedOffsets, placementOffsets) : storedOffsets,
+  [planView, placementOffsets, arrangement, baseLayout, resolved, operationGroups, storedOffsets]);
 
   /** Resized cards' stored scales, as a stable key. */
   const cardScaleKey = useStore((s) => JSON.stringify(Object.entries(s.viewCfgs).flatMap(([id, cfg]) =>
@@ -398,8 +400,8 @@ export function GraphView(): React.ReactElement {
 
   /* What tidying would install, null when the picture has no empty band to close. */
   const tidied = useMemo(() => baseLayout && placedScene && !layoutPending
-    ? tidiedOffsets(baseLayout.nodes, placedScene.nodes, placedScene.frames, baseLayout.direction) : null,
-  [baseLayout, placedScene, layoutPending]);
+    ? tidiedOffsets(baseLayout.nodes, placedScene.nodes, placedScene.frames, baseLayout.direction, storedOffsets, placementOffsets) : null,
+  [baseLayout, placedScene, layoutPending, storedOffsets, placementOffsets]);
   const tidyLayout = () => {
     if (!movable || !tidied) return;
     refitAfterLayout();
@@ -575,7 +577,7 @@ export function GraphView(): React.ReactElement {
                   } else nudgeNode(e, key, { select });
                 }}
                 onBlur={() => clearBlocked(key)}
-                {...nodeHandlers(key, { unit, select })}
+                {...nodeHandlers(key, { kind: "group", unit, select })}
                 {...dragFollow}
               >
                 {/* Rename group chosen from the canvas menu edits the name here. */}
@@ -686,10 +688,9 @@ export function GraphView(): React.ReactElement {
                 }}
                 onBlur={() => clearBlocked(key)}
                 {...nodeHandlers(key, {
+                  kind: "operation",
                   unit,
                   select: () => setSelectedOp(main.id),
-                  // The whole node, as a Ctrl/Cmd-click on it would mark.
-                  seed: () => seedOperationMarks(unit),
                 })}
                 {...dragFollow}
               >

@@ -3,6 +3,7 @@ import { AxisMode } from "../view/tensor/shape-label";
 import { isViewCfg, type ViewCfg } from "../view/tensor/tensor-view";
 import { isGridTile } from "../view/tensor/tiling";
 import { type LayoutDirection, nodeKey, readNodeKey } from "../view/graph/graph-scene";
+import type { NodeOffsets } from "../view/graph/node-layout";
 import { Direction, InspectorTab, MAX_NODE_OFFSET } from "../view/workspace";
 import { isOperationGroups, type OperationGroup } from "../view/operation-groups";
 import type { DType } from "../core/dtypes";
@@ -41,6 +42,13 @@ export type WorkspaceLink = {
    * scene node key. Links written before operations could move carry bare
    * tensor ids, which `decodeWorkspace` reads as the `t:` keys they were. */
   pos?: Record<string, [number, number]>;
+  /**
+   * Optional: the part of `pos` that only holds nodes where one layout had them,
+   * which folding drops (`placementOffsets`). A node can be here and not in `pos`,
+   * when the two parts of its displacement cancel or a fold hides it. Links
+   * written without it open with every displacement as the reader's own.
+   */
+  held?: Record<string, [number, number]>;
   /** The direction the graph is laid out in, which `pos` displaces. Links written
    * before there was a choice carry none: with moved cards they are left to right. */
   flow?: LayoutDirection;
@@ -153,6 +161,18 @@ const GROUP_KEYS: Record<string, keyof OperationGroup> = { n: "name", ops: "node
 
 /** Link groups as store groups, or null when one is malformed. A group is
  * written collapsed only as `c: true`, so any other `c` is refused. */
+/** Displacements by scene node key; null when malformed. A bare id is a tensor's,
+ * from links written before operations could move. */
+function readOffsets(value: unknown): Record<string, [number, number]> | null | undefined {
+  if (value === undefined) return undefined;
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const entries = Object.entries(value);
+  if (!entries.every(([id, offset]) => !!id && Array.isArray(offset) && offset.length === 2 &&
+    offset.every((part) => typeof part === "number" && Number.isFinite(part) && Math.abs(part) <= MAX_NODE_OFFSET)))
+    return null;
+  return Object.fromEntries(entries.map(([id, offset]) => [readNodeKey(id) ? id : nodeKey("tensor", id), offset]));
+}
+
 function readGroups(value: unknown): OperationGroup[] | null {
   if (!Array.isArray(value)) return null;
   const groups = value.map((entry) => {
@@ -230,22 +250,8 @@ export function parseWorkspaceLink(value: unknown): WorkspaceLink | null {
       : AXIS_MODES.includes(raw.axes as AxisMode) ? (raw.axes as AxisMode) : null;
     if (dir === null || ent === null || snap === null || axes === null) return null;
 
-    let pos: WorkspaceLink["pos"];
-    if (raw.pos !== undefined) {
-      if (!raw.pos || typeof raw.pos !== "object" || Array.isArray(raw.pos)) return null;
-      const entries = Object.entries(raw.pos);
-      if (!entries.every(
-        ([id, offset]) =>
-          !!id && Array.isArray(offset) && offset.length === 2 &&
-          offset.every((value) =>
-            typeof value === "number" && Number.isFinite(value) &&
-            Math.abs(value) <= MAX_NODE_OFFSET
-          )
-      )) return null;
-      pos = Object.fromEntries(
-        entries.map(([id, offset]) => [readNodeKey(id) ? id : nodeKey("tensor", id), offset])
-      ) as Record<string, [number, number]>;
-    }
+    const pos = readOffsets(raw.pos), held = readOffsets(raw.held);
+    if (pos === null || held === null) return null;
 
     if (raw.flow !== undefined && raw.flow !== "LR" && raw.flow !== "TB") return null;
     if (raw.fold !== undefined && !(Array.isArray(raw.fold) && raw.fold.every((id) => typeof id === "string"))) return null;
@@ -318,6 +324,7 @@ export function parseWorkspaceLink(value: unknown): WorkspaceLink | null {
       snap,
       axes,
       ...(pos ? { pos } : {}),
+      ...(held ? { held } : {}),
       ...(raw.flow ? { flow: raw.flow } : {}),
       ...(raw.fold ? { fold: raw.fold as string[] } : {}),
       ...(raw.groups?.length ? { groups: raw.groups } : {}),
@@ -438,6 +445,12 @@ export function planToLink(state: {
   };
 }
 
+const offsetsToLink = (offsets: Readonly<NodeOffsets>): Record<string, [number, number]> =>
+  Object.fromEntries(Object.entries(offsets).map(([id, { dx, dy }]) => [id, [dx, dy]]));
+
+const linkToOffsets = (offsets: WorkspaceLink["pos"] = {}): NodeOffsets =>
+  Object.fromEntries(Object.entries(offsets).map(([id, [dx, dy]]) => [id, { dx, dy }]));
+
 /** Only semantic inputs travel; results and worker identities are rebuilt. */
 export function workspaceToLink(state: State): WorkspaceLink {
   return {
@@ -447,7 +460,8 @@ export function workspaceToLink(state: State): WorkspaceLink {
     snap: state.snapToGrid, axes: state.axisMode,
     views: Object.fromEntries(Object.entries(state.viewCfgs).filter(([, cfg]) =>
       !cfg.projection || !!cfg.tile || !!cfg.axes || cfg.scale !== undefined || cfg.sliders.some((v) => v !== 0))),
-    pos: Object.fromEntries(Object.entries(state.nodeOffsets).map(([id, { dx, dy }]) => [id, [dx, dy]])),
+    pos: offsetsToLink(state.nodeOffsets),
+    ...(Object.keys(state.placementOffsets).length ? { held: offsetsToLink(state.placementOffsets) } : {}),
     ...(state.arrangement ? { flow: state.arrangement.direction } : {}),
     ...(state.arrangement?.folded.length ? { fold: [...state.arrangement.folded] } : {}),
     ...(state.operationGroups.length ? {
@@ -465,7 +479,7 @@ export function linkToRestore(link: WorkspaceLink): WorkspaceRestore {
     dsl: link.dsl, direction: link.dir, showEntangled: link.ent === true,
     gridTile: link.grid ?? null, ...(link.gridAxes ? { axisTiles: link.gridAxes } : {}), snapToGrid: link.snap !== false, axisMode: link.axes ?? "numeric",
     viewCfgs: link.views,
-    nodeOffsets: Object.fromEntries(Object.entries(link.pos ?? {}).map(([id, [dx, dy]]) => [id, { dx, dy }])),
+    nodeOffsets: linkToOffsets(link.pos), ...(link.held ? { placementOffsets: linkToOffsets(link.held) } : {}),
     ...(link.flow || Object.keys(link.pos ?? {}).length
       ? { arrangement: { direction: link.flow ?? "LR" as const, folded: link.fold ?? [] } } : {}),
     ...(link.groups ? { operationGroups: readGroups(link.groups) ?? [] } : {}),

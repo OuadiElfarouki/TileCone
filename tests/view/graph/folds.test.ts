@@ -3,6 +3,8 @@ import { opLabel } from "../../../src/core/ops/index";
 import { EXAMPLES } from "../../../src/examples/index";
 import { compileDSL } from "../../../src/parse/compiler";
 import { useStore } from "../../../src/state/store";
+import { decodeWorkspace, encodeWorkspace, linkToRestore, workspaceToLink } from "../../../src/state/share";
+import { parseWorkspaceDocument, sameSavedWorkspace, serializeWorkspace } from "../../../src/state/workspace-document";
 import { foldedCalls, foldTargets, hiddenTensors, mainCall } from "../../../src/view/graph/folds";
 import { layoutArtifact } from "../../../src/worker/layout-jobs";
 
@@ -132,7 +134,58 @@ describe("folding and moved cards", () => {
     expect(Object.keys(S().nodeOffsets)).toEqual([]);
     S().undoWorkspace();
     expect(S().nodeOffsets["t:Pb"]).toEqual({ dx: 900, dy: 0 });
-    expect(S().offsetsCarried).toBe(true);
+    expect(S().placementOffsets["t:Pb"]).toEqual({ dx: 900, dy: 0 });
+  });
+
+  it("keeps what the reader moved through a placement held in place, before it and after", () => {
+    load();
+    S().setNodeOffset("t:Q", { dx: 40, dy: 7 });
+    // Q is held 100 further along on another layout, then moved again by hand.
+    S().carryPlacement({ "t:Q": { dx: 140, dy: 7 }, "t:H": { dx: 100, dy: 0 } });
+    S().setNodeOffset("t:Q", { dx: 140, dy: 27 });
+    S().setFolded(["Pb"]);
+    expect(S().nodeOffsets).toEqual({ "t:Q": { dx: 40, dy: 27 } });
+    expect(S().placementOffsets).toEqual({});
+  });
+
+  it("keeps the move of a card that a group folded over", () => {
+    load();
+    S().setNodeOffset("t:Pb", { dx: 30, dy: 5 });
+    S().carryPlacement({ "t:Q": { dx: 100, dy: 0 } });
+    expect(S().nodeOffsets["t:Pb"]).toBeUndefined();
+    S().setFolded(["b"]);
+    expect(S().nodeOffsets).toEqual({ "t:Pb": { dx: 30, dy: 5 } });
+  });
+
+  it.each(["a file", "a link"])("keeps the two apart through %s, a hidden card's move included", (through) => {
+    load();
+    S().setNodeOffsets({ "t:Q": { dx: 30, dy: 0 }, "t:Pb": { dx: 12, dy: 0 } });
+    S().carryPlacement({ "t:Q": { dx: 130, dy: 0 }, "t:H": { dx: 100, dy: 0 } });
+    const { placementOffsets } = S();
+    const saved = through === "a file" ? parseWorkspaceDocument(serializeWorkspace(S()))
+      : linkToRestore(decodeWorkspace(`#s=${encodeWorkspace(workspaceToLink(S()))}`)!);
+    S().loadExample(0);
+    expect(S().restoreWorkspace(saved)).toBe(true);
+    expect(S().nodeOffsets).toEqual({ "t:Q": { dx: 130, dy: 0 }, "t:H": { dx: 100, dy: 0 } });
+    expect(S().placementOffsets).toEqual(placementOffsets);
+    S().setFolded(["b"]);
+    expect(S().nodeOffsets).toEqual({ "t:Q": { dx: 30, dy: 0 }, "t:Pb": { dx: 12, dy: 0 } });
+  });
+
+  it("saves again when only the split changed", () => {
+    load();
+    S().setNodeOffset("t:Q", { dx: 30, dy: 0 });
+    const before = S();
+    useStore.setState({ placementOffsets: { "t:Q": { dx: 30, dy: 0 } } });
+    expect(sameSavedWorkspace(before, S())).toBe(false);
+  });
+
+  it("does not reopen on folding what tidying closed, and keeps the rest of the move", () => {
+    load();
+    S().setNodeOffset("t:Q", { dx: 500, dy: 500 });
+    S().tidyNodeLayout({ "t:Q": { dx: 60, dy: 500 }, "t:H": { dx: -20, dy: 0 } });
+    S().setFolded(["Pb"]);
+    expect(S().nodeOffsets).toEqual({ "t:Q": { dx: 60, dy: 500 } });
   });
 });
 

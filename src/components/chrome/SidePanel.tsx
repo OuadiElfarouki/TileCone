@@ -20,7 +20,7 @@ import { seedTile } from "../../view/tensor/tile-spec";
 import { overlayTokens, withHints } from "../../view/dsl-highlight";
 import { sameParameterizedSource, sourceParams } from "../../view/params";
 import { ParamControls } from "./ParamControls";
-import { graphIsInteractive } from "../../view/workspace";
+import { activeCanvasTool, graphIsInteractive } from "../../view/workspace";
 import { useLitTensors } from "../hooks/useLitTensors";
 import type { SourceSpan } from "../../parse/source";
 import type { CompilerDiagnostic } from "../../parse/compiler";
@@ -348,6 +348,7 @@ function Operations(): React.ReactElement {
   const selectedGroupKey = useStore((s) => s.selectedGroup);
   const setSelectedGroup = useStore((s) => s.setSelectedGroup);
   const setSelection = useStore((s) => s.setSelection);
+  const arranging = useStore((s) => activeCanvasTool(s) === "arrange");
   const groups = useStore((s) => s.operationGroups);
   const toggleGroup = useStore((s) => s.toggleOperationGroup);
   const marks = useStore((s) => s.operationMarks);
@@ -492,6 +493,8 @@ function Operations(): React.ReactElement {
   // The row names an operation, so the viewport goes to the operator. The
   // starter tile still lands on its first output, which is where a cone has to
   // begin - the two were the same request while only tensors could be focused.
+  // Under Arrange a row selects and frames its operation, as a press on its node
+  // does, and leaves the tiles: that tool never edits the analysis.
   const probe = (nodeId: string, tensorId: string) => {
     if (!graphIsInteractive(useStore.getState())) return;
     const shape = resolved.tensors[tensorId].resolved;
@@ -503,8 +506,8 @@ function Operations(): React.ReactElement {
     // the tile is actually placed. A degenerate output takes the early return,
     // and the click should still show which row was pressed.
     setSelectedOp(nodeId);
-    if (shape.some((extent) => extent <= 0)) return;
     const state = useStore.getState();
+    if (activeCanvasTool(state) === "arrange" || shape.some((extent) => extent <= 0)) return;
     const tile = seedTile(shape, state.viewCfgs[tensorId], canvasTile(resolved, tensorId, state));
     setSelection(
       tensorId,
@@ -534,7 +537,7 @@ function Operations(): React.ReactElement {
            announce every probe button as a toggle. */
         aria-description={marked ? "marked for grouping" : undefined}
         aria-keyshortcuts={groupable ? markingKeyNames : undefined}
-        title={`select a starter tile on ${outputs[0].name}${markingHint}\n${JSON.stringify(node.attrs)}`}
+        title={`${arranging ? "show this operation" : `select a starter tile on ${outputs[0].name}`}${markingHint}\n${JSON.stringify(node.attrs)}`}
         onClick={(event) => {
           if (markingClick([node.id], event)) return;
           // A plain click probes, clears the marks and seeds the next Ctrl/Cmd-click.
