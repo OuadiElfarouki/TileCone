@@ -52,6 +52,8 @@ class Draw:
     r: random.Random
     #: Let axes be out of range or repeated.
     careless: bool = False
+    #: What the program is captured in. Values are compared in float64 whatever it is.
+    dtype: torch.dtype = torch.float32
     inputs: list[torch.Tensor] = field(default_factory=list)
     steps: list[Step] = field(default_factory=list)
     values: list[torch.Tensor] = field(default_factory=list)
@@ -131,8 +133,17 @@ class Draw:
 
         return program
 
+    def traceable(self) -> bool:
+        """Capture traces tensors without values, and PyTorch lays a few results out in another
+        order for them, such as `2 ** x.t()`. A `view` of one then runs but is not captured."""
+        try:
+            self.function()(*(torch.ones(x.shape, dtype=self.dtype, device="meta") for x in self.inputs))
+        except RuntimeError:
+            return False
+        return True
+
     def capture(self) -> tilecone.Program:
-        return tilecone.capture(self.function(), tuple(torch.ones(x.shape) for x in self.inputs))
+        return tilecone.capture(self.function(), tuple(torch.ones(x.shape, dtype=self.dtype) for x in self.inputs))
 
 
 # --------------------------------------------------------------------- operations
@@ -295,8 +306,14 @@ def normalization(function, most_weights, epsilons):
 def cast(d):
     """`x.float()` in the captured program and nothing in the float64 one."""
     a = d.pick()
+    if d.r.random() < 0.5:
+        def there_and_back(a):
+            if a.dtype == torch.float64:
+                return a.to(a.dtype, copy=True)  # Laid out in memory as the casts leave it.
+            return a.to(torch.float32 if a.dtype == torch.bfloat16 else torch.bfloat16).to(a.dtype)
+        return Step(there_and_back, lambda a: a * 1.1, (a,), ("another dtype",))
     copy = a < 0 or d.r.random() < 0.6
-    return Step(lambda a: a.to(a.dtype, copy=copy), lambda a: a * 1.1, (a,))
+    return Step(lambda a: a.to(a.dtype, copy=copy), lambda a: a * 1.1, (a,), ("the same dtype",))
 
 
 def expand(function):
@@ -366,6 +383,71 @@ def subscript(d, shape):
     if d.r.random() < 0.3:
         start -= extent
     return ((slice(None),) * axis + (slice(start, stop, step),),)
+
+
+def an_axis(d, shape):
+    """An axis and its extent, or a guess where the axis is out of range."""
+    axis = d.axis(len(shape))
+    return axis, shape[axis] if -len(shape) <= axis < len(shape) else 2
+
+
+def index_of(d, extent):
+    return d.r.randrange(-extent, extent)
+
+
+def one_index(d, shape):
+    axis, extent = an_axis(d, shape)
+    return axis, index_of(d, extent + (1 if d.careless else 0))
+
+
+def even_parts(d, shape):
+    """The size of each part, the axis, and which part."""
+    axis, extent = an_axis(d, shape)
+    size = d.r.randint(1, extent)
+    return size, axis, index_of(d, math.ceil(extent / size))
+
+
+def sized_parts(d, shape):
+    axis, extent = an_axis(d, shape)
+    cuts = sorted(d.r.sample(range(1, extent), d.r.randint(0, min(extent - 1, 2))))
+    sizes = [end - start for start, end in zip([0, *cuts], [*cuts, extent])]
+    return sizes, axis, index_of(d, len(sizes))
+
+
+def chunks(d, shape):
+    axis, extent = an_axis(d, shape)
+    count = d.r.randint(1, extent + 1)
+    return count, axis, index_of(d, math.ceil(extent / math.ceil(extent / count)))
+
+
+def taken(old, new, *given):
+    """Which of its axes an operation cuts, and which part it takes."""
+    axis, index = given[-2:]
+    return ["the last axis" if axis % len(old) == len(old) - 1 else "another axis", "from the end" if index < 0 else "from the start",
+            "all of it" if math.prod(new) == math.prod(old) else "the first" if index == 0 else "a later one"]
+
+
+def joined(function, new_axis):
+    """`cat`, whose tensors may differ along the axis, and `stack`, which adds one."""
+    def draw(d):
+        a = d.pick(range(4) if new_axis else range(1, 5))
+        shape = d.shape(a)
+        axis = d.axis(len(shape) + new_axis)
+        operands = [a]
+        for _ in range(d.r.randint(0, 2)):
+            if d.r.random() < 0.3:
+                operands.append(a)
+                continue
+            other = list(shape)
+            if not new_axis and -len(shape) <= axis < len(shape):
+                other[axis] = d.r.choice([1, 2, 3])
+            operands.append(d.new(other))
+        d.r.shuffle(operands)
+        run = lambda *x: function(x, axis)
+        return Step(run, run, tuple(operands), (f"{len(operands)} tensors, {len(set(operands))} distinct",
+                                                "the first axis" if axis % (len(shape) + new_axis or 1) == 0 else "another axis",
+                                                "from the end" if axis < 0 else "from the start"))
+    return draw
 
 
 def moves(old, new, *given):
@@ -447,6 +529,13 @@ OPERATIONS: dict[str, Callable[[Draw], Step]] = {
     "aten.flatten.using_ints": view(torch.flatten, flattened, forms=reshaped),
     "aten.unflatten.int": view(lambda a, axis, sizes: a.unflatten(axis, sizes), unflattened, range(1, 4), forms=reshaped),
     "aten.slice.Tensor": view(lambda a, index: a[index], subscript, range(1, 5), sliced),
+    "aten.select.int": view(lambda a, axis, index: a.select(axis, index), one_index, range(1, 5), taken),
+    "aten.split.Tensor": view(lambda a, size, axis, i: a.split(size, axis)[i], even_parts, range(1, 5), taken),
+    "aten.split_with_sizes.default": view(lambda a, sizes, axis, i: a.split(sizes, axis)[i], sized_parts, range(1, 5), taken),
+    "aten.chunk.default": view(lambda a, count, axis, i: a.chunk(count, axis)[i], chunks, range(1, 5), taken),
+    "aten.unbind.int": view(lambda a, axis, index: a.unbind(axis)[index], one_index, range(1, 5), taken),
+    "aten.cat.default": joined(torch.cat, new_axis=False),
+    "aten.stack.default": joined(torch.stack, new_axis=True),
     "aten.alias.default": view(lambda a: a[...], lambda d, s: ()),
     # PyTorch returns an argument that is contiguous already, which leaves nothing to export.
     "aten.contiguous.default": view(lambda a: a.transpose(0, -1).contiguous(), lambda d, s: ()),
@@ -457,10 +546,10 @@ def draw(operation: str, seed: int) -> Draw:
     """A program that ends in the operation. The same arguments give the same program."""
     r = random.Random(f"{operation} {seed}")
     for _ in range(100):
-        program = Draw(r)
+        program = Draw(r, dtype=r.choice([torch.float32, torch.float16, torch.bfloat16]))
         for _ in range(r.randint(0, 4)):
             program.add(r.choice(list(OPERATIONS)))
-        if program.add(operation):
+        if program.add(operation) and program.traceable():
             return program
     raise AssertionError(f"no usable program for {operation}")
 
@@ -547,6 +636,9 @@ DSL = {
     "logsumexp": _reduction(lambda x, axes, keepdims: x.exp().sum(axes, keepdims).log()),
     "broadcast_to": torch.broadcast_to, "permute_dims": torch.permute, "reshape": torch.reshape,
     "identity": lambda x: x, "contiguous": lambda x: x,
+    "concat": lambda tensors, axis: torch.cat(tensors, axis),
+    # Values are compared in float64, so a cast leaves them as they are.
+    "astype": lambda x, dtype: x, "float32": None, "float16": None, "bfloat16": None,
 }
 
 

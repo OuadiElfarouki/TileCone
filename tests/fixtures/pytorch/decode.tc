@@ -1,0 +1,14 @@
+# Captured from one PyTorch call. Shapes and Python branches are those of that call.
+# The call returns 3 tensors. This program computes the one at position 0. Work that only the others need is left out.
+q = Tensor(1, 2, 1, 4, dtype=float32)
+k = Tensor(1, 2, 1, 4, dtype=float32)
+v = Tensor(1, 2, 1, 6, dtype=float32)
+past_k = Tensor(1, 2, 3, 4, dtype=float32)
+past_v = Tensor(1, 2, 3, 6, dtype=float32)
+concat_1 = concat([past_k, k], axis=2)
+concat_2 = concat([past_v, v], axis=2)
+permute_dims_1 = permute_dims(concat_1, [0, 1, 3, 2])
+matmul_1 = matmul(q, permute_dims_1)
+multiply_1 = multiply(matmul_1, 0.5)
+softmax_1 = softmax(multiply_1, axis=3)
+matmul_2 = matmul(softmax_1, concat_2)  # written as permute_dims, matmul, multiply, softmax and matmul, so permute_dims_1, matmul_1, multiply_1, softmax_1 are intermediates that TileCone counts. PyTorch may run scaled_dot_product_attention as one kernel that never writes them

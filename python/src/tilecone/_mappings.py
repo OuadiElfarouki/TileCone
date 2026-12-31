@@ -6,6 +6,7 @@ result shape implied by the DSL function, which the caller compares with the cap
 """
 
 import math
+import operator
 import sys
 from dataclasses import dataclass, replace
 from typing import Any, Callable
@@ -13,6 +14,9 @@ from typing import Any, Callable
 import torch
 
 from ._diagnostics import Rejection
+
+#: The dtypes a program may hold, by their name in the DSL.
+DTYPES = {torch.float32: "float32", torch.float16: "float16", torch.bfloat16: "bfloat16"}
 
 
 @dataclass(frozen=True)
@@ -46,11 +50,15 @@ class Call:
     omitted_cost: str | None = None
     #: What else to say when one captured operation is written as several.
     split_note: str | None = None
+    #: The result's dtype, when it is not decided by the operands'.
+    cast_to: torch.dtype | None = None
 
     def written(self, names: list[str]) -> str:
         """The DSL expression, given the operands' names and numbers."""
         if self.function == "slice":
             return f"{names[0]}[{self.attribute}]"
+        if self.function == "concat":
+            return f"concat([{', '.join(names)}], {self.attribute})"
         parts = [*names, self.attribute] if self.attribute else [*names]
         if self.function == "einsum":
             parts = [self.attribute, *names]
@@ -59,6 +67,21 @@ class Call:
 
 def shape_of(value: torch.fx.Node | Call) -> tuple[int, ...]:
     return value.shape if isinstance(value, Call) else tuple(value.meta["val"].shape)
+
+
+def dtype_of(value: torch.fx.Node | Call) -> torch.dtype:
+    """For a `Call`, the dtype TileCone infers. A number takes the dtype of the tensors."""
+    if not isinstance(value, Call):
+        return value.meta["val"].dtype
+    if value.cast_to:
+        return value.cast_to
+    dtypes = {dtype_of(o) for o in value.operands if not isinstance(o, Scalar)}
+    if len(dtypes) == 1:
+        return dtypes.pop()
+    if value.function == "concat":
+        raise Rejection("DTYPE_UNSUPPORTED", "joins tensors of different dtypes", "Cast them to one dtype first.")
+    # float16 and bfloat16 do not contain each other, so they too meet in float32.
+    return torch.float32
 
 
 def bind(node: torch.fx.Node) -> dict[str, Any]:
@@ -86,9 +109,17 @@ def batch_axes(what: str, *tensors) -> tuple[int, ...]:
     return longest
 
 
+def one_dtype(what: str, *tensors) -> None:
+    """PyTorch fails when it runs a product or `layer_norm` of these, but may capture it."""
+    if len({dtype_of(t) for t in tensors}) > 1:
+        names = ", ".join(str(dtype_of(t)).removeprefix("torch.") for t in tensors)
+        raise Rejection("DTYPE_UNSUPPORTED", f"{what} of dtypes {names}", "Cast them to one dtype first.")
+
+
 def matmul(self, other) -> Call:
     """The DSL's `matmul` takes equal batch axes up to rank 4. Batch axes that only one
     operand has, or more of them, are written as the contraction."""
+    one_dtype("matmul", self, other)
     a, b = shape_of(self), shape_of(other)
     if min(len(a), len(b)) < 2:
         raise Rejection("RANK_UNSUPPORTED", f"matmul of ranks {len(a)} and {len(b)}; both must be at least 2",
@@ -127,6 +158,7 @@ def attention(query, key, value, attn_mask, dropout_p, is_causal, scale, enable_
 def linear(input, weight, bias) -> Call:
     """The weight is [out, in] in both. The DSL's `linear` takes an input of rank 2 or 3 and
     no bias, so other ranks are written as the contraction and the bias as an addition."""
+    one_dtype("linear", *(x for x in (input, weight, bias) if x is not None))
     x, w = shape_of(input), shape_of(weight)
     if len(w) != 2:
         raise Rejection("RANK_UNSUPPORTED", f"linear with a weight of rank {len(w)}; it must be 2")
@@ -154,27 +186,36 @@ def gelu(self, approximate) -> Call:
     return pointwise("gelu", self, None if approximate == "none" else f"approximate={approximate}")
 
 
+def converted(self, dtype) -> torch.fx.Node | Call:
+    """`self` in `dtype`, which PyTorch's `dtype` arguments apply before the operation."""
+    if dtype is None or dtype == dtype_of(self):
+        return self
+    return Call("astype", (self,), f"dtype={DTYPES.get(dtype)}", shape_of(self), cast_to=dtype)
+
+
 def softmax(self, dim, dtype) -> Call:
-    if dtype not in (None, torch.float32):
-        raise Rejection("ARGUMENT_UNSUPPORTED", "softmax with another dtype than its input")
     shape = shape_of(self)
     if not shape:
         raise Rejection("RANK_UNSUPPORTED", "softmax of a tensor of rank 0")
     # PyTorch fails on another axis when it runs, but captures it.
     if not -len(shape) <= dim < len(shape):
         raise Rejection("ARGUMENT_UNSUPPORTED", f"softmax along axis {dim} of a tensor of rank {len(shape)}")
-    return Call("softmax", (self,), f"axis={dim % len(shape)}", shape)
+    return Call("softmax", (converted(self, dtype),), f"axis={dim % len(shape)}", shape)
 
 
 def normalization(function: str, input, normalized_shape, weight, bias, eps) -> Call:
     """Statistics over the last axes. Capture refuses a weight or bias of another shape."""
     if bias is not None and weight is None:
         raise Rejection("ARGUMENT_UNSUPPORTED", f"{function} with a bias and no weight", "Add the bias afterwards.")
+    tensors = tuple(x for x in (input, weight, bias) if x is not None)
+    # `rms_norm` is made of elementwise operations, which promote.
+    if function == "layer_norm":
+        one_dtype(function, *tensors)
     shape = shape_of(input)
     axes = list(range(len(shape) - len(normalized_shape), len(shape)))
     # Without an epsilon in either, nothing is left out.
     omitted = None if eps == 0 else f"eps={eps}" if eps is not None else "eps, at PyTorch's default for the dtype"
-    return Call(function, tuple(x for x in (input, weight, bias) if x is not None),
+    return Call(function, tensors,
                 f"axis={axes[0] if len(axes) == 1 else axes}", shape, omitted,
                 "TileCone does not count its addition, one FLOP per normalized group")
 
@@ -186,7 +227,7 @@ def is_dropout(node: torch.fx.Node) -> bool:
 
 
 def returns_its_input(node: torch.fx.Node) -> bool:
-    """Dropout that is off, and `x.float()` where x is float32: PyTorch returns the same
+    """Dropout that is off, and a cast to the dtype a tensor has: PyTorch returns the same
     tensor, not a copy."""
     if is_dropout(node):
         a = bind(node)
@@ -199,11 +240,11 @@ def returns_its_input(node: torch.fx.Node) -> bool:
 
 
 def cast(self, dtype, non_blocking, copy, memory_format) -> Call:
-    """A copy with the same dtype. Any other result dtype is reported by the check on every
-    tensor."""
     if memory_format is not None:
         raise Rejection("ARGUMENT_UNSUPPORTED", "a cast with a memory format")
-    return Call("identity", (self,), None, shape_of(self))
+    if dtype == dtype_of(self):  # A copy.
+        return Call("identity", (self,), None, shape_of(self))
+    return converted(self, dtype)
 
 
 def binary(function: str, x1, x2, alpha=1) -> Call:
@@ -221,8 +262,6 @@ def binary(function: str, x1, x2, alpha=1) -> Call:
 def reduction(function: str, self, dim=None, keepdim=False, dtype=None) -> Call:
     """`dim` None or empty reduces every axis in PyTorch. The DSL refuses an empty list and
     reduces every axis when none is given."""
-    if dtype not in (None, torch.float32):
-        raise Rejection("ARGUMENT_UNSUPPORTED", f"{function} with another dtype than its input")
     shape = shape_of(self)
     dims = [dim] if isinstance(dim, int) else dim or range(len(shape))
     axes = sorted({d % len(shape) for d in dims}) if shape else []
@@ -232,7 +271,7 @@ def reduction(function: str, self, dim=None, keepdim=False, dtype=None) -> Call:
     if keepdim and shape:
         attributes.append("keepdims=true")
     kept = [1 if a in axes else d for a, d in enumerate(shape) if keepdim or a not in axes]
-    return Call(function, (self,), ", ".join(attributes) or None, tuple(kept))
+    return Call(function, (converted(self, dtype),), ", ".join(attributes) or None, tuple(kept))
 
 
 def logsumexp(self, dim, keepdim) -> Call:
@@ -288,6 +327,55 @@ def slicing(self, dim, start, end, step) -> Call:
         items[dim] = f"{start}:{end}" + (f":{step}" if step != 1 else "")
     shape[dim] = len(range(start, end, step))
     return Call("slice", (self,), ", ".join(items), tuple(shape))
+
+
+def select(self, dim, index) -> Call:
+    """One index of an axis, which drops the axis. The DSL's subscripts keep it."""
+    shape = shape_of(self)
+    # PyTorch fails on another axis when it runs, but captures it.
+    if not -len(shape) <= dim < len(shape):
+        raise Rejection("ARGUMENT_UNSUPPORTED", f"an index on axis {dim} of a tensor of rank {len(shape)}")
+    dim %= len(shape)
+    index %= shape[dim]
+    kept = shape[:dim] + shape[dim + 1:]
+    one = slicing(self, dim, index, index + 1, 1) if shape[dim] > 1 else self
+    return Call("reshape", (one,), str(list(kept)), kept)
+
+
+#: Operators that return a tuple of parts of their operand. Each part that is used is
+#: written as a subscript. The DSL's `split` writes every part, and one that nothing reads
+#: would be a result.
+SPLITS = ("aten.split.Tensor", "aten.split_with_sizes.default", "aten.chunk.default", "aten.unbind.int")
+
+
+def split_of(node: torch.fx.Node) -> torch.fx.Node | None:
+    """The split that `node` takes one part of, if it does."""
+    if node.target is operator.getitem and str(node.args[0].target) in SPLITS:
+        return node.args[0]
+    return None
+
+
+def part(node, self, dim, **_) -> Call:
+    """Sizes come from the captured parts, so the three ways of giving them agree."""
+    parts, index = node.args[0].meta["val"], node.args[1]
+    if str(node.args[0].target) == "aten.unbind.int":
+        return select(self, dim, index)
+    index %= len(parts)
+    start = sum(p.shape[dim] for p in parts[:index])
+    return slicing(self, dim, start, start + parts[index].shape[dim], 1)
+
+
+def cat(node, tensors, dim) -> Call:
+    shape = shape_of(node)
+    return Call("concat", tuple(tensors), f"axis={dim % len(shape)}", shape)
+
+
+def stack(node, tensors, dim) -> Call:
+    """The new axis is added to each tensor, then joined."""
+    shape = shape_of(node)
+    dim %= len(shape)
+    one = (*shape[:dim], 1, *shape[dim + 1:])
+    return Call("concat", tuple(Call("reshape", (t,), str(list(one)), one) for t in tensors), f"axis={dim}", shape)
 
 
 def contiguous(self, memory_format) -> Call:
@@ -379,6 +467,10 @@ MAPPINGS: dict[str, Callable[..., Call]] = {
     "aten.flatten.using_ints": reshape,
     "aten.unflatten.int": reshape,
     "aten.slice.Tensor": lambda node, **a: slicing(**a),
+    "aten.select.int": lambda node, **a: select(**a),
+    **{target: part for target in SPLITS},
+    "aten.cat.default": cat,
+    "aten.stack.default": stack,
     # `x[:, :]` and `x[...]`, which select everything.
     "aten.alias.default": lambda node, self: Call("identity", (self,), None, shape_of(self)),
     "aten.contiguous.default": lambda node, **a: contiguous(**a),
@@ -386,14 +478,13 @@ MAPPINGS: dict[str, Callable[..., Call]] = {
 
 
 HINTS = {
-    "aten.to.device": "Every tensor here is on the CPU. Use x.to(torch.float32), or leave it out.",
-    "aten.type_as.default": "Every tensor here is float32, so leave it out.",
+    "aten.to.device": "TileCone has no devices. Use x.to(dtype), or leave it out.",
+    "aten.type_as.default": "Use x.to(y.dtype).",
     "aten.square.default": "Use x * x.",
     "aten.log_softmax.int": "Use x - x.logsumexp(dim, keepdim=True).",
     "aten.expand_as.default": "Use x.expand(y.shape).",
     "aten.view_as.default": "Use x.view(y.shape).",
     "aten.reshape_as.default": "Use x.reshape(y.shape).",
-    "aten.select.int": "An index drops its axis. Use x[i:i + 1], or x[-1:] for the last, then reshape.",
     "aten.max.other": "Use torch.maximum.",
     "aten.min.other": "Use torch.minimum.",
     "aten.reciprocal.default": "PyTorch captures 1 / x and 2 / x this way. Pass the numerator as a tensor argument.",
@@ -401,11 +492,16 @@ HINTS = {
 
 
 def translate(node: torch.fx.Node) -> Call:
-    mapping = MAPPINGS.get(str(node.target))
+    operation = split_of(node) or node
+    mapping = MAPPINGS.get(str(operation.target))
     if mapping is None:
-        raise Rejection("OPERATION_UNSUPPORTED", "no translation for this operation", HINTS.get(str(node.target)))
-    call = mapping(node, **bind(node))
+        raise Rejection("OPERATION_UNSUPPORTED", "no translation for this operation", HINTS.get(str(operation.target)))
+    call = mapping(node, **bind(operation))
     if call.shape != shape_of(node):
         raise Rejection("RESULT_MISMATCH", f"PyTorch gives shape {list(shape_of(node))} and the translation "
                         f"{list(call.shape)}", "This is a fault in the exporter.")
+    # The two promote alike, except that PyTorch ignores the dtype of a tensor of rank 0.
+    if (found := dtype_of(call)) != (expected := dtype_of(node)):
+        raise Rejection("DTYPE_UNSUPPORTED", f"PyTorch gives {str(expected).removeprefix('torch.')} for operands of "
+                        f"different dtypes, and TileCone {str(found).removeprefix('torch.')}", "Cast them to one dtype first.")
     return call

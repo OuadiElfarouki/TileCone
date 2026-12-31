@@ -56,3 +56,9 @@ jobs:
       - run: uv sync --locked --project python --extra test
       - run: uv run --project python pytest python
       - run: uv run --project python python python/tests/fixtures.py --check
+      # The oldest PyTorch the package accepts. The lock holds the newest.
+      - run: >-
+          uv run --isolated --no-project --python 3.12 --index https://download.pytorch.org/whl/cpu
+          --with "torch==2.14.1+cpu" --with pytest pytest python
+        env:
+          PYTHONPATH: python/src

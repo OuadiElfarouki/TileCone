@@ -1,13 +1,14 @@
 """Random programs against their export. Dependencies are compared in
 `tests/pytorch/random.test.ts`, which reads the programs from the shared fixtures."""
 
+import re
 from dataclasses import replace
 
 import pytest
 
 import random_programs
 from tilecone import ExportError
-from tilecone._mappings import MAPPINGS, Call, attention, binary, linear, normalization, shape_of, softmax
+from tilecone._mappings import MAPPINGS, Call, attention, binary, cat, linear, normalization, part, shape_of, softmax
 
 
 def test_every_supported_operation_is_drawn():
@@ -56,6 +57,9 @@ FAULTS = {
                                 lambda node, **a: inside(attention(**a), "softmax", attribute="axis=0")),
     "no scale in attention": ("aten.scaled_dot_product_attention.default",
                               lambda node, **a: attention(**{**a, "scale": 1.0 if a["scale"] is None else a["scale"]})),
+    "wrong order in cat": ("aten.cat.default", lambda node, tensors, dim: cat(node, tensors[::-1], dim)),
+    "first part of a split": ("aten.split.Tensor", lambda node, self, dim, **_:
+                              replace(call := part(node, self, dim), attribute=re.sub(r"\d+:(\d+)", lambda m: "0:" + str(call.shape[dim]), call.attribute))),
     "unmentioned epsilon": ("aten.rms_norm.default", lambda node, input, normalized_shape, weight, eps:
                             replace(normalization("rms_norm", input, normalized_shape, weight, None, eps),
                                     omitted=None if eps is None else f"eps={eps}")),

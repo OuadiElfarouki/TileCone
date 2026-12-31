@@ -27,9 +27,25 @@ matmul_2 = matmul(relu_1, w2)
 In TileCone, **open** takes the saved `.tc` file and shows the graph with a tile on its output. Nothing
 is uploaded, and the app needs no Python.
 
-`capture` takes a `torch.nn.Module` or a Python function, and a tuple of tensors to call it with. A
-module's registered parameters become `Parameter` declarations. Capture runs your Python code, so use
-it on code you trust. It sends nothing anywhere and the result holds no tensor values.
+`capture` takes a `torch.nn.Module` or a Python function, and the tensor or tuple of tensors to call it
+with. A module's registered parameters become `Parameter` declarations. Capture runs your Python code, so
+use it on code you trust. It sends nothing anywhere and the result holds no tensor values.
+
+Arguments by name go in a dict, as for `torch.export.export`. TileCone shows one result, so a call that
+returns several tensors needs `output`, the position of the one to show, counting tensors only:
+
+```python
+attention = torch.nn.MultiheadAttention(64, 4, batch_first=True).eval()
+x = torch.ones(2, 16, 64)
+tilecone.capture(attention, (x, x, x), {"need_weights": False})
+tilecone.capture(attention, (x, x, x), output=0)  # leaves out the attention weights it also returns
+```
+
+Work that only the other results need is left out of the program and of TileCone's figures. The first lines of the
+DSL say so, and a `RESULT_LEFT_OUT` notice gives their shapes.
+
+A tensor passed for several arguments, like `x` here, is declared once. Other values, such as
+`need_weights`, are fixed at what they were in the call.
 
 `program.inputs` and `program.operations` say which argument, parameter or captured operation each DSL
 line came from, with a source line where PyTorch recorded one. `program.diagnostics` holds notices,
@@ -38,7 +54,8 @@ such as an input the result does not use. The two kinds that change what TileCon
 
 ## What it accepts
 
-Python 3.12 and PyTorch 2.16, on CPU, with float32 tensors and one returned tensor.
+Python 3.12, PyTorch 2.14 to 2.16, and float32, float16 and bfloat16 tensors. Capture reads shapes and
+dtypes only, so tensors on the `meta` device are enough. Other devices are accepted, but have not been tested.
 
 | PyTorch | DSL | Condition |
 | --- | --- | --- |
@@ -47,24 +64,27 @@ Python 3.12 and PyTorch 2.16, on CPU, with float32 tensors and one returned tens
 | `nn.Dropout` and its variants, in eval mode or with `p=0` | nothing | Dropout that is on is random and is rejected |
 | `relu`, `gelu`, `silu`, `sigmoid`, `tanh`, `exp`, `log`, `sqrt`, `rsqrt`, `abs`, `-x` | the same names, `negative` | |
 | `**`, `pow` | `pow` | |
-| `softmax` | `softmax` | No `dtype` other than float32 |
+| `softmax` | `softmax` | Another `dtype` is an `astype` before it |
 | `nn.LayerNorm`, `layer_norm` | `layer_norm` | Not a bias without a weight. The epsilon is left out |
 | `nn.RMSNorm`, `rms_norm` | `rms_norm` | The epsilon is left out |
 | `+`, `-`, `*`, `/` | `add`, `subtract`, `multiply`, `divide` | `alpha` 1, no `rounding_mode`. A number divided by a tensor, `1 / x`, is rejected |
 | `maximum`, `minimum` | `maximum`, `minimum` | |
 | `expand`, `broadcast_to` | `broadcast_to` | The resulting shape is written, not -1 |
-| `sum`, `mean`, `prod`, `logsumexp` | the same names | No `dtype` other than float32 |
+| `sum`, `mean`, `prod`, `logsumexp` | the same names | Another `dtype` is an `astype` before it |
 | `amax`, `amin`, `max()`, `min()` | `max`, `min` | `max(dim)` also returns indices and is rejected |
 | `permute`, `transpose` | `permute_dims` | |
 | `t`, `.T`, `.mT` | `permute_dims` | Rank 2 for `t` and `.T` |
 | `reshape`, `view`, `flatten`, `unflatten`, `squeeze`, `unsqueeze`, `x[:, None]` | `reshape` | The resulting shape is written, not -1 |
-| `x[1:3]`, `x[:, ::2]` | a subscript, one per sliced axis | An integer index drops its axis and is rejected |
-| `x.float()`, `x.to(torch.float32)` | nothing, or `identity` with `copy=True` | On float32 PyTorch returns the same tensor |
+| `x[1:3]`, `x[:, ::2]` | a subscript, one per sliced axis | |
+| `x[0]`, `x[:, -1]`, `select` | a subscript, then `reshape` to drop the axis | |
+| `split`, `chunk`, `unbind` | a subscript for each part that is used | |
+| `cat`, `stack` | `concat`, after a `reshape` of each tensor for `stack` | Tensors of one dtype |
+| `x.float()`, `x.to(dtype)` | `astype`, nothing when `x` has that dtype, or `identity` with `copy=True` | |
 | `x[...]`, `contiguous` | `identity`, `contiguous` | No memory format |
 | `nn.Linear`, `linear` | `linear`, then `add` for a bias | Weight of rank 2, and a bias that broadcasts to the result |
 
 Arithmetic broadcasts as in PyTorch. A Python number, as in `x * 0.5`, is written as a number:
-`multiply(x, 0.5)`. `True` and `False` are written as 1 and 0. Infinity and NaN are rejected, because the DSL
+`multiply(x, 0.5)`. A number takes the dtype of the tensor beside it. `True` and `False` are written as 1 and 0. Infinity and NaN are rejected, because the DSL
 has no literal for them.
 
 The DSL has no place for a normalization's epsilon or for `gelu`'s approximation. They change values, but
@@ -82,11 +102,15 @@ never writes those intermediates, which the `OPERATION_SPLIT` notice and the com
 mask is rejected, because it removes dependencies: TileCone's `softmax` would report whole rows, and mark them
 exact.
 
-Limits: 64 operations, 128 operands, rank 8, 4,096 bytes of DSL with its comments, and 2^53 - 1 bytes in any
-one tensor, which is TileCone's own limit. Inputs and parameters must not share memory.
+TileCone assumes that inputs and parameters are stored in row-major order. One that is not, such as a
+transposed tensor, gets a `NOT_ROW_MAJOR` notice and a comment. A `reshape` of it may copy in PyTorch where TileCone sees a
+view. Regions, bytes and FLOPs stay the same.
+
+Limits: 64 operations, 128 operands, rank 8, and 2^53 - 1 bytes in any one tensor, which is TileCone's own
+limit. Two different tensors must not share memory.
 
 Anything else raises `ExportError`, whose `diagnostics` list each problem with a stable `code`. There is
-no partial program. `split`, `chunk`, `cat` and `nn.MultiheadAttention` are not supported.
+no partial program. Masks, `is_causal` and convolutions are not supported.
 
 A function that writes Python state outliving the call, such as a counter, is rejected. One that only
 reads such state, for example a flag, is captured along the branch it took.

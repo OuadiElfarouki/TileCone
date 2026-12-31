@@ -1,0 +1,14 @@
+# Captured from one PyTorch call. Shapes and Python branches are those of that call.
+x = Tensor(2, 3, 4, dtype=float32)
+cos = Tensor(3, 4, dtype=float32)
+sin = Tensor(3, 4, dtype=float32)
+multiply_1 = multiply(x, cos)
+slice_1 = x[:, :, 1:4:2]
+negative_1 = negative(slice_1)
+slice_2 = x[:, :, 0:4:2]
+reshape_1 = reshape(negative_1, [2, 3, 2, 1])
+reshape_2 = reshape(slice_2, [2, 3, 2, 1])
+concat_1 = concat([reshape_1, reshape_2], axis=3)  # written as reshape, reshape and concat, so reshape_1, reshape_2 are intermediates that TileCone counts
+reshape_3 = reshape(concat_1, [2, 3, 4])
+multiply_2 = multiply(reshape_3, sin)
+add_1 = add(multiply_1, multiply_2)

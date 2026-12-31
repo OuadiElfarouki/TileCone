@@ -224,8 +224,8 @@ shared-operand suites, and the layering check. `tests/parse/helpers.ts` holds `p
 unresolved graph of a program through `compileDSL`.
 
 `python/` is an optional package, independent of the app: it captures one call of a small PyTorch
-computation with strict `torch.export`, rejects what it cannot represent, and writes DSL. It knows
-operator names and shapes, and leaves dependencies, costs and plans to `core`. Its usage and
+computation with strict `torch.export`, rejects what it cannot represent, and writes DSL for one tensor
+of its result. It knows operator names, shapes and dtypes, and leaves dependencies, costs and plans to `core`. Its usage and
 supported operations are in `python/README.md`. The two sides meet in `tests/fixtures/pytorch/`,
 written by `python/tests/fixtures.py`: `tests/pytorch/exporter.test.ts` compiles each program and
 compares it with the captured graph and with regions derived by hand, without needing Python.
