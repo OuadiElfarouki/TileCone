@@ -175,6 +175,9 @@ export type State = {
   compiling: boolean;
   autosaveStatus: "saved" | "saving" | "unavailable" | null;
   workspaceNotice: string | null;
+  /** The page was written by the Python package for one program. It has no
+   * address that a link could reopen, and saves nothing in the browser. */
+  inProgramPage: boolean;
   loadError: string | null;
   /**
    * Diagnostics from the last compile, in source order: warnings for a

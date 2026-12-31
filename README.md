@@ -41,8 +41,10 @@ selection and choose **Group**; the menu says why when a selection cannot be gro
 
 `P` switches between the two views and `?` lists the shortcuts.
 
-Use **open** below the editor to load a UTF-8 `.tc` file, including a
-[PyTorch export](python/README.md). TileCone selects a tile of the first
+The optional [Python package](python/README.md) opens a PyTorch module or function here with one call,
+below a notebook cell or in the browser.
+
+Use **open** below the editor to load a UTF-8 `.tc` file, including one saved by that package. TileCone selects a tile of the first
 output when it has elements. A saved `.json` workspace restores its own selection and draft.
 Both files open locally in the browser.
 

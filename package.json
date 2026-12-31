@@ -10,6 +10,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
+    "build:viewer": "vite build --config viewer.config.ts",
     "preview": "vite preview",
     "lint": "eslint .",
     "test": "vitest run",

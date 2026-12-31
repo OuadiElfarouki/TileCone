@@ -153,6 +153,7 @@ src/
 │   ├── history.ts        workspace undo snapshots
 │   ├── compile-epoch.ts  the request version that makes a build cancellable
 │   ├── share.ts          workspace link encoding and decoding
+│   ├── page-program.ts   opening the program of a page written by the Python package
 │   └── analysis-worker-client.ts  compile/layout/query request correlation, cancellation, and lifecycle
 ├── components/         React
 │   ├── graph/GraphView.tsx  graph rendering and highlighting
@@ -236,6 +237,15 @@ checks a change to the engine against PyTorch. `tests/pytorch/plan-costs.test.ts
 plans of an exported MLP and attention cost with the same plans of programs written by hand, and
 with figures derived from the shapes. The Python tests compare the values. The
 `exporter` CI job runs the Python tests and fails when the fixtures differ from a new export.
+
+The package also carries the app, so that one call in a notebook or a script shows the graph.
+`viewer.config.ts` (`npm run build:viewer`) builds it as a single compressed HTML page, about 0.5 MB, with
+its styles and Workers inside, and `python/src/tilecone/_show.py` writes the program into that page as
+JSON. A notebook gets the page in a sandboxed frame without an origin of its own; a script serves it once
+on 127.0.0.1; saving to `.html` writes it to a file. Notebook policies such as VS Code's allow a frame to
+start Workers from `data:` URLs only, so this build starts them that way. When `main.tsx` finds a program in
+its page, `state/page-program.ts` opens it in place of the workspace session: the source panel starts closed,
+no workspace is saved in the browser, and **share** is absent because the page has no address to link to.
 
 ## 3. Core intermediate representation
 
@@ -1271,7 +1281,7 @@ The suite verifies both local contracts and the relations they form across the s
 - **State and interaction:** selection composition, active groups, focus/enablement, plan edits, undo, transactional links, and invalid payload rejection. UI tests cover pointer-task mapping, plan retile/fuse behaviour, view-dependent footprints, projection/slice/unfold controls, cross-panel commits, and slice-raster cleanup. Frame coalescing keeps the latest call and trailing clears.
 - **Rendering and replay:** element-precise marks, distinct needs/feeds/co-access textures, approximation hatching, and focus fading. Replay runs cover every task once; each run's reach equals the union of its tasks' bounded cones. Trails remain on the tensors the walk passed through - the family's, and deeper the producers' it stepped - whichever path the active step is on, and retire together. Geometry, raster limits, layout workers, and layering rules are checked independently of a DOM rasterizer.
 
-- **Browser journeys:** `e2e/` runs Playwright against the dev server in the `e2e` mode, which exposes the store on `window` (`main.tsx`) so a journey can set up state and assert on it; `MODE` is replaced at build time, so no other build carries it. Journeys drive the real UI for what a server render cannot: a card resize with pointer capture, its live room-making, Escape cancellation and Ctrl+Z undo; a diagnostic selecting its span in the editor, including after an edit below it; a depth-2 replay retired by inspecting another task from the card; a shared link copied through the clipboard and restored in a fresh browser context, colour slots included; a link that fails to restore, with its notice; and the wheel zooming the graph without the page. Every journey fails on a page error or console error. CI runs every journey in Chromium beside the unit suite and the build (`.github/workflows/ci.yml`, job `journeys`), keeping the traces of a failed run.
+- **Browser journeys:** `e2e/` runs Playwright against the dev server in the `e2e` mode, which exposes the store on `window` (`main.tsx`) so a journey can set up state and assert on it; `MODE` is replaced at build time, so no other build carries it. `viewer.e2e.ts` builds the Python package's page instead and runs it in a sandboxed frame under VS Code's notebook policy. Journeys drive the real UI for what a server render cannot: a card resize with pointer capture, its live room-making, Escape cancellation and Ctrl+Z undo; a diagnostic selecting its span in the editor, including after an edit below it; a depth-2 replay retired by inspecting another task from the card; a shared link copied through the clipboard and restored in a fresh browser context, colour slots included; a link that fails to restore, with its notice; and the wheel zooming the graph without the page. Every journey fails on a page error or console error. CI runs every journey in Chromium beside the unit suite and the build (`.github/workflows/ci.yml`, job `journeys`), keeping the traces of a failed run.
 
 `tests/corpus/` owns the oracle, fixtures, randomized graph checks, and layering laws. `docs/UI_CONTRACTS.md` supplies the manual scenarios for behaviour that depends on pixels, timing, and gestures.
 
@@ -1348,6 +1358,6 @@ Keep shape/index logic in the core or pure UI geometry helpers. The store should
 - A plan is not part of the DSL. A share link carries it (§9). A workspace too long for a URL copies nothing: Share says so and offers the workspace file, which `open` restores.
 - Kept comparisons cover whole-plan work and family step settings and payloads. They do not apportion a FLOP difference across operations or rank the plans.
 - Read multiplicity is counted per operation, over the outputs the cone needs of it. Counts are not composed along a chain, and the number of times an intermediate would be recomputed is not modelled. Term counts, which would charge an output once per term that meets an element, are not reported.
-- The DSL is the only graph frontend; there is no JSON or model importer. The Python package in `python/` writes DSL text, which enters like any other source, pasted or opened as a `.tc` file.
+- The DSL is the only graph frontend; there is no JSON or model importer. The Python package in `python/` writes DSL text, which enters like any other source, pasted, opened as a `.tc` file, or carried by a page of the app that the package writes.
 
 These boundaries are useful when deciding where new work belongs: semantic truth should live in the graph, region, operation, and executor layers; orchestration belongs in the store; presentation belongs in React and the canvas helpers.

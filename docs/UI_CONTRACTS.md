@@ -1217,6 +1217,17 @@ and the next file opens. Typing during the read cancels the open and keeps the t
 question. A single lattice tile of a large output is too small to see at the fitted scale. A file that half
 opens, or that replaces an unrun draft, loses work.
 
+### H6 · A page written by the Python package
+**Do.** In a notebook, run `tilecone.show` on an attention module, and type in the next cell while the output
+starts. Run the Plan view's sweep, open **source**, and press **export**. Save the notebook, reopen it, and look
+at the output without running the cell. Show a second program below the first.
+**Expect.** The output opens on a tile of the program's result, with the source panel closed. Typing stays in the
+notebook. The sweep answers and **export** downloads the workspace. Nothing on screen mentions autosave, and
+there is no **share**. The reopened notebook shows the output again, and each output keeps its own program. A
+program that does not compile opens the source panel on its errors.
+**Why.** The output is there to answer a question about the cell above it. A notebook's frame has no storage and no
+address, so a warning about saving would be noise, and a link copied from it would open nothing.
+
 ---
 
 ## I. Chrome
