@@ -21,8 +21,9 @@ test.beforeAll(async () => {
 });
 
 /** The page as `_show.page` writes it. */
-const pageOf = (dsl: string) =>
-  viewer.replace("__TILECONE_PROGRAM__", () => JSON.stringify({ dsl }).replace(/</g, "\\u003c"));
+type Group = { name: string; operations: string[] };
+const pageOf = (dsl: string, groups: Group[] = []) =>
+  viewer.replace("__TILECONE_PROGRAM__", () => JSON.stringify({ dsl, groups }).replace(/</g, "\\u003c"));
 const attribute = (text: string) => text.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
 
 async function openNotebook(page: Page, ...programs: string[]): Promise<string[]> {
@@ -65,6 +66,52 @@ test("a notebook output shows an exported program with a tile on its output", as
   await app.getByRole("button", { name: "export", exact: true }).click();
   expect((await download).suggestedFilename()).toBe("tilecone-workspace.json");
   expect(problems).toEqual([]);
+});
+
+test("the submodules of a long block start folded under their names", async ({ page, request }) => {
+  const fixture = async (file: string) => (await request.get(`/tests/fixtures/pytorch/${file}`)).text();
+  const { groups } = JSON.parse(await fixture("block.json")) as { groups: Group[] };
+  const body = pageOf(await fixture("block.tc"), groups);
+  await page.route("http://page.test/", (route) => route.fulfill({ contentType: "text/html; charset=utf-8", body }));
+  await page.goto("http://page.test/");
+  const node = (name: string) => page.getByRole("group", { name: new RegExp(`^${name} group, .* folded`) });
+  await expect(node("attn")).toBeVisible();
+  await expect(node("mlp")).toBeVisible();
+  await expect(page.locator(".card-slot")).toHaveCount(15);
+  // Zoomed out to fit, the names are whole.
+  for (const [name, text] of [["attn", "attn · 21 active"], ["mlp", "mlp · 6 active"]]) {
+    const label = node(name).locator(".group-name");
+    await expect(label).toHaveText(text);
+    expect(await label.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+  }
+  // From here on they are ordinary groups.
+  await node("mlp").click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Unfold on canvas" }).click();
+  await expect(node("mlp")).toHaveCount(0);
+  await expect(page.locator('.card-slot[data-tensor-id="gelu_1"]')).toBeVisible();
+  await expect(node("attn")).toBeVisible();
+});
+
+test("a short module starts framed, and a second call has its own group", async ({ page }) => {
+  // What the exporter writes for `mlp(x) * 2`, then for `mlp(mlp(x) * 2)`, which is long enough to fold.
+  const once = ["x = Tensor(8, 16)", "a = Parameter(32, 16)", "b = Parameter(16, 32)",
+    "linear_1 = linear(x, a)", "relu_1 = relu(linear_1)", "linear_2 = linear(relu_1, b)", "mul_1 = multiply(linear_2, 2)"];
+  const twice = [...once, "linear_3 = linear(mul_1, a)", "relu_2 = relu(linear_3)", "linear_4 = linear(relu_2, b)"];
+  const first = { name: "mlp", operations: ["linear_1", "relu_1", "linear_2"] };
+  const second = { name: "mlp (2)", operations: ["linear_3", "relu_2", "linear_4"] };
+  const bodies = [pageOf(`${once.join("\n")}\n`, [first]), pageOf(`${twice.join("\n")}\n`, [first, second])];
+  await page.route("http://page.test/*", (route) =>
+    route.fulfill({ contentType: "text/html; charset=utf-8", body: bodies[Number(route.request().url().slice(-1))] }));
+  const folded = page.getByRole("group", { name: /^mlp.* group, .* folded/ });
+
+  await page.goto("http://page.test/0");
+  await expect(page.locator(".group-frame-label")).toHaveText([/^mlp/]);
+  await expect(page.locator('.card-slot[data-tensor-id="relu_1"]')).toBeVisible();
+  await expect(folded).toHaveCount(0);
+
+  await page.goto("http://page.test/1");
+  await expect(folded).toHaveText([/^mlp · 2 active/, /^mlp \(2\) · 2 active/]);
+  await expect(page.locator(".group-frame-label")).toHaveCount(0);
 });
 
 test("two outputs of one notebook keep their own programs", async ({ page }) => {

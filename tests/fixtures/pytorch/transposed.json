@@ -49,6 +49,7 @@
     }
   ],
   "output": "matmul_1",
+  "groups": [],
   "tiles": {
     "0:1,2:4": {
       "a": [

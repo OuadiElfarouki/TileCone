@@ -11,7 +11,7 @@ import { Box, Region } from "../core/region";
 import { CompilerDiagnostic } from "../parse/compiler";
 import { BaseGraphLayout, Arrangement } from "../view/graph/graph-scene";
 import { NodeOffset, NodeOffsets } from "../view/graph/node-layout";
-import type { OperationGroup } from "../view/operation-groups";
+import type { ModulePart, OperationGroup } from "../view/operation-groups";
 import { AxisMode } from "../view/tensor/shape-label";
 import { ViewCfg } from "../view/tensor/tensor-view";
 import type { GridTile } from "../view/tensor/tiling";
@@ -100,6 +100,8 @@ export type WorkspaceRestore = {
   /** An unrun (possibly invalid) draft restored beside the last built source. */
   draftText?: string;
   operationGroups?: readonly OperationGroup[];
+  /** The submodules of a captured module, which become groups in place of `operationGroups`. */
+  moduleParts?: readonly ModulePart[];
   hiddenBoxes?: number[];
   analysisGroup?: string | null;
   pinnedBox?: number | null;

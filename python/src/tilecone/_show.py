@@ -16,8 +16,9 @@ _PLACE = "__TILECONE_PROGRAM__"
 _WAIT = 30
 
 
-def page(dsl: str) -> str:
-    """The app with this program open. It holds the DSL and nothing else of the call."""
+def page(program) -> str:
+    """The app with this program open. It holds the DSL, the names of submodules and which
+    operations are theirs, and nothing else of the call."""
     if not VIEWER.exists():
         raise RuntimeError("this copy of tilecone was installed without its viewer. In the TileCone repository, run "
                            "`npm install` and `npm run build:viewer`. Saving a .tc file works without it")
@@ -25,7 +26,8 @@ def page(dsl: str) -> str:
     if not place:
         raise RuntimeError(f"{VIEWER} has no place for a program")
     # No `<`, so that nothing in the DSL can end the script element that holds it.
-    return before + json.dumps({"dsl": dsl}).replace("<", "\\u003c") + after
+    content = {"dsl": program.dsl, "groups": [{"name": g.name, "operations": g.operations} for g in program.groups]}
+    return before + json.dumps(content).replace("<", "\\u003c") + after
 
 
 def in_notebook() -> bool:
@@ -34,20 +36,20 @@ def in_notebook() -> bool:
     return hasattr(running, "kernel")
 
 
-def show_in_cell(dsl: str, height: int) -> None:
+def show_in_cell(program, height: int) -> None:
     from IPython.display import display
 
     # Sandboxed without its own origin, the frame can reach neither the notebook nor its storage.
     frame = (f'<iframe sandbox="allow-scripts allow-downloads" allow="clipboard-write" title="TileCone" '
-             f'style="width: 100%; height: {int(height)}px; border: 0" srcdoc="{html.escape(page(dsl))}"></iframe>')
+             f'style="width: 100%; height: {int(height)}px; border: 0" srcdoc="{html.escape(page(program))}"></iframe>')
     # As plain data. `HTML(...)` warns about an iframe and suggests one that needs an address.
     display({"text/html": frame, "text/plain": "TileCone. This output needs a notebook that shows HTML."}, raw=True)
 
 
-def show_in_browser(dsl: str) -> None:
+def show_in_browser(program) -> None:
     """Serve the page once to the default browser. A file would be simpler, but browsers
     installed as snaps may not read one in a temporary folder."""
-    content, sent = page(dsl).encode("utf-8"), threading.Event()
+    content, sent = page(program).encode("utf-8"), threading.Event()
     # Other users of this machine can reach the port, but not guess the address.
     address = f"/{secrets.token_urlsafe(16)}"
 

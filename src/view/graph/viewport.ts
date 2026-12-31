@@ -176,3 +176,6 @@ export const referenceFit = ({ width, height }: { width: number; height: number 
   fittedTransform({ left: 0, top: 0, width, height }, { width: 810, height: 781 }).k;
 
 export const READABLE_FIT = 0.75;
+
+/** A graph that fits at this scale or better is drawn whole. */
+export const FOLD_BELOW = 0.5;

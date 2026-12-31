@@ -103,6 +103,7 @@
     }
   ],
   "output": "multiply_2",
+  "groups": [],
   "tiles": {
     "1:2,2:4": {
       "x": [

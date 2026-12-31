@@ -41,6 +41,16 @@ class Operation:
 
 
 @dataclass(frozen=True)
+class Group:
+    """The operations of one call of a submodule."""
+
+    #: The submodule's path, or its class when it has none, numbered from the second call on.
+    name: str
+    #: Names of operations, in program order.
+    operations: tuple[str, ...]
+
+
+@dataclass(frozen=True)
 class Program:
     dsl: str
     inputs: tuple[Input, ...]
@@ -48,6 +58,8 @@ class Program:
     output: str
     #: Notices only. An error raises `ExportError` instead.
     diagnostics: tuple[Diagnostic, ...]
+    #: The submodules with several operations. The app may show them as operation groups.
+    groups: tuple[Group, ...] = ()
 
     def show(self, *, browser: bool = False, height: int = 640) -> None:
         """Open the program in TileCone: below the cell in a notebook, `height` pixels high,
@@ -56,15 +68,15 @@ class Program:
         for left_out in (d for d in self.diagnostics if d.code == "RESULT_LEFT_OUT"):
             print(f"Note: {left_out.message}.")
         if browser or not _show.in_notebook():
-            _show.show_in_browser(self.dsl)
+            _show.show_in_browser(self)
         else:
-            _show.show_in_cell(self.dsl, height)
+            _show.show_in_cell(self, height)
 
     def save(self, path) -> None:
         """Write the DSL, or for a name ending in `.html` the app with the program open in
-        it. A failure leaves an existing file as it was."""
+        it. Only the page holds the groups. A failure leaves an existing file as it was."""
         path = Path(path).resolve()
-        text = _show.page(self.dsl) if path.suffix.lower() == ".html" else self.dsl
+        text = _show.page(self) if path.suffix.lower() == ".html" else self.dsl
         partial = path.with_name(f".{path.name}.{secrets.token_hex(4)}")
         try:
             with open(partial, "x", encoding="utf-8", newline="\n") as file:

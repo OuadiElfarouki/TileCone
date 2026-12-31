@@ -399,6 +399,36 @@
     }
   ],
   "output": "add_4",
+  "groups": [
+    {
+      "name": "q",
+      "operations": [
+        "linear_1",
+        "add_1"
+      ]
+    },
+    {
+      "name": "k",
+      "operations": [
+        "linear_2",
+        "add_2"
+      ]
+    },
+    {
+      "name": "v",
+      "operations": [
+        "linear_3",
+        "add_3"
+      ]
+    },
+    {
+      "name": "out",
+      "operations": [
+        "linear_4",
+        "add_4"
+      ]
+    }
+  ],
   "tiles": {
     "1:2,0:1,1:3": {
       "x": [

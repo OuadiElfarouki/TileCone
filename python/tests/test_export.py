@@ -546,6 +546,111 @@ def test_an_input_in_another_storage_order_is_reported():
     assert note.code == "NOT_ROW_MAJOR" and note.message.startswith("parameter w is")
 
 
+def groups(module, *args) -> dict[str, int]:
+    return {g.name: len(g.operations) for g in tilecone.capture(module.eval(), args or (t(3, 8),)).groups}
+
+
+class Calls(nn.Module):
+    """Submodules `a` and `b`, called as `forward` says."""
+
+    def __init__(self, function, a=None, b=None):
+        super().__init__()
+        self.function, self.a, self.b = function, a or fixtures.FeedForward(8), b or fixtures.FeedForward(8)
+
+    def forward(self, x):
+        return self.function(self, x)
+
+
+def test_groups_are_the_submodules_with_several_operations():
+    program = tilecone.capture(fixtures.Block(8, 2).eval(), t(2, 3, 8))
+    named = {g.name: g.operations for g in program.groups}
+    assert list(named) == ["attn", "mlp"]
+    # A linear layer with a bias is two of them. The parts of `chunk` are the attention's own.
+    assert named["mlp"] == ("linear_3", "add_4", "gelu_1", "linear_4", "add_5")
+    assert {"slice_1", "slice_2", "slice_3", "softmax_1"} <= {*named["attn"]}
+    # The two normalizations and the two sums are the block's own.
+    assert {o.name for o in program.operations} - {*named["attn"], *named["mlp"]} == {"layer_norm_1", "layer_norm_2", "add_3", "add_6"}
+    # Names are for the page. The DSL has none.
+    assert "mlp." not in program.dsl and tilecone.capture(lambda x: torch.relu(x) + 1, t(3)).groups == ()
+
+
+def test_groups_of_one_wrapped_module_are_the_parts_of_that_module():
+    wrapped = nn.Sequential(nn.Sequential(fixtures.Block(8, 2)))
+    assert groups(wrapped, t(2, 3, 8)) == {"0.0.attn": 20, "0.0.mlp": 5}
+    # A single part that holds everything and has no parts of its own.
+    assert groups(nn.Sequential(nn.ReLU(), nn.ReLU())) == {}
+
+
+def test_each_call_of_a_submodule_is_a_group():
+    assert groups(Calls(lambda s, x: s.a(s.a(x) + x))) == {"a": 5, "a (2)": 5}
+    # One module under two names goes by one of them.
+    shared = fixtures.FeedForward(8)
+    assert groups(Calls(lambda s, x: s.b(x) + s.a(x), shared, shared)) == {"b": 5, "a": 5}
+    assert groups(Calls(lambda s, x: s.a[1](s.a[0](x) + x), nn.ModuleList([fixtures.FeedForward(8), fixtures.FeedForward(8)]))) == {"a.0": 5, "a.1": 5}
+    # Work whose result nothing uses is in no group.
+    assert groups(Calls(lambda s, x: (s.a(x), s.b(x) + x)[1])) == {"b": 5}
+    # The second call says so even when the first is left out.
+    second = tilecone.capture(Calls(lambda s, x: (s.a(x) * 2, s.a(x + 1) * 2)).eval(), t(3, 8), output=1)
+    assert [g.name for g in second.groups] == ["a (2)"]
+
+
+def test_a_group_never_takes_the_name_of_another_module():
+    """The result shown needs only `head`, whose own `mlp` is not the model's."""
+    class Head(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.mlp, self.out = fixtures.FeedForward(8), fixtures.FeedForward(8)
+
+        def forward(self, x):
+            return self.out(self.mlp(x))
+
+    class Model(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.head, self.mlp = Head(), fixtures.FeedForward(8)
+
+        def forward(self, x):
+            return self.head(x), self.mlp(x)
+
+    assert [g.name for g in tilecone.capture(Model().eval(), t(3, 8), output=0).groups] == ["head.mlp", "head.out"]
+
+
+class Weights(nn.Module):
+    def forward(self, q, k):
+        return torch.softmax(q @ k.mT * 0.5, -1)
+
+
+weights = Weights()
+
+
+def test_a_module_without_a_path_goes_by_its_class():
+    """PyTorch records an expression such as `G['__import_package_dot_layers'].weights`."""
+    local = Weights()
+    for function in (lambda x: weights(x, x) + 1, lambda x: local(x, x) + 1, lambda x, *, m=local: m(x, x) + 1):
+        program = tilecone.capture(function, t(3, 3))
+        assert [(g.name, len(g.operations)) for g in program.groups] == [("Weights", 4)]
+    def names(function, **options):
+        return [g.name for g in tilecone.capture(function, t(3, 3), **options).groups]
+
+    assert names(lambda x: weights(weights(x, x), x)) == ["Weights", "Weights (2)"]
+    # Two modules of one class, each called twice.
+    assert names(lambda x: weights(local(weights(local(x, x), x), x), x)) == [
+        "Weights #1", "Weights #2", "Weights #1 (2)", "Weights #2 (2)"]
+    # Alone in the result shown, a module needs no number.
+    assert names(lambda x: (weights(x, x) + 1, local(x, x) + 1), output=1) == ["Weights"]
+    # One module through two variables is one module.
+    same = weights
+    assert names(lambda x: weights(same(weights(x, x), x), x)) == ["Weights", "Weights (2)", "Weights (3)"]
+    # A module registered under a blank name has none to show.
+    blank = nn.Sequential()
+    blank.add_module(" ", fixtures.FeedForward(8))
+    blank.add_module("b", fixtures.FeedForward(8))
+    assert [g.name for g in tilecone.capture(blank.eval(), t(3, 8)).groups] == ["FeedForward", "b"]
+    # A path however it is reached, or the class.
+    [group] = tilecone.capture(Calls(lambda s, x: s.get_submodule("a")(x) + x).eval(), t(3, 8)).groups
+    assert group.name in ("a", "FeedForward")
+
+
 # ------------------------------------------------------------------ rejection
 
 

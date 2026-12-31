@@ -1228,6 +1228,17 @@ program that does not compile opens the source panel on its errors.
 **Why.** The output is there to answer a question about the cell above it. A notebook's frame has no storage and no
 address, so a warning about saving would be noise, and a link copied from it would open nothing.
 
+### H7 · A PyTorch module's parts are groups on the canvas
+**Do.** Run `tilecone.show` on a pre-norm transformer block at 1440×900, on a module that calls the same
+submodule twice, and on a short one such as a normalization before an MLP. Unfold a group from its menu.
+**Expect.** The block opens with `attn` and `mlp` each folded into one node. Zoomed out to fit, their names and
+active counts are not cut. The two calls are two groups, the second marked `(2)`. Two modules of one class that a
+function finds by itself, which have no paths, are marked `#1` and `#2`. The short module's MLP has a
+frame and is not folded. A linear layer with its bias is no group of its own. **Unfold on canvas**, renaming and
+ungrouping work as on any group (E11a, E11b), and **export** keeps the groups.
+**Why.** An exported block has tens of operations with generated names. The author's own names for its parts are
+what lets a reader find their way, and they are lost when only the DSL is kept.
+
 ---
 
 ## I. Chrome

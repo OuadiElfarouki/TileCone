@@ -11,7 +11,7 @@ import type {
   Arrangement, BaseGraphLayout, DrawnArrangement, FramedGroup, GraphLink, GroupFrame, LayoutDirection, PlacedGraphNode,
 } from "./graph-scene";
 import { type CollapsedGroup, foldsWithinGroups, groupHiddenTensors, groupNodeId } from "./collapse";
-import { referenceFit as fit, READABLE_FIT } from "./viewport";
+import { FOLD_BELOW, referenceFit as fit, READABLE_FIT } from "./viewport";
 
 export type TensorMeasure = (tensor: ResolvedTensor) => Pick<Rect, "w" | "h"> & { port?: Rect };
 
@@ -24,9 +24,6 @@ const SPACING = {
   LR: { nodesep: 26, ranksep: RANK_GAP.LR },
   TB: { nodesep: 80, ranksep: RANK_GAP.TB },
 };
-
-/** A graph that fits at this scale or better is drawn whole. */
-const FOLD_BELOW = 0.5;
 
 /**
  * Run structural graph layout for a resolved graph and a tensor measurement

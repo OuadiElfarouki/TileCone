@@ -90,6 +90,7 @@
     }
   ],
   "output": "minimum_1",
+  "groups": [],
   "tiles": {
     "1:2,0:2": {
       "x": [

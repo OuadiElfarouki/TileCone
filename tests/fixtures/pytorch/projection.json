@@ -106,6 +106,15 @@
     }
   ],
   "output": "contiguous_1",
+  "groups": [
+    {
+      "name": "proj",
+      "operations": [
+        "linear_1",
+        "add_1"
+      ]
+    }
+  ],
   "tiles": {
     "1:2,1:2,2:3,0:1": {
       "x": [

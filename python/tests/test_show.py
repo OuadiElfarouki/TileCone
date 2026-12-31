@@ -37,15 +37,16 @@ def carried(page: str) -> dict:
 
 def test_the_page_carries_the_program(viewer):
     dsl = 'a # </script><!-- "quoted" \\ é\n'
-    page = _show.page(dsl)
-    assert carried(page) == {"dsl": dsl} and page.endswith("<p>é</p>")
+    page = _show.page(types.SimpleNamespace(dsl=dsl, groups=(tilecone.Group("</script>", ("a", "b")),)))
+    assert carried(page) == {"dsl": dsl, "groups": [{"name": "</script>", "operations": ["a", "b"]}]}
+    assert page.endswith("<p>é</p>") and page.count("</script>") == 1
 
 
 def test_save_writes_a_page_or_the_source(viewer, tmp_path):
     shown = program()
     shown.save(tmp_path / "a.HTML")
     shown.save(tmp_path / "a.tc")
-    assert carried((tmp_path / "a.HTML").read_text("utf-8")) == {"dsl": shown.dsl}
+    assert carried((tmp_path / "a.HTML").read_text("utf-8")) == {"dsl": shown.dsl, "groups": []}
     assert (tmp_path / "a.tc").read_text("utf-8") == shown.dsl
 
 
@@ -103,7 +104,7 @@ def test_the_browser_is_served_the_page_once(viewer, monkeypatch, where):
     monkeypatch.setattr("webbrowser.open", browse)
     program().show(browser="asked" in where)
     visitor[0].join()
-    assert carried(pages[0]) == {"dsl": program().dsl} and refused == [404] and shown == []
+    assert carried(pages[0])["dsl"] == program().dsl and refused == [404] and shown == []
     assert asked[0].startswith("http://127.0.0.1:")
     with pytest.raises(urllib.error.URLError):
         urllib.request.urlopen(asked[0])
@@ -122,7 +123,7 @@ def test_no_browser_names_the_file_instead(viewer, monkeypatch):
 def test_a_dropped_request_is_answered_again_in_silence(viewer, monkeypatch, capfd):
     """A browser may open a connection it does not use, and drop one it did."""
     # Larger than the socket's buffers, so that the server is still writing when it is dropped.
-    monkeypatch.setattr(_show, "page", lambda dsl: "x" * 20_000_000)
+    monkeypatch.setattr(_show, "page", lambda _: "x" * 20_000_000)
     answers = []
 
     def visit(host, port, path):
