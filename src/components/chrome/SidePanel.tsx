@@ -134,6 +134,7 @@ function SourceEditor({ parametersActive }: { parametersActive: boolean }): Reac
   const diagnostics = useStore((s) => s.diagnostics);
   const diagnosticsSource = useStore((s) => s.diagnosticsSource);
   const built = useStore((s) => s.resolved !== null);
+  const inProgramPage = useStore((s) => s.inProgramPage);
   const [ranAt, setRanAt] = useState(0);
   const [shareTooLong, setShareTooLong] =
     useState<Extract<ShareTarget, { kind: "too-long" }> | null>(null);
@@ -233,7 +234,7 @@ function SourceEditor({ parametersActive }: { parametersActive: boolean }): Reac
         <button className="run-btn primary" onClick={run} disabled={compiling || (!unbuilt && !loadError)}>
           ▶ run
         </button>
-        <ShareButton onTooLong={setShareTooLong} />
+        {!inProgramPage && <ShareButton onTooLong={setShareTooLong} />}
         <span
           className="source-status"
           id="source-status"

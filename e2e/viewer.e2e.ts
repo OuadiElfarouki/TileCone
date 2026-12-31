@@ -1,0 +1,114 @@
+import { expect, test, type Page } from "@playwright/test";
+import { build } from "vite";
+
+/*
+ * The page that `tilecone.show` puts in a notebook, built from the current
+ * source. The dev server has no part in it, so these journeys read the screen
+ * and not the store. The Python side is in `python/tests/test_show.py`.
+ */
+
+/** What VS Code lets a notebook's output load, read from its 1.107 sources. */
+const NOTEBOOK_POLICY = "default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; style-src 'unsafe-inline'; " +
+  "img-src https: http: data:; font-src https:; connect-src https:; child-src https: data:;";
+
+let viewer: string;
+test.beforeAll(async () => {
+  // In memory, so that a journey never replaces the page that the package holds.
+  const built = await build({ configFile: "viewer.config.ts", logLevel: "error", build: { write: false } });
+  const [file] = (built as Extract<typeof built, { output: unknown }>).output as unknown as { fileName: string; source: string }[];
+  expect(file.fileName).toBe("viewer.html");
+  viewer = file.source;
+});
+
+/** The page as `_show.page` writes it. */
+const pageOf = (dsl: string) =>
+  viewer.replace("__TILECONE_PROGRAM__", () => JSON.stringify({ dsl }).replace(/</g, "\\u003c"));
+const attribute = (text: string) => text.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
+
+async function openNotebook(page: Page, ...programs: string[]): Promise<string[]> {
+  const problems: string[] = [];
+  page.on("pageerror", (error) => problems.push(error.message));
+  page.on("console", (message) => { if (message.type() === "error") problems.push(message.text()); });
+  const frames = programs.map((dsl) => `<iframe sandbox="allow-scripts allow-downloads" allow="clipboard-write" ` +
+    `style="width: 100%; height: 640px; border: 0" srcdoc="${attribute(pageOf(dsl))}"></iframe>`);
+  await page.route("http://notebook.test/", (route) => route.fulfill({
+    contentType: "text/html; charset=utf-8", headers: { "content-security-policy": NOTEBOOK_POLICY },
+    body: `<!doctype html><textarea aria-label="next cell" autofocus></textarea>${frames.join("")}`,
+  }));
+  await page.goto("http://notebook.test/");
+  return problems;
+}
+
+test("a notebook output shows an exported program with a tile on its output", async ({ page, request }) => {
+  await page.setViewportSize({ width: 1100, height: 760 });
+  const problems = await openNotebook(page, await (await request.get("/tests/fixtures/pytorch/multi_head.tc")).text());
+  const app = page.frameLocator("iframe");
+  await expect(app.locator('.card-slot[data-tensor-id="add_4"]')).toBeVisible();
+  await expect(app.getByText("What it needs", { exact: true })).toBeVisible();
+  // Its source is closed, and one press away.
+  await expect(app.getByLabel("graph source", { exact: true })).toHaveCount(0);
+  // Typing in the notebook goes on while the output starts.
+  await page.keyboard.type("x = 1");
+  await expect(page.getByLabel("next cell")).toHaveValue("x = 1");
+
+  // The Plan view asks the Workers, which this policy allows from `data:` only.
+  await app.getByRole("button", { name: "Plan", exact: true }).click();
+  await app.getByRole("button", { name: "Plans within the budget" }).click();
+  await app.getByRole("button", { name: "every fusion choice" }).click();
+  await expect(app.getByRole("table", { name: "plans within the budget" })).toBeVisible();
+
+  await app.getByRole("button", { name: "source", exact: true }).click();
+  await expect(app.getByLabel("graph source", { exact: true })).toHaveValue(/add_4 = add\(linear_4, out_bias\)/);
+  await expect(app.getByText(/autosave|saved locally/)).toHaveCount(0);
+  await expect(app.getByRole("button", { name: "share", exact: true })).toHaveCount(0);
+  const download = page.waitForEvent("download");
+  await app.getByRole("button", { name: "export", exact: true }).click();
+  expect((await download).suggestedFilename()).toBe("tilecone-workspace.json");
+  expect(problems).toEqual([]);
+});
+
+test("two outputs of one notebook keep their own programs", async ({ page }) => {
+  const problems = await openNotebook(page, "X = Tensor(4)\nY = relu(X)\n", "A = Tensor(6)\nB = exp(A)  # </script>\n");
+  await expect(page.frameLocator("iframe >> nth=0").locator('.card-slot[data-tensor-id="Y"]')).toBeVisible();
+  await expect(page.frameLocator("iframe >> nth=1").locator('.card-slot[data-tensor-id="B"]')).toBeVisible();
+  expect(problems).toEqual([]);
+});
+
+test("an edit while the page still builds keeps its program", async ({ page }) => {
+  // As many operations as an export may have, which takes a second or two to arrange.
+  const dsl = ["A = Tensor(64, 64)", "x0 = relu(A)",
+    ...Array.from({ length: 63 }, (_, i) => `x${i + 1} = add(x${i}, A)`)].join("\n") + "\n";
+  await page.route("http://page.test/", (route) =>
+    route.fulfill({ contentType: "text/html; charset=utf-8", body: pageOf(dsl) }));
+  await page.goto("http://page.test/");
+  await page.getByRole("button", { name: "source", exact: true }).click();
+  const editor = page.getByLabel("graph source", { exact: true });
+  await expect(page.locator(".canvas-empty")).toHaveText("loading…");
+  await editor.press("Control+End");
+  await editor.pressSequentially("y = exp(x63)");
+  await expect(page.locator(".canvas-empty")).toHaveText("no graph yet · run the source");
+  await expect(editor).toHaveValue(`${dsl}y = exp(x63)`);
+  await editor.press("Control+Enter");
+  await expect(page.locator('.card-slot[data-tensor-id="y"]')).toBeVisible();
+});
+
+test("a browser that cannot unpack the page says so", async ({ page }) => {
+  await page.addInitScript(() => { Reflect.deleteProperty(window, "DecompressionStream"); });
+  await page.route("http://page.test/", (route) =>
+    route.fulfill({ contentType: "text/html; charset=utf-8", body: pageOf("X = Tensor(4)\nY = relu(X)\n") }));
+  await page.goto("http://page.test/");
+  await expect(page.locator("body")).toContainText("TileCone could not start: DecompressionStream");
+});
+
+test("a saved page opens on its own and leaves the app's saved work alone", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("tilecone.workspace.recovery", "{}"));
+  await page.route("http://page.test/", (route) =>
+    route.fulfill({ contentType: "text/html; charset=utf-8", body: pageOf("X = Tensor(4)\nY = relu(X)\n") }));
+  await page.goto("http://page.test/");
+  await expect(page.locator('.card-slot[data-tensor-id="Y"]')).toBeVisible();
+  await page.getByRole("button", { name: "source", exact: true }).click();
+  await expect(page.getByRole("button", { name: "export", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "recover", exact: true })).toHaveCount(0);
+  expect(await page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith("tilecone.workspace"))))
+    .toEqual(["tilecone.workspace.recovery"]);
+});

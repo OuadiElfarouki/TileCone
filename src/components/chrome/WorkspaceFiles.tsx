@@ -23,7 +23,8 @@ export function WorkspaceFiles(): React.ReactElement {
   const [message, setMessage] = useState<{ text: string; error: boolean } | null>(null);
   const compiling = useStore((s) => s.compiling);
   const status = useStore((s) => s.autosaveStatus);
-  const recovery = recoveryText();
+  // A saved page may share its storage with the app, whose work is not this page's.
+  const recovery = useStore((s) => s.inProgramPage) ? null : recoveryText();
   const open = async (read: () => Promise<string>, label: "Source" | "Workspace" | "Previous save") => {
     const before = useStore.getState();
     setOpening(true); setMessage(null);

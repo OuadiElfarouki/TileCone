@@ -54,6 +54,7 @@ export const useStore = create<State>((set, get) => {
   compiling: false,
     autosaveStatus: null,
     workspaceNotice: null,
+  inProgramPage: false,
   loadError: null,
   diagnostics: [],
   diagnosticsSource: "",

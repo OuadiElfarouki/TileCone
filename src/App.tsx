@@ -14,6 +14,7 @@ import { ShortcutsDialog } from "./components/chrome/ShortcutsDialog";
 
 export default function App(): React.ReactElement {
   const resolved = useStore((s) => s.resolved);
+  const compiling = useStore((s) => s.compiling);
   const theme = useStore((s) => s.theme);
   const canvasTool = useStore((s) => s.canvasTool);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
@@ -51,7 +52,7 @@ export default function App(): React.ReactElement {
         <PanelFrame side="left" label="source">
           <SidePanel />
         </PanelFrame>
-        {resolved ? <GraphView /> : <div className="canvas-empty">loading…</div>}
+        {resolved ? <GraphView /> : <div className="canvas-empty">{compiling ? "loading…" : "no graph yet · run the source"}</div>}
         <PanelFrame side="right" label="tiles">
           <Inspector />
         </PanelFrame>

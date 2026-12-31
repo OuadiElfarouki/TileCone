@@ -1,7 +1,6 @@
 # tilecone for Python
 
-Translate one call of a small PyTorch computation into TileCone DSL. Open the saved file in
-TileCone or paste its text into the editor. The web app runs without Python.
+Open one call of a small PyTorch computation in TileCone, from a notebook or a script:
 
 ```python
 import torch, tilecone
@@ -9,9 +8,26 @@ import torch, tilecone
 def layer(x, w1, w2):
     return torch.relu(x @ w1) @ w2
 
+tilecone.show(layer, (torch.ones(3, 5), torch.ones(5, 7), torch.ones(7, 2)))
+```
+
+In a notebook, TileCone appears below the cell with a tile on the output. In a script it opens in the default
+browser, as it does from a notebook with `browser=True`. No server keeps running and nothing is uploaded.
+
+- A saved notebook shows the output again without running the cell, once the notebook is trusted. Each output adds
+  about 0.5 MB to the notebook file. `height=` sets its height in pixels, 640 by default.
+- A page opened from a script is served once, so reloading it fails. Save it to keep it.
+- Edits made in the page are not saved. **export** below its editor writes a workspace file. The editor starts
+  closed: press **source** on the left edge.
+
+`capture` takes the same arguments and returns the program, to read, show or save:
+
+```python
 program = tilecone.capture(layer, (torch.ones(3, 5), torch.ones(5, 7), torch.ones(7, 2)))
 print(program.dsl)
-program.save("layer.tc")
+program.show()
+program.save("layer.html")  # the same page, to keep or send to someone
+program.save("layer.tc")    # the DSL alone, for **open** in the web app
 ```
 
 ```text
@@ -24,12 +40,10 @@ relu_1 = relu(matmul_1)
 matmul_2 = matmul(relu_1, w2)
 ```
 
-In TileCone, **open** takes the saved `.tc` file and shows the graph with a tile on its output. Nothing
-is uploaded, and the app needs no Python.
-
-`capture` takes a `torch.nn.Module` or a Python function, and the tensor or tuple of tensors to call it
+Both take a `torch.nn.Module` or a Python function, and the tensor or tuple of tensors to call it
 with. A module's registered parameters become `Parameter` declarations. Capture runs your Python code, so
-use it on code you trust. It sends nothing anywhere and the result holds no tensor values.
+use it on code you trust. It sends nothing anywhere, and the program holds no tensor values. A page or a saved
+file holds the DSL and nothing else of your code.
 
 Arguments by name go in a dict, as for `torch.export.export`. TileCone shows one result, so a call that
 returns several tensors needs `output`, the position of the one to show, counting tensors only:
@@ -42,7 +56,7 @@ tilecone.capture(attention, (x, x, x), output=0)  # leaves out the attention wei
 ```
 
 Work that only the other results need is left out of the program and of TileCone's figures. The first lines of the
-DSL say so, and a `RESULT_LEFT_OUT` notice gives their shapes.
+DSL say so, a `RESULT_LEFT_OUT` notice gives their shapes, and `show` prints it.
 
 A tensor passed for several arguments, like `x` here, is declared once. Other values, such as
 `need_weights`, are fixed at what they were in the call.
@@ -130,6 +144,8 @@ CPU index. From the repository root:
 
 ```sh
 uv sync --project python --extra test    # python/.venv, with tilecone installed editable
+npm install && npm run build:viewer      # the page that `show` fills in; again after a change to the app
+uv run --project python --with jupyterlab jupyter lab
 uv run --project python pytest python
 uv run --project python python python/tests/fixtures.py          # rewrite tests/fixtures/pytorch after a deliberate change
 uv run --project python python python/tests/fixtures.py --check  # fail if they are out of date

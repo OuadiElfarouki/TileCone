@@ -7,6 +7,7 @@ import shutil
 from dataclasses import dataclass
 from pathlib import Path
 
+from . import _show
 from ._diagnostics import Diagnostic
 
 #: The words the DSL refuses as a tensor name. Function names are allowed.
@@ -48,13 +49,26 @@ class Program:
     #: Notices only. An error raises `ExportError` instead.
     diagnostics: tuple[Diagnostic, ...]
 
+    def show(self, *, browser: bool = False, height: int = 640) -> None:
+        """Open the program in TileCone: below the cell in a notebook, `height` pixels high,
+        and otherwise, or with `browser=True`, in the default browser."""
+        # The figures leave this out, and the DSL that says so starts out of sight.
+        for left_out in (d for d in self.diagnostics if d.code == "RESULT_LEFT_OUT"):
+            print(f"Note: {left_out.message}.")
+        if browser or not _show.in_notebook():
+            _show.show_in_browser(self.dsl)
+        else:
+            _show.show_in_cell(self.dsl, height)
+
     def save(self, path) -> None:
-        """Write the DSL as UTF-8. A failure leaves an existing file as it was."""
+        """Write the DSL, or for a name ending in `.html` the app with the program open in
+        it. A failure leaves an existing file as it was."""
         path = Path(path).resolve()
+        text = _show.page(self.dsl) if path.suffix.lower() == ".html" else self.dsl
         partial = path.with_name(f".{path.name}.{secrets.token_hex(4)}")
         try:
             with open(partial, "x", encoding="utf-8", newline="\n") as file:
-                file.write(self.dsl)
+                file.write(text)
                 file.flush()
                 os.fsync(file.fileno())
             if path.exists():

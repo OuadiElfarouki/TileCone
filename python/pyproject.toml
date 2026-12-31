@@ -24,6 +24,11 @@ name = "pytorch-cpu"
 url = "https://download.pytorch.org/whl/cpu"
 explicit = true
 
+# The viewer is built, not written: `npm run build:viewer`. For the source archive too,
+# since the wheel is built from it.
+[tool.hatch.build]
+artifacts = ["src/tilecone/dist/viewer.html"]
+
 [tool.hatch.build.targets.wheel]
 packages = ["src/tilecone"]
 
