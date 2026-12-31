@@ -1,0 +1,191 @@
+{
+  "inputs": [
+    {
+      "name": "q",
+      "role": "input",
+      "shape": [
+        1,
+        2,
+        1,
+        4
+      ],
+      "dtype": "float32"
+    },
+    {
+      "name": "k",
+      "role": "input",
+      "shape": [
+        1,
+        2,
+        1,
+        4
+      ],
+      "dtype": "float32"
+    },
+    {
+      "name": "v",
+      "role": "input",
+      "shape": [
+        1,
+        2,
+        1,
+        6
+      ],
+      "dtype": "float32"
+    },
+    {
+      "name": "past_k",
+      "role": "input",
+      "shape": [
+        1,
+        2,
+        3,
+        4
+      ],
+      "dtype": "float32"
+    },
+    {
+      "name": "past_v",
+      "role": "input",
+      "shape": [
+        1,
+        2,
+        3,
+        6
+      ],
+      "dtype": "float32"
+    }
+  ],
+  "operations": [
+    {
+      "name": "concat_1",
+      "function": "concat",
+      "operands": [
+        "past_k",
+        "k"
+      ],
+      "shape": [
+        1,
+        2,
+        4,
+        4
+      ],
+      "dtype": "float32",
+      "line": 8
+    },
+    {
+      "name": "concat_2",
+      "function": "concat",
+      "operands": [
+        "past_v",
+        "v"
+      ],
+      "shape": [
+        1,
+        2,
+        4,
+        6
+      ],
+      "dtype": "float32",
+      "line": 9
+    },
+    {
+      "name": "permute_dims_1",
+      "function": "permute_dims",
+      "operands": [
+        "concat_1"
+      ],
+      "shape": [
+        1,
+        2,
+        4,
+        4
+      ],
+      "dtype": "float32",
+      "line": 10
+    },
+    {
+      "name": "matmul_1",
+      "function": "matmul",
+      "operands": [
+        "q",
+        "permute_dims_1"
+      ],
+      "shape": [
+        1,
+        2,
+        1,
+        4
+      ],
+      "dtype": "float32",
+      "line": 11
+    },
+    {
+      "name": "multiply_1",
+      "function": "multiply",
+      "operands": [
+        "matmul_1",
+        "0.5"
+      ],
+      "shape": [
+        1,
+        2,
+        1,
+        4
+      ],
+      "dtype": "float32",
+      "line": 12
+    },
+    {
+      "name": "softmax_1",
+      "function": "softmax",
+      "operands": [
+        "multiply_1"
+      ],
+      "shape": [
+        1,
+        2,
+        1,
+        4
+      ],
+      "dtype": "float32",
+      "line": 13
+    },
+    {
+      "name": "matmul_2",
+      "function": "matmul",
+      "operands": [
+        "softmax_1",
+        "concat_2"
+      ],
+      "shape": [
+        1,
+        2,
+        1,
+        6
+      ],
+      "dtype": "float32",
+      "line": 14
+    }
+  ],
+  "output": "matmul_2",
+  "tiles": {
+    "0:1,1:2,0:1,0:2": {
+      "q": [
+        "0:1,1:2,0:1,0:4"
+      ],
+      "k": [
+        "0:1,1:2,0:1,0:4"
+      ],
+      "past_k": [
+        "0:1,1:2,0:3,0:4"
+      ],
+      "v": [
+        "0:1,1:2,0:1,0:2"
+      ],
+      "past_v": [
+        "0:1,1:2,0:3,0:2"
+      ]
+    }
+  }
+}

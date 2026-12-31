@@ -1,0 +1,58 @@
+# Captured from one PyTorch call. Shapes and Python branches are those of that call.
+# Module mode: eval.
+src = Tensor(2, 3, 4, dtype=bfloat16)
+self_attn_in_proj_bias = Parameter(12, dtype=bfloat16)
+self_attn_in_proj_weight = Parameter(12, 4, dtype=bfloat16)
+self_attn_out_proj_weight = Parameter(4, 4, dtype=bfloat16)
+self_attn_out_proj_bias = Parameter(4, dtype=bfloat16)
+norm1_weight = Parameter(4, dtype=bfloat16)
+norm1_bias = Parameter(4, dtype=bfloat16)
+norm2_weight = Parameter(4, dtype=bfloat16)
+norm2_bias = Parameter(4, dtype=bfloat16)
+linear1_weight = Parameter(6, 4, dtype=bfloat16)
+linear1_bias = Parameter(6, dtype=bfloat16)
+linear2_weight = Parameter(4, 6, dtype=bfloat16)
+linear2_bias = Parameter(4, dtype=bfloat16)
+layer_norm_1 = layer_norm(src, norm1_weight, norm1_bias, axis=2)  # without eps=1e-05; TileCone does not count its addition, one FLOP per normalized group
+permute_dims_1 = permute_dims(layer_norm_1, [1, 0, 2])
+linear_1 = linear(permute_dims_1, self_attn_in_proj_weight)
+add_1 = add(linear_1, self_attn_in_proj_bias)  # written as linear and add, so linear_1 is an intermediate that TileCone counts
+reshape_1 = reshape(add_1, [3, 2, 3, 4])
+reshape_2 = reshape(reshape_1, [1, 3, 2, 3, 4])
+permute_dims_2 = permute_dims(reshape_2, [3, 1, 2, 0, 4])
+reshape_3 = reshape(permute_dims_2, [3, 3, 2, 4])
+contiguous_1 = contiguous(reshape_3)
+slice_1 = contiguous_1[0:1, :, :, :]
+reshape_4 = reshape(slice_1, [3, 2, 4])  # written as slice and reshape, so slice_1 is an intermediate that TileCone counts
+slice_2 = contiguous_1[1:2, :, :, :]
+reshape_5 = reshape(slice_2, [3, 2, 4])  # written as slice and reshape, so slice_2 is an intermediate that TileCone counts
+slice_3 = contiguous_1[2:3, :, :, :]
+reshape_6 = reshape(slice_3, [3, 2, 4])  # written as slice and reshape, so slice_3 is an intermediate that TileCone counts
+reshape_7 = reshape(reshape_4, [3, 4, 2])
+permute_dims_3 = permute_dims(reshape_7, [1, 0, 2])
+reshape_8 = reshape(reshape_5, [3, 4, 2])
+permute_dims_4 = permute_dims(reshape_8, [1, 0, 2])
+reshape_9 = reshape(reshape_6, [3, 4, 2])
+permute_dims_5 = permute_dims(reshape_9, [1, 0, 2])
+reshape_10 = reshape(permute_dims_3, [2, 2, 3, 2])
+reshape_11 = reshape(permute_dims_4, [2, 2, 3, 2])
+reshape_12 = reshape(permute_dims_5, [2, 2, 3, 2])
+permute_dims_6 = permute_dims(reshape_11, [0, 1, 3, 2])
+matmul_1 = matmul(reshape_10, permute_dims_6)
+multiply_1 = multiply(matmul_1, 0.7071067811865475)
+softmax_1 = softmax(multiply_1, axis=3)
+matmul_2 = matmul(softmax_1, reshape_12)  # written as permute_dims, matmul, multiply, softmax and matmul, so permute_dims_6, matmul_1, multiply_1, softmax_1 are intermediates that TileCone counts. PyTorch may run scaled_dot_product_attention as one kernel that never writes them
+permute_dims_7 = permute_dims(matmul_2, [2, 0, 1, 3])
+reshape_13 = reshape(permute_dims_7, [6, 4])
+linear_2 = linear(reshape_13, self_attn_out_proj_weight)
+add_2 = add(linear_2, self_attn_out_proj_bias)  # written as linear and add, so linear_2 is an intermediate that TileCone counts
+reshape_14 = reshape(add_2, [3, 2, 4])
+permute_dims_8 = permute_dims(reshape_14, [1, 0, 2])
+add_3 = add(src, permute_dims_8)
+layer_norm_2 = layer_norm(add_3, norm2_weight, norm2_bias, axis=2)  # without eps=1e-05; TileCone does not count its addition, one FLOP per normalized group
+linear_3 = linear(layer_norm_2, linear1_weight)
+add_4 = add(linear_3, linear1_bias)  # written as linear and add, so linear_3 is an intermediate that TileCone counts
+relu_1 = relu(add_4)
+linear_4 = linear(relu_1, linear2_weight)
+add_5 = add(linear_4, linear2_bias)  # written as linear and add, so linear_4 is an intermediate that TileCone counts
+add_6 = add(add_3, add_5)

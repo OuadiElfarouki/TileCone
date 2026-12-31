@@ -1,0 +1,11 @@
+# Captured from one PyTorch call. Shapes and Python branches are those of that call.
+x = Tensor(2, 3, 4, dtype=float32)
+cos = Tensor(3, 4, dtype=float32)
+sin = Tensor(3, 4, dtype=float32)
+multiply_1 = multiply(x, cos)
+slice_1 = x[:, :, 2:4]
+negative_1 = negative(slice_1)
+slice_2 = x[:, :, 0:2]
+concat_1 = concat([negative_1, slice_2], axis=2)
+multiply_2 = multiply(concat_1, sin)
+add_1 = add(multiply_1, multiply_2)

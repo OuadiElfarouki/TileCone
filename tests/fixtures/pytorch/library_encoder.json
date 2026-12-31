@@ -1,0 +1,795 @@
+{
+  "inputs": [
+    {
+      "name": "src",
+      "role": "input",
+      "shape": [
+        2,
+        3,
+        4
+      ],
+      "dtype": "bfloat16"
+    },
+    {
+      "name": "self_attn_in_proj_bias",
+      "role": "parameter",
+      "shape": [
+        12
+      ],
+      "dtype": "bfloat16"
+    },
+    {
+      "name": "self_attn_in_proj_weight",
+      "role": "parameter",
+      "shape": [
+        12,
+        4
+      ],
+      "dtype": "bfloat16"
+    },
+    {
+      "name": "self_attn_out_proj_weight",
+      "role": "parameter",
+      "shape": [
+        4,
+        4
+      ],
+      "dtype": "bfloat16"
+    },
+    {
+      "name": "self_attn_out_proj_bias",
+      "role": "parameter",
+      "shape": [
+        4
+      ],
+      "dtype": "bfloat16"
+    },
+    {
+      "name": "norm1_weight",
+      "role": "parameter",
+      "shape": [
+        4
+      ],
+      "dtype": "bfloat16"
+    },
+    {
+      "name": "norm1_bias",
+      "role": "parameter",
+      "shape": [
+        4
+      ],
+      "dtype": "bfloat16"
+    },
+    {
+      "name": "norm2_weight",
+      "role": "parameter",
+      "shape": [
+        4
+      ],
+      "dtype": "bfloat16"
+    },
+    {
+      "name": "norm2_bias",
+      "role": "parameter",
+      "shape": [
+        4
+      ],
+      "dtype": "bfloat16"
+    },
+    {
+      "name": "linear1_weight",
+      "role": "parameter",
+      "shape": [
+        6,
+        4
+      ],
+      "dtype": "bfloat16"
+    },
+    {
+      "name": "linear1_bias",
+      "role": "parameter",
+      "shape": [
+        6
+      ],
+      "dtype": "bfloat16"
+    },
+    {
+      "name": "linear2_weight",
+      "role": "parameter",
+      "shape": [
+        4,
+        6
+      ],
+      "dtype": "bfloat16"
+    },
+    {
+      "name": "linear2_bias",
+      "role": "parameter",
+      "shape": [
+        4
+      ],
+      "dtype": "bfloat16"
+    }
+  ],
+  "operations": [
+    {
+      "name": "layer_norm_1",
+      "function": "layer_norm",
+      "operands": [
+        "src",
+        "norm1_weight",
+        "norm1_bias"
+      ],
+      "shape": [
+        2,
+        3,
+        4
+      ],
+      "dtype": "bfloat16",
+      "line": 16
+    },
+    {
+      "name": "permute_dims_1",
+      "function": "permute_dims",
+      "operands": [
+        "layer_norm_1"
+      ],
+      "shape": [
+        3,
+        2,
+        4
+      ],
+      "dtype": "bfloat16",
+      "line": 17
+    },
+    {
+      "name": "linear_1",
+      "function": "linear",
+      "operands": [
+        "permute_dims_1",
+        "self_attn_in_proj_weight"
+      ],
+      "shape": [
+        3,
+        2,
+        12
+      ],
+      "dtype": "bfloat16",
+      "line": 18
+    },
+    {
+      "name": "add_1",
+      "function": "add",
+      "operands": [
+        "linear_1",
+        "self_attn_in_proj_bias"
+      ],
+      "shape": [
+        3,
+        2,
+        12
+      ],
+      "dtype": "bfloat16",
+      "line": 19
+    },
+    {
+      "name": "reshape_1",
+      "function": "reshape",
+      "operands": [
+        "add_1"
+      ],
+      "shape": [
+        3,
+        2,
+        3,
+        4
+      ],
+      "dtype": "bfloat16",
+      "line": 20
+    },
+    {
+      "name": "reshape_2",
+      "function": "reshape",
+      "operands": [
+        "reshape_1"
+      ],
+      "shape": [
+        1,
+        3,
+        2,
+        3,
+        4
+      ],
+      "dtype": "bfloat16",
+      "line": 21
+    },
+    {
+      "name": "permute_dims_2",
+      "function": "permute_dims",
+      "operands": [
+        "reshape_2"
+      ],
+      "shape": [
+        3,
+        3,
+        2,
+        1,
+        4
+      ],
+      "dtype": "bfloat16",
+      "line": 22
+    },
+    {
+      "name": "reshape_3",
+      "function": "reshape",
+      "operands": [
+        "permute_dims_2"
+      ],
+      "shape": [
+        3,
+        3,
+        2,
+        4
+      ],
+      "dtype": "bfloat16",
+      "line": 23
+    },
+    {
+      "name": "contiguous_1",
+      "function": "contiguous",
+      "operands": [
+        "reshape_3"
+      ],
+      "shape": [
+        3,
+        3,
+        2,
+        4
+      ],
+      "dtype": "bfloat16",
+      "line": 24
+    },
+    {
+      "name": "slice_1",
+      "function": "slice",
+      "operands": [
+        "contiguous_1"
+      ],
+      "shape": [
+        1,
+        3,
+        2,
+        4
+      ],
+      "dtype": "bfloat16",
+      "line": 25
+    },
+    {
+      "name": "reshape_4",
+      "function": "reshape",
+      "operands": [
+        "slice_1"
+      ],
+      "shape": [
+        3,
+        2,
+        4
+      ],
+      "dtype": "bfloat16",
+      "line": 26
+    },
+    {
+      "name": "slice_2",
+      "function": "slice",
+      "operands": [
+        "contiguous_1"
+      ],
+      "shape": [
+        1,
+        3,
+        2,
+        4
+      ],
+      "dtype": "bfloat16",
+      "line": 27
+    },
+    {
+      "name": "reshape_5",
+      "function": "reshape",
+      "operands": [
+        "slice_2"
+      ],
+      "shape": [
+        3,
+        2,
+        4
+      ],
+      "dtype": "bfloat16",
+      "line": 28
+    },
+    {
+      "name": "slice_3",
+      "function": "slice",
+      "operands": [
+        "contiguous_1"
+      ],
+      "shape": [
+        1,
+        3,
+        2,
+        4
+      ],
+      "dtype": "bfloat16",
+      "line": 29
+    },
+    {
+      "name": "reshape_6",
+      "function": "reshape",
+      "operands": [
+        "slice_3"
+      ],
+      "shape": [
+        3,
+        2,
+        4
+      ],
+      "dtype": "bfloat16",
+      "line": 30
+    },
+    {
+      "name": "reshape_7",
+      "function": "reshape",
+      "operands": [
+        "reshape_4"
+      ],
+      "shape": [
+        3,
+        4,
+        2
+      ],
+      "dtype": "bfloat16",
+      "line": 31
+    },
+    {
+      "name": "permute_dims_3",
+      "function": "permute_dims",
+      "operands": [
+        "reshape_7"
+      ],
+      "shape": [
+        4,
+        3,
+        2
+      ],
+      "dtype": "bfloat16",
+      "line": 32
+    },
+    {
+      "name": "reshape_8",
+      "function": "reshape",
+      "operands": [
+        "reshape_5"
+      ],
+      "shape": [
+        3,
+        4,
+        2
+      ],
+      "dtype": "bfloat16",
+      "line": 33
+    },
+    {
+      "name": "permute_dims_4",
+      "function": "permute_dims",
+      "operands": [
+        "reshape_8"
+      ],
+      "shape": [
+        4,
+        3,
+        2
+      ],
+      "dtype": "bfloat16",
+      "line": 34
+    },
+    {
+      "name": "reshape_9",
+      "function": "reshape",
+      "operands": [
+        "reshape_6"
+      ],
+      "shape": [
+        3,
+        4,
+        2
+      ],
+      "dtype": "bfloat16",
+      "line": 35
+    },
+    {
+      "name": "permute_dims_5",
+      "function": "permute_dims",
+      "operands": [
+        "reshape_9"
+      ],
+      "shape": [
+        4,
+        3,
+        2
+      ],
+      "dtype": "bfloat16",
+      "line": 36
+    },
+    {
+      "name": "reshape_10",
+      "function": "reshape",
+      "operands": [
+        "permute_dims_3"
+      ],
+      "shape": [
+        2,
+        2,
+        3,
+        2
+      ],
+      "dtype": "bfloat16",
+      "line": 37
+    },
+    {
+      "name": "reshape_11",
+      "function": "reshape",
+      "operands": [
+        "permute_dims_4"
+      ],
+      "shape": [
+        2,
+        2,
+        3,
+        2
+      ],
+      "dtype": "bfloat16",
+      "line": 38
+    },
+    {
+      "name": "reshape_12",
+      "function": "reshape",
+      "operands": [
+        "permute_dims_5"
+      ],
+      "shape": [
+        2,
+        2,
+        3,
+        2
+      ],
+      "dtype": "bfloat16",
+      "line": 39
+    },
+    {
+      "name": "permute_dims_6",
+      "function": "permute_dims",
+      "operands": [
+        "reshape_11"
+      ],
+      "shape": [
+        2,
+        2,
+        2,
+        3
+      ],
+      "dtype": "bfloat16",
+      "line": 40
+    },
+    {
+      "name": "matmul_1",
+      "function": "matmul",
+      "operands": [
+        "reshape_10",
+        "permute_dims_6"
+      ],
+      "shape": [
+        2,
+        2,
+        3,
+        3
+      ],
+      "dtype": "bfloat16",
+      "line": 41
+    },
+    {
+      "name": "multiply_1",
+      "function": "multiply",
+      "operands": [
+        "matmul_1",
+        "0.7071067811865475"
+      ],
+      "shape": [
+        2,
+        2,
+        3,
+        3
+      ],
+      "dtype": "bfloat16",
+      "line": 42
+    },
+    {
+      "name": "softmax_1",
+      "function": "softmax",
+      "operands": [
+        "multiply_1"
+      ],
+      "shape": [
+        2,
+        2,
+        3,
+        3
+      ],
+      "dtype": "bfloat16",
+      "line": 43
+    },
+    {
+      "name": "matmul_2",
+      "function": "matmul",
+      "operands": [
+        "softmax_1",
+        "reshape_12"
+      ],
+      "shape": [
+        2,
+        2,
+        3,
+        2
+      ],
+      "dtype": "bfloat16",
+      "line": 44
+    },
+    {
+      "name": "permute_dims_7",
+      "function": "permute_dims",
+      "operands": [
+        "matmul_2"
+      ],
+      "shape": [
+        3,
+        2,
+        2,
+        2
+      ],
+      "dtype": "bfloat16",
+      "line": 45
+    },
+    {
+      "name": "reshape_13",
+      "function": "reshape",
+      "operands": [
+        "permute_dims_7"
+      ],
+      "shape": [
+        6,
+        4
+      ],
+      "dtype": "bfloat16",
+      "line": 46
+    },
+    {
+      "name": "linear_2",
+      "function": "linear",
+      "operands": [
+        "reshape_13",
+        "self_attn_out_proj_weight"
+      ],
+      "shape": [
+        6,
+        4
+      ],
+      "dtype": "bfloat16",
+      "line": 47
+    },
+    {
+      "name": "add_2",
+      "function": "add",
+      "operands": [
+        "linear_2",
+        "self_attn_out_proj_bias"
+      ],
+      "shape": [
+        6,
+        4
+      ],
+      "dtype": "bfloat16",
+      "line": 48
+    },
+    {
+      "name": "reshape_14",
+      "function": "reshape",
+      "operands": [
+        "add_2"
+      ],
+      "shape": [
+        3,
+        2,
+        4
+      ],
+      "dtype": "bfloat16",
+      "line": 49
+    },
+    {
+      "name": "permute_dims_8",
+      "function": "permute_dims",
+      "operands": [
+        "reshape_14"
+      ],
+      "shape": [
+        2,
+        3,
+        4
+      ],
+      "dtype": "bfloat16",
+      "line": 50
+    },
+    {
+      "name": "add_3",
+      "function": "add",
+      "operands": [
+        "src",
+        "permute_dims_8"
+      ],
+      "shape": [
+        2,
+        3,
+        4
+      ],
+      "dtype": "bfloat16",
+      "line": 51
+    },
+    {
+      "name": "layer_norm_2",
+      "function": "layer_norm",
+      "operands": [
+        "add_3",
+        "norm2_weight",
+        "norm2_bias"
+      ],
+      "shape": [
+        2,
+        3,
+        4
+      ],
+      "dtype": "bfloat16",
+      "line": 52
+    },
+    {
+      "name": "linear_3",
+      "function": "linear",
+      "operands": [
+        "layer_norm_2",
+        "linear1_weight"
+      ],
+      "shape": [
+        2,
+        3,
+        6
+      ],
+      "dtype": "bfloat16",
+      "line": 53
+    },
+    {
+      "name": "add_4",
+      "function": "add",
+      "operands": [
+        "linear_3",
+        "linear1_bias"
+      ],
+      "shape": [
+        2,
+        3,
+        6
+      ],
+      "dtype": "bfloat16",
+      "line": 54
+    },
+    {
+      "name": "relu_1",
+      "function": "relu",
+      "operands": [
+        "add_4"
+      ],
+      "shape": [
+        2,
+        3,
+        6
+      ],
+      "dtype": "bfloat16",
+      "line": 55
+    },
+    {
+      "name": "linear_4",
+      "function": "linear",
+      "operands": [
+        "relu_1",
+        "linear2_weight"
+      ],
+      "shape": [
+        2,
+        3,
+        4
+      ],
+      "dtype": "bfloat16",
+      "line": 56
+    },
+    {
+      "name": "add_5",
+      "function": "add",
+      "operands": [
+        "linear_4",
+        "linear2_bias"
+      ],
+      "shape": [
+        2,
+        3,
+        4
+      ],
+      "dtype": "bfloat16",
+      "line": 57
+    },
+    {
+      "name": "add_6",
+      "function": "add",
+      "operands": [
+        "add_3",
+        "add_5"
+      ],
+      "shape": [
+        2,
+        3,
+        4
+      ],
+      "dtype": "bfloat16",
+      "line": 58
+    }
+  ],
+  "output": "add_6",
+  "tiles": {
+    "1:2,0:1,1:3": {
+      "src": [
+        "1:2,0:3,0:4"
+      ],
+      "linear2_weight": [
+        "1:3,0:6"
+      ],
+      "linear2_bias": [
+        "1:3"
+      ],
+      "linear1_weight": [
+        "0:6,0:4"
+      ],
+      "linear1_bias": [
+        "0:6"
+      ],
+      "norm1_weight": [
+        "0:4"
+      ],
+      "norm1_bias": [
+        "0:4"
+      ],
+      "norm2_weight": [
+        "0:4"
+      ],
+      "norm2_bias": [
+        "0:4"
+      ],
+      "self_attn_in_proj_weight": [
+        "0:12,0:4"
+      ],
+      "self_attn_in_proj_bias": [
+        "0:12"
+      ],
+      "self_attn_out_proj_weight": [
+        "0:4,0:4"
+      ],
+      "self_attn_out_proj_bias": [
+        "0:4"
+      ]
+    }
+  }
+}

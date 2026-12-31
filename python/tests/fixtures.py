@@ -144,6 +144,34 @@ class SwiGLU(nn.Module):
         return self.down(nn.functional.silu(self.gate(x)) * self.up(x))
 
 
+def packed(parts):
+    """Self-attention over two heads of two features, with Q, K and V from one product with w [12, 4]."""
+    def f(x, w):
+        qkv = nn.functional.linear(x, w)
+        if parts == "unbind":
+            q, k, v = qkv.reshape(2, 3, 3, 2, 2).permute(2, 0, 3, 1, 4).unbind(0)
+        else:
+            q, k, v = (t.view(2, 3, 2, 2).transpose(1, 2) for t in (qkv.chunk(3, -1) if parts == "chunk" else qkv.split(4, dim=2)))
+        return attention(q, k, v).transpose(1, 2).reshape(2, 3, 4)
+    return f
+
+
+def rotary(x, cos, sin):
+    """Position embedding that pairs feature i with i + 2."""
+    return x * cos + torch.cat((-x[..., 2:], x[..., :2]), -1) * sin
+
+
+def rotary_interleaved(x, cos, sin):
+    """Position embedding that pairs features 0 and 1, then 2 and 3."""
+    return x * cos + torch.stack((-x[..., 1::2], x[..., ::2]), -1).flatten(-2) * sin
+
+
+def decode(q, k, v, past_k, past_v):
+    """One query against three cached positions and its own, returning the longer cache too."""
+    k, v = torch.cat((past_k, k), 2), torch.cat((past_v, v), 2)
+    return attention(q, k, v), (k, v)
+
+
 def shared_batch(x, w):
     """x is [2, 2, 3, 4] and w is [2, 4, 5], one matrix for each value of x's second axis."""
     return x @ w
@@ -174,7 +202,13 @@ class Names(nn.Module):
         return self.layers(true @ Tensor) @ self.layers_0_weight + relu_1
 
 
-#: name: (callable, inputs, {output tile: {tensor: boxes}})
+#: Output feature 1 is feature 1 of head 0, and row p * 4 + 1 of w for part p. The scores need
+#: both features of that head, in rows 0 and 1 for Q and rows 4 and 5 for K. V is read at row 9.
+PACKED = {"1:2,0:1,1:2": {"x": ["1:2,0:3,0:4"], "w": ["0:2,0:4", "4:6,0:4", "9:10,0:4"]}}
+CACHE = (torch.ones(1, 2, 1, 4), torch.ones(1, 2, 1, 4), torch.ones(1, 2, 1, 6), torch.ones(1, 2, 3, 4), torch.ones(1, 2, 3, 6))
+
+
+#: name: (callable, inputs, {output tile: {tensor: boxes}}), then other arguments of `capture`.
 FIXTURES = {
     "gemm": (lambda A, B: A @ B, (torch.ones(3, 5), torch.ones(5, 7)),
              {"1:3,2:4": {"A": ["1:3,0:5"], "B": ["0:5,2:4"]}}),
@@ -228,6 +262,27 @@ FIXTURES = {
                                     **{f"{n}_weight": ["0:4,0:4"] for n in "qkv"}, **{f"{n}_bias": ["0:4"] for n in "qkv"}}}),
     "swiglu": (SwiGLU(), (torch.ones(3, 4),),
                {"1:2,0:1": {"x": ["1:2,0:4"], "gate_weight": ["0:6,0:4"], "up_weight": ["0:6,0:4"], "down_weight": ["0:1,0:6"]}}),
+    **{f"packed_{parts}": (packed(parts), (torch.ones(2, 3, 4), torch.ones(12, 4)), PACKED) for parts in ("split", "chunk", "unbind")},
+    # Feature 1 is paired with feature 3, or with feature 0.
+    "rotary": (rotary, (torch.ones(2, 3, 4), torch.ones(3, 4), torch.ones(3, 4)),
+               {"1:2,0:1,1:2": {"x": ["1:2,0:1,1:2", "1:2,0:1,3:4"], "cos": ["0:1,1:2"], "sin": ["0:1,1:2"]}}),
+    "rotary_interleaved": (rotary_interleaved, (torch.ones(2, 3, 4), torch.ones(3, 4), torch.ones(3, 4)),
+                           {"1:2,0:1,1:2": {"x": ["1:2,0:1,0:2"], "cos": ["0:1,1:2"], "sin": ["0:1,1:2"]}}),
+    # Every position of the head, cached or new. Only the tile's columns of the values.
+    "decode": (decode, CACHE,
+               {"0:1,1:2,0:1,0:2": {"q": ["0:1,1:2,0:1,0:4"], "k": ["0:1,1:2,0:1,0:4"], "past_k": ["0:1,1:2,0:3,0:4"],
+                                    "v": ["0:1,1:2,0:1,0:2"], "past_v": ["0:1,1:2,0:3,0:2"]}}, {"output": 0}),
+    # PyTorch's own modules, called as they usually are. All of the layer but its last product is mixed.
+    "library_attention": (nn.MultiheadAttention(4, 2, batch_first=True).eval(), (torch.ones(2, 3, 4),) * 3,
+                          {"1:2,0:1,1:3": {"query": ["1:2,0:3,0:4"], "in_proj_weight": ["0:12,0:4"], "in_proj_bias": ["0:12"],
+                                           "out_proj_weight": ["1:3,0:4"], "out_proj_bias": ["1:3"]}}, {"output": 0}),
+    "library_encoder": (nn.TransformerEncoderLayer(4, 2, 6, batch_first=True, norm_first=True, dtype=torch.bfloat16).eval(),
+                        (torch.ones(2, 3, 4, dtype=torch.bfloat16),),
+                        {"1:2,0:1,1:3": {"src": ["1:2,0:3,0:4"], "linear2_weight": ["1:3,0:6"], "linear2_bias": ["1:3"],
+                                         "linear1_weight": ["0:6,0:4"], "linear1_bias": ["0:6"],
+                                         **{f"{n}_{part}": ["0:4"] for n in ("norm1", "norm2") for part in ("weight", "bias")},
+                                         "self_attn_in_proj_weight": ["0:12,0:4"], "self_attn_in_proj_bias": ["0:12"],
+                                         "self_attn_out_proj_weight": ["0:4,0:4"], "self_attn_out_proj_bias": ["0:4"]}}),
     "shared_batch": (shared_batch, (torch.ones(2, 2, 3, 4), torch.ones(2, 4, 5)),
                      {"0:2,1:2,2:3,0:2": {"x": ["0:2,1:2,2:3,0:4"], "w": ["1:2,0:4,0:2"]}}),
     # a @ b.t(): a column of the result is a row of b.
@@ -242,8 +297,8 @@ FIXTURES = {
 
 def generate() -> dict[str, str]:
     files = {}
-    for name, (target, inputs, tiles) in FIXTURES.items():
-        program = tilecone.capture(target, inputs)
+    for name, (target, inputs, tiles, *options) in FIXTURES.items():
+        program = tilecone.capture(target, inputs, **(options[0] if options else {}))
         expectation = {
             "inputs": [{"name": i.name, "role": i.role, "shape": i.shape, "dtype": i.dtype} for i in program.inputs],
             "operations": [{"name": o.name, "function": o.function, "operands": o.operands, "shape": o.shape,

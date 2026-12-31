@@ -1,4 +1,6 @@
 import array
+import functools
+import itertools
 import math
 import random
 
@@ -100,6 +102,12 @@ def test_mlp_source():
     (lambda x: x.amin(0), (3, 5), "min_1 = min(x, axis=0)"),
     (lambda x: x.min(), (3, 5), "min_1 = min(x)"),
     (lambda x: x.logsumexp(1, keepdim=True), (3, 5), "logsumexp_1 = logsumexp(x, axis=1, keepdims=true)"),
+    (lambda x: x.split(2, -1)[1], (3, 5), "slice_1 = x[:, 2:4]"),
+    (lambda x: x.split(2, -1)[2], (3, 5), "slice_1 = x[:, 4:5]"),
+    (lambda x: x.split([1, 4], 1)[-1], (3, 5), "slice_1 = x[:, 1:5]"),
+    (lambda x: x.chunk(2, dim=1)[1], (3, 5), "slice_1 = x[:, 3:5]"),
+    (lambda x: x[0], (1, 5), "reshape_1 = reshape(x, [5])"),
+    (lambda x: torch.cat([x, x], -1), (3, 5), "concat_1 = concat([x, x], axis=1)"),
 ])
 def test_each_mapping(function, shape, line):
     program = tilecone.capture(function, (t(*shape),))
@@ -340,6 +348,204 @@ def test_star_arguments_and_mode():
     assert "# Module mode: training." in tilecone.capture(nn.ReLU(), (t(3),)).dsl
 
 
+@pytest.mark.parametrize("function, row", [
+    (lambda x: x[1], "1:2, :"), (lambda x: x[-1], "2:3, :"), (lambda x: x.select(1, 2), ":, 2:3"), (lambda x: x.unbind()[2], "2:3, :"),
+])
+def test_an_index_is_a_slice_and_a_reshape(function, row):
+    program = tilecone.capture(function, t(3, 5))
+    kept = [5] if row.endswith(":") else [3]
+    assert body(program)[1:] == [f"slice_1 = x[{row}]", f"reshape_1 = reshape(slice_1, {kept})  # written as slice and "
+                                 "reshape, so slice_1 is an intermediate that TileCone counts"]
+
+
+def test_stack_adds_the_axis_before_joining():
+    program = tilecone.capture(lambda x, y: torch.stack((x, y), 1), (t(3, 5), t(3, 5)))
+    assert body(program)[2:4] == ["reshape_1 = reshape(x, [3, 1, 5])", "reshape_2 = reshape(y, [3, 1, 5])"]
+    assert body(program)[4].startswith("concat_1 = concat([reshape_1, reshape_2], axis=1)  # written as")
+
+
+def test_only_the_parts_of_a_split_that_are_read_are_written():
+    program = tilecone.capture(lambda x: torch.relu(x.chunk(3, -1)[1]), t(2, 6))
+    assert body(program)[1:] == ["slice_1 = x[:, 2:4]", "relu_1 = relu(slice_1)"] and program.diagnostics == ()
+    assert [(o.target, o.node) for o in program.operations][0] == ("aten.chunk.default", "chunk")
+    # Nothing reads any part, which is worth saying.
+    unread = tilecone.capture(lambda x: (x.unbind(), x + x)[1], t(2, 6))
+    assert body(unread)[1:] == ["add_1 = add(x, x)"]
+    assert [(d.code, d.target) for d in unread.diagnostics] == [("OPERATION_DROPPED", "aten.unbind.int")]
+
+
+# ------------------------------------------------- arguments, results, dtypes
+
+
+def test_one_tensor_is_not_wrapped_in_a_tuple():
+    assert tilecone.capture(torch.nn.ReLU(), t(3)).dsl == tilecone.capture(torch.nn.ReLU(), (t(3),)).dsl
+
+
+def test_arguments_by_name():
+    def f(x, scale=None, *rest, flag=False, z, factor=2, **more):
+        return (x @ more["w"]) * factor + z if flag else x
+
+    # Declared in the order of the call, not of the signature. The shapes tell them apart.
+    program = tilecone.capture(f, t(3, 5), {"w": t(5, 2), "flag": True, "z": t(3, 1), "factor": 3})
+    assert body(program) == [
+        "x = Tensor(3, 5, dtype=float32)", "w = Tensor(5, 2, dtype=float32)", "z = Tensor(3, 1, dtype=float32)",
+        "matmul_1 = matmul(x, w)", "multiply_1 = multiply(matmul_1, 3)", "add_1 = add(multiply_1, z)"]
+    assert [d.message.split()[1] for d in program.diagnostics if d.code == "ARGUMENT_FIXED"] == ["flag", "factor"]
+    assert [d.message.split()[1] for d in program.diagnostics if d.code == "ARGUMENT_DEFAULTED"][:1] == ["scale"]
+    with pytest.raises(ExportError) as failure:
+        tilecone.capture(lambda x, y: x, t(3), {"y": [t(3)]})
+    assert [d.code for d in failure.value.diagnostics] == ["INPUT_UNSUPPORTED"]
+
+
+def test_an_argument_by_name_stays_one():
+    """A hook and a wrapper can tell `f(x, y)` from `f(x, y=y)`. The shapes cannot."""
+    def subtract(a, b):
+        return a - b
+
+    @functools.wraps(subtract)
+    def swapped(b, a):
+        return subtract(a, b)
+
+    x, y = t(3), t(3)
+    assert body(tilecone.capture(swapped, (), {"b": y, "a": x})) == [
+        "b = Tensor(3, dtype=float32)", "a = Tensor(3, dtype=float32)", "subtract_1 = subtract(a, b)"]
+
+    class Subtract(nn.Module):
+        def forward(self, x, y):
+            return x - y
+
+    hooked = Subtract()
+    hooked.register_forward_pre_hook(lambda module, args: tuple(2 * a for a in args))
+    assert body(tilecone.capture(hooked, x, {"y": y}))[2:] == ["multiply_1 = multiply(x, 2)", "subtract_1 = subtract(multiply_1, y)"]
+    hooked = Subtract()
+    hooked.register_forward_pre_hook(lambda module, args, kwargs: (args, {k: 2 * v for k, v in kwargs.items()}), with_kwargs=True)
+    assert body(tilecone.capture(hooked, x, {"y": y}))[2:] == ["multiply_1 = multiply(y, 2)", "subtract_1 = subtract(x, multiply_1)"]
+
+
+def test_the_order_of_keywords_is_kept():
+    def first_for_both(module, args, kwargs):
+        first = next(iter(kwargs.values()))
+        return args, {"x": first, "y": first}
+
+    class Add(nn.Module):
+        def forward(self, x, y):
+            return x + y
+
+    module = Add()
+    module.register_forward_pre_hook(first_for_both, with_kwargs=True)
+    for name, other in ("yx", "xy"):
+        program = tilecone.capture(module, (), {name: t(3), other: t(3)})
+        assert body(program)[2:] == [f"add_1 = add({name}, {name})"]
+        assert [d.message for d in program.diagnostics if d.code == "INPUT_UNUSED"] == [f"the result does not use input {other}"]
+
+
+def test_one_tensor_for_several_arguments_is_declared_once():
+    x = t(4, 4)
+    program = tilecone.capture(lambda a, b, c, d: a @ b + c @ d, (x, t(4, 4), x, x))
+    assert body(program) == [
+        "a = Tensor(4, 4, dtype=float32)  # also passed as c and d", "b = Tensor(4, 4, dtype=float32)",
+        "matmul_1 = matmul(a, b)", "matmul_2 = matmul(a, a)", "add_1 = add(matmul_1, matmul_2)"]
+    assert [d.code for d in program.diagnostics] == ["ARGUMENTS_ARE_ONE_TENSOR"]
+
+
+def test_the_result_to_show_is_chosen_by_position():
+    def f(x):
+        h = torch.relu(x)
+        return {"y": h @ x, "rest": (None, h)}
+
+    assert tilecone.capture(f, t(4, 4), output=0).output == "matmul_1"
+    program = tilecone.capture(f, t(4, 4), output=1)
+    assert body(program)[1:] == ["relu_1 = relu(x)"]
+    assert [d.code for d in program.diagnostics] == ["RESULT_LEFT_OUT", "OPERATION_DROPPED"]
+    assert ("# The call returns 2 tensors. This program computes the one at position 1. Work that only the others need is "
+            "left out.") in program.dsl.splitlines()
+    for choice in (None, 2, -1, 1.0, True):
+        with pytest.raises(ExportError) as failure:
+            tilecone.capture(f, t(4, 4), output=choice)
+        [problem] = failure.value.diagnostics
+        assert problem.code == "OUTPUT_NOT_CHOSEN" and "0 of shape [4, 4], 1 of shape [4, 4]" in problem.message
+    # One tensor, however it is wrapped or repeated, needs no choice.
+    for alone in (lambda x: (x + x,), lambda x: {"y": x + x, "n": 3}, lambda x: (x + x, None), lambda x: (x + x,) * 2):
+        program = tilecone.capture(alone, t(3))
+        assert program.diagnostics == () and "left out" not in program.dsl
+
+
+HALF = [torch.float16, torch.bfloat16]
+
+
+@pytest.mark.parametrize("dtype", HALF)
+def test_half_precision_is_written_as_such(dtype):
+    name = str(dtype).removeprefix("torch.")
+    program = tilecone.capture(nn.Sequential(nn.LayerNorm(5), nn.Linear(5, 7), nn.GELU()).to(dtype), t(3, 5, dtype=dtype))
+    assert {i.dtype for i in program.inputs} == {o.dtype for o in program.operations} == {name}
+    assert body(program)[0] == f"input = Tensor(3, 5, dtype={name})"
+
+
+def test_casts():
+    half = t(3, 5, dtype=torch.bfloat16)
+    program = tilecone.capture(lambda x: x.softmax(-1, dtype=torch.float32).to(x.dtype) * x, half)
+    assert body(program)[1:4] == [
+        "astype_1 = astype(x, dtype=float32)",
+        "softmax_1 = softmax(astype_1, axis=1)  # written as astype and softmax, so astype_1 is an intermediate that TileCone counts",
+        "astype_2 = astype(softmax_1, dtype=bfloat16)"]
+    assert [o.dtype for o in program.operations] == ["float32", "float32", "bfloat16", "bfloat16"]
+    # Both sides promote these to float32.
+    assert tilecone.capture(lambda x, y: x + y, (half, t(5, dtype=torch.float16))).operations[0].dtype == "float32"
+    # PyTorch keeps bfloat16 beside a float32 of rank 0, and joins what TileCone does not.
+    assert codes(lambda x, y: x * y, half, t()) == ["DTYPE_UNSUPPORTED"]
+    assert codes(lambda x, y: torch.cat((x, y)), half, t(3, 5)) == ["DTYPE_UNSUPPORTED"]
+
+
+layer_norm = nn.functional.layer_norm
+
+
+@pytest.mark.parametrize("function, shapes", [
+    (lambda x, y: x @ y, [(3, 4), (4, 5)]),
+    (lambda x, y: x.mm(y), [(3, 4), (4, 5)]),
+    (lambda x, y: x.bmm(y), [(2, 3, 4), (2, 4, 5)]),
+    (lambda x, w: nn.functional.linear(x, w), [(3, 4), (2, 4)]),
+    (lambda x, w, b: nn.functional.linear(x, w, b), [(3, 4), (2, 4), (2,)]),
+    (lambda x, w, b: nn.functional.linear(x, w, b), [(2, 2, 3, 4), (2, 4), (2,)]),
+    (lambda x, w, b: layer_norm(x, (4,), w, b), [(3, 4), (4,), (4,)]),
+])
+def test_products_of_different_dtypes_are_rejected(function, shapes):
+    """PyTorch fails when it runs them, and captures some, such as a float32 module on a half input."""
+    for dtypes in itertools.product([torch.float32, *HALF], repeat=len(shapes)):
+        if len(set(dtypes)) > 1:
+            [code] = codes(function, *(t(*s, dtype=d) for s, d in zip(shapes, dtypes)))
+            assert code in ("DTYPE_UNSUPPORTED", "CAPTURE_REFUSED")
+
+
+def test_a_half_input_to_a_float32_module_is_rejected():
+    assert codes(nn.Linear(4, 2), t(3, 4, dtype=torch.float16)) == ["DTYPE_UNSUPPORTED"]
+
+
+def test_meta_tensors_are_enough():
+    """Capture reads shapes and dtypes, so neither weights nor inputs need memory."""
+    module = nn.Linear(5, 7, device="meta")
+    x = torch.empty(3, 5, device="meta")
+    assert tilecone.capture(module, x).dsl == tilecone.capture(nn.Linear(5, 7), t(3, 5)).dsl
+    assert codes(lambda x, y: x @ y, x, x.t()) == ["INPUTS_SHARE_STORAGE"]
+
+
+def test_an_input_in_another_storage_order_is_reported():
+    flat = [tilecone.capture(nn.Flatten(), x) for x in (t(2, 3, 5).transpose(1, 2), t(2, 5, 3))]
+    [note] = flat[0].diagnostics
+    assert note.code == "NOT_ROW_MAJOR" and flat[1].diagnostics == ()
+    assert body(flat[0]) == [body(flat[1])[0] + "  # not stored in row-major order, which TileCone assumes", body(flat[1])[1]]
+
+    class Transposed(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.w = nn.Parameter(t(3, 4).mT)
+
+        def forward(self, x):
+            return x * self.w.reshape(-1)
+
+    [note] = tilecone.capture(Transposed(), t(12)).diagnostics
+    assert note.code == "NOT_ROW_MAJOR" and note.message.startswith("parameter w is")
+
+
 # ------------------------------------------------------------------ rejection
 
 
@@ -373,7 +579,6 @@ def write_unused(x):
     (lambda x: x.sum(0), (t(3, dtype=torch.int64),), "DTYPE_UNSUPPORTED"),
     (lambda x: x.sum(0), (t(0, 3),), "SHAPE_EMPTY"),
     (lambda x: x.var(1), (t(3, 5),), "OPERATION_UNSUPPORTED"),
-    (lambda x: x[0], (t(3, 5),), "OPERATION_UNSUPPORTED"),
     (lambda x: x[3:1], (t(4, 5),), "SHAPE_EMPTY"),
     (lambda x: x.squeeze((0, -3)), (t(1, 3, 5),), "ARGUMENT_UNSUPPORTED"),
     (lambda x: x.contiguous(memory_format=torch.channels_last), (t(2, 3, 4, 5),), "ARGUMENT_UNSUPPORTED"),
@@ -400,7 +605,7 @@ def write_unused(x):
     (lambda x: x.softmax(0), (t(),), "RANK_UNSUPPORTED"),
     (lambda x: x.softmax(0, dtype=torch.float64), (t(3),), "DTYPE_UNSUPPORTED"),
     (lambda x: x.log_softmax(0), (t(3),), "OPERATION_UNSUPPORTED"),
-    (lambda x: x.half(), (t(3),), "DTYPE_UNSUPPORTED"),
+    (lambda x: x.to(torch.float32, copy=True).double(), (t(3),), "DTYPE_UNSUPPORTED"),
     (lambda x, b: nn.functional.layer_norm(x, (5,), None, b), (t(3, 5), t(5)), "ARGUMENT_UNSUPPORTED"),
     (lambda x, w: nn.functional.layer_norm(x, (5,), w), (t(3, 5), t(1)), "CAPTURE_REFUSED"),
     (nn.GroupNorm(2, 4), (t(2, 4, 3),), "OPERATION_UNSUPPORTED"),
@@ -410,14 +615,11 @@ def write_unused(x):
     (lambda x: x + x if x.sum() > 0 else x, (t(3),), "CAPTURE_REFUSED"),
     (lambda x: x + x if random.random() < 2 else x, (t(3),), "CAPTURE_REFUSED"),
     (lambda x: torch.relu(x), (t(3, dtype=torch.float64),), "DTYPE_UNSUPPORTED"),
-    (lambda x: torch.relu(x), (t(3, dtype=torch.float16),), "DTYPE_UNSUPPORTED"),
     (lambda x: x.view(torch.int32), (t(3),), "DTYPE_UNSUPPORTED"),
     (lambda x: torch.relu(x), (t(0, 3),), "SHAPE_EMPTY"),
     (lambda x: x, (t(3),), "OUTPUT_IS_INPUT"),
-    (lambda x: (x + x, x * x), (t(3),), "OUTPUT_UNSUPPORTED"),
-    (lambda x: (x + x,), (t(3),), "OUTPUT_UNSUPPORTED"),
-    (lambda x: {"y": x + x}, (t(3),), "OUTPUT_UNSUPPORTED"),
-    (lambda x: (x + x,) * 2, (t(3),), "OUTPUT_UNSUPPORTED"),
+    (lambda x: (x + x, x * x), (t(3),), "OUTPUT_NOT_CHOSEN"),
+    (lambda x: x.chunk(2), (t(4),), "OUTPUT_NOT_CHOSEN"),
     (lambda x: None, (t(3),), "OUTPUT_UNSUPPORTED"),
     (lambda x: 3, (t(3),), "OUTPUT_UNSUPPORTED"),
     (lambda x, n: x + x, (t(3), 2), "INPUT_UNSUPPORTED"),
@@ -467,7 +669,7 @@ def test_view_with_another_dtype_of_the_same_size_is_not_a_reshape():
 
 def test_shared_memory_is_rejected():
     a = t(4, 4)
-    assert codes(lambda x, y: x @ y, a, a) == ["INPUTS_SHARE_STORAGE"]
+    assert codes(lambda x, y: x @ y, a, a.detach()) == ["INPUTS_SHARE_STORAGE"]
     assert codes(lambda x, y: x + y, a, a.t()) == ["INPUTS_SHARE_STORAGE"]
     module = fixtures.Inner()
     assert codes(module, module.weight.detach()) == ["INPUTS_SHARE_STORAGE"]
@@ -614,13 +816,12 @@ def test_limits_accept_the_limit_and_reject_one_more(monkeypatch):
     assert codes(lambda x: x + x, t(*[1] * 9)) == ["LIMIT_RANK"]
     # 33 layers are 33 captured operations and 66 in the DSL.
     layers = lambda n: nn.Sequential(*[nn.Linear(2, 2) for _ in range(n)])
-    with monkeypatch.context() as patch:
-        patch.setattr(_capture, "MAX_SOURCE_BYTES", 10_000)
-        assert len(tilecone.capture(layers(32), (t(1, 2),)).operations) == 64
-        assert codes(layers(33), t(1, 2)) == ["LIMIT_OPERATIONS"]
+    assert len(tilecone.capture(layers(32), (t(1, 2),)).operations) == 64
+    assert codes(layers(33), t(1, 2)) == ["LIMIT_OPERATIONS"]
     # 2^51 elements of 4 bytes are one byte too many.
     assert tilecone.capture(lambda x: x.expand(2**25, 2**25), (t(1),))
     assert codes(lambda x: x.expand(2**26, 2**25), t(1)) == ["LIMIT_TENSOR"]
+    assert tilecone.capture(lambda x: x.expand(2**26, 2**25), (t(1, dtype=torch.bfloat16),))
     with monkeypatch.context() as patch:
         patch.setattr(_capture, "MAX_TENSOR_BYTES", 12)
         assert tilecone.capture(lambda x: x + x, (t(3),))
@@ -628,20 +829,6 @@ def test_limits_accept_the_limit_and_reject_one_more(monkeypatch):
     monkeypatch.setattr(_capture, "MAX_EDGES", 4)
     assert tilecone.capture(lambda x: x + x + x, (t(3),))
     assert codes(lambda x: x + x + x + x, t(3)) == ["LIMIT_EDGES"]
-    size = len(tilecone.capture(chain(3), (t(3),)).dsl.encode())
-    monkeypatch.setattr(_capture, "MAX_SOURCE_BYTES", size)
-    assert tilecone.capture(chain(3), (t(3),))
-    monkeypatch.setattr(_capture, "MAX_SOURCE_BYTES", size - 1)
-    assert codes(chain(3), t(3)) == ["LIMIT_SOURCE"]
-
-
-def test_comments_count_toward_the_source_limit(monkeypatch):
-    commented = tilecone.capture(nn.Linear(2, 2), (t(3, 2),)).dsl
-    assert "  # written as linear and add" in commented
-    monkeypatch.setattr(_capture, "MAX_SOURCE_BYTES", len(commented.encode()))
-    assert tilecone.capture(nn.Linear(2, 2), (t(3, 2),))
-    monkeypatch.setattr(_capture, "MAX_SOURCE_BYTES", len(commented.encode()) - 1)
-    assert codes(nn.Linear(2, 2), t(3, 2)) == ["LIMIT_SOURCE"]
 
 
 @pytest.mark.parametrize("clause", ["a; b", "a\nb"])

@@ -1,0 +1,195 @@
+{
+  "inputs": [
+    {
+      "name": "x",
+      "role": "input",
+      "shape": [
+        2,
+        3,
+        4
+      ],
+      "dtype": "float32"
+    },
+    {
+      "name": "cos",
+      "role": "input",
+      "shape": [
+        3,
+        4
+      ],
+      "dtype": "float32"
+    },
+    {
+      "name": "sin",
+      "role": "input",
+      "shape": [
+        3,
+        4
+      ],
+      "dtype": "float32"
+    }
+  ],
+  "operations": [
+    {
+      "name": "multiply_1",
+      "function": "multiply",
+      "operands": [
+        "x",
+        "cos"
+      ],
+      "shape": [
+        2,
+        3,
+        4
+      ],
+      "dtype": "float32",
+      "line": 5
+    },
+    {
+      "name": "slice_1",
+      "function": "slice",
+      "operands": [
+        "x"
+      ],
+      "shape": [
+        2,
+        3,
+        2
+      ],
+      "dtype": "float32",
+      "line": 6
+    },
+    {
+      "name": "negative_1",
+      "function": "negative",
+      "operands": [
+        "slice_1"
+      ],
+      "shape": [
+        2,
+        3,
+        2
+      ],
+      "dtype": "float32",
+      "line": 7
+    },
+    {
+      "name": "slice_2",
+      "function": "slice",
+      "operands": [
+        "x"
+      ],
+      "shape": [
+        2,
+        3,
+        2
+      ],
+      "dtype": "float32",
+      "line": 8
+    },
+    {
+      "name": "reshape_1",
+      "function": "reshape",
+      "operands": [
+        "negative_1"
+      ],
+      "shape": [
+        2,
+        3,
+        2,
+        1
+      ],
+      "dtype": "float32",
+      "line": 9
+    },
+    {
+      "name": "reshape_2",
+      "function": "reshape",
+      "operands": [
+        "slice_2"
+      ],
+      "shape": [
+        2,
+        3,
+        2,
+        1
+      ],
+      "dtype": "float32",
+      "line": 10
+    },
+    {
+      "name": "concat_1",
+      "function": "concat",
+      "operands": [
+        "reshape_1",
+        "reshape_2"
+      ],
+      "shape": [
+        2,
+        3,
+        2,
+        2
+      ],
+      "dtype": "float32",
+      "line": 11
+    },
+    {
+      "name": "reshape_3",
+      "function": "reshape",
+      "operands": [
+        "concat_1"
+      ],
+      "shape": [
+        2,
+        3,
+        4
+      ],
+      "dtype": "float32",
+      "line": 12
+    },
+    {
+      "name": "multiply_2",
+      "function": "multiply",
+      "operands": [
+        "reshape_3",
+        "sin"
+      ],
+      "shape": [
+        2,
+        3,
+        4
+      ],
+      "dtype": "float32",
+      "line": 13
+    },
+    {
+      "name": "add_1",
+      "function": "add",
+      "operands": [
+        "multiply_1",
+        "multiply_2"
+      ],
+      "shape": [
+        2,
+        3,
+        4
+      ],
+      "dtype": "float32",
+      "line": 14
+    }
+  ],
+  "output": "add_1",
+  "tiles": {
+    "1:2,0:1,1:2": {
+      "x": [
+        "1:2,0:1,0:2"
+      ],
+      "cos": [
+        "0:1,1:2"
+      ],
+      "sin": [
+        "0:1,1:2"
+      ]
+    }
+  }
+}

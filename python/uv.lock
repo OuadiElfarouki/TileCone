@@ -176,7 +176,7 @@ test = [
 [package.metadata]
 requires-dist = [
     { name = "pytest", marker = "extra == 'test'", specifier = ">=8" },
-    { name = "torch", specifier = ">=2.16,<2.17", index = "https://download.pytorch.org/whl/cpu" },
+    { name = "torch", specifier = ">=2.14,<2.17", index = "https://download.pytorch.org/whl/cpu" },
 ]
 provides-extras = ["test"]
 
