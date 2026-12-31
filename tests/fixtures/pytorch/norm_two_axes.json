@@ -48,6 +48,7 @@
     }
   ],
   "output": "layer_norm_1",
+  "groups": [],
   "tiles": {
     "1:2,0:2,2:4": {
       "input": [

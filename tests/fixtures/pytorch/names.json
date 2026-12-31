@@ -154,6 +154,17 @@
     }
   ],
   "output": "add_1",
+  "groups": [
+    {
+      "name": "layers",
+      "operations": [
+        "matmul_2",
+        "relu_2",
+        "matmul_3",
+        "relu_3"
+      ]
+    }
+  ],
   "tiles": {
     "0:1,1:2": {
       "true_2": [

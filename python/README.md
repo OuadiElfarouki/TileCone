@@ -14,6 +14,8 @@ tilecone.show(layer, (torch.ones(3, 5), torch.ones(5, 7), torch.ones(7, 2)))
 In a notebook, TileCone appears below the cell with a tile on the output. In a script it opens in the default
 browser, as it does from a notebook with `browser=True`. No server keeps running and nothing is uploaded.
 
+- The submodules of a module appear as groups under their own paths, such as `attn` and `mlp`. In a long graph they
+  start folded into one node each: right-click one and choose **Unfold on canvas** to see inside.
 - A saved notebook shows the output again without running the cell, once the notebook is trusted. Each output adds
   about 0.5 MB to the notebook file. `height=` sets its height in pixels, 640 by default.
 - A page opened from a script is served once, so reloading it fails. Save it to keep it.
@@ -27,7 +29,7 @@ program = tilecone.capture(layer, (torch.ones(3, 5), torch.ones(5, 7), torch.one
 print(program.dsl)
 program.show()
 program.save("layer.html")  # the same page, to keep or send to someone
-program.save("layer.tc")    # the DSL alone, for **open** in the web app
+program.save("layer.tc")    # the DSL alone, without groups, for **open** in the web app
 ```
 
 ```text
@@ -43,7 +45,7 @@ matmul_2 = matmul(relu_1, w2)
 Both take a `torch.nn.Module` or a Python function, and the tensor or tuple of tensors to call it
 with. A module's registered parameters become `Parameter` declarations. Capture runs your Python code, so
 use it on code you trust. It sends nothing anywhere, and the program holds no tensor values. A page or a saved
-file holds the DSL and nothing else of your code.
+file holds the DSL, a page also the paths or class names of submodules, and nothing else of your code.
 
 Arguments by name go in a dict, as for `torch.export.export`. TileCone shows one result, so a call that
 returns several tensors needs `output`, the position of the one to show, counting tensors only:
@@ -62,7 +64,8 @@ A tensor passed for several arguments, like `x` here, is declared once. Other va
 `need_weights`, are fixed at what they were in the call.
 
 `program.inputs` and `program.operations` say which argument, parameter or captured operation each DSL
-line came from, with a source line where PyTorch recorded one. `program.diagnostics` holds notices,
+line came from, with a source line where PyTorch recorded one. `program.groups` holds the operations of each
+submodule call that has several. `program.diagnostics` holds notices,
 such as an input the result does not use. The two kinds that change what TileCone's figures mean,
 `ARGUMENT_OMITTED` and `OPERATION_SPLIT`, are also comments on their DSL line, so a saved file keeps them.
 

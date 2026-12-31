@@ -247,6 +247,16 @@ start Workers from `data:` URLs only, so this build starts them that way. When `
 its page, `state/page-program.ts` opens it in place of the workspace session: the source panel starts closed,
 no workspace is saved in the browser, and **share** is absent because the page has no address to link to.
 
+The page also names the submodules of the captured module and the operations of each, one entry per call.
+The exporter reads them from the module stack that `torch.export` records, looking inside a module that only
+wraps another. A module that a function finds by itself, which the exporter accepts only without parameters, has
+no path and goes by its class, with a number (`Rotary #2`) where the page names two modules of that class. `moduleGroups` (`view/operation-groups.ts`) makes
+operation groups of those that can be one node and that folding would not draw as one node anyway. They start
+folded when the graph, after its usual folds, still fits below `FOLD_BELOW` (never without a Worker, where that is
+not known yet). From then on they are ordinary groups, which the reader may rename or ungroup, so a group's name
+is no record of the module it came from. An entry that cannot be read is left out with a notice, and the program
+opens without it. The DSL carries no module names, so a `.tc` file opens without groups.
+
 ## 3. Core intermediate representation
 
 The graph IR in `src/core/graph.ts` consists of three principal records:

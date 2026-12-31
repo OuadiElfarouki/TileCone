@@ -99,6 +99,7 @@
     }
   ],
   "output": "softmax_1",
+  "groups": [],
   "tiles": {
     "1:2,2:4,0:1": {
       "x": [

@@ -1,6 +1,6 @@
 import type { Node, ResolvedGraph } from "../core/graph";
 import { foldsWithinGroups } from "./graph/collapse";
-import { foldedCalls } from "./graph/folds";
+import { foldedCalls, foldTargets } from "./graph/folds";
 
 /** A named set of operations, listed together in the sidebar. */
 export type OperationGroup = {
@@ -9,6 +9,9 @@ export type OperationGroup = {
   nodeIds: readonly string[];
   collapsed: boolean;
 };
+
+/** The operations of one submodule of a captured PyTorch module, each named by the tensor it produces. */
+export type ModulePart = { name: string; operations: readonly string[] };
 
 /** One sidebar entry: an ungrouped operation, or a group with its members. */
 export type OperationListEntry =
@@ -24,6 +27,13 @@ export function isOperationGroups(value: unknown): value is readonly OperationGr
       nodeIds.every((id: unknown) => typeof id === "string" && !!id) &&
       typeof collapsed === "boolean";
   });
+}
+
+export function isModulePart(value: unknown): value is ModulePart {
+  if (!value || typeof value !== "object") return false;
+  const { name, operations } = value as Partial<ModulePart>;
+  return typeof name === "string" && !!name.trim() &&
+    Array.isArray(operations) && operations.every((tensor: unknown) => typeof tensor === "string");
 }
 
 const successors = (graph: ResolvedGraph, node: Node): string[] =>
@@ -163,12 +173,17 @@ const inTopoOrder = (graph: ResolvedGraph, nodeIds: Iterable<string>): string[] 
   return [...nodeIds].sort((a, b) => (position.get(a) ?? -1) - (position.get(b) ?? -1));
 };
 
-/** The groups, in order, that fit `graph` on their own and beside those kept before them. */
+/**
+ * The groups, in order, that fit `graph` on their own and beside those kept before them.
+ * Every group passes here before it enters the state, so that `isOperationGroups` accepts
+ * it from a saved workspace: a name is trimmed, and a group without one is left out.
+ */
 export function fittingOperationGroups(graph: ResolvedGraph, groups: readonly OperationGroup[]): OperationGroup[] {
   const kept: OperationGroup[] = [];
   for (const group of groups) {
-    if (groupProblem(graph, group.nodeIds)) continue;
-    const next = { ...group, nodeIds: inTopoOrder(graph, group.nodeIds) };
+    const name = group.name.trim();
+    if (!name || groupProblem(graph, group.nodeIds)) continue;
+    const next = { ...group, name, nodeIds: inTopoOrder(graph, group.nodeIds) };
     if (operationListOrder(graph, [...kept, next])) kept.push(next);
   }
   return kept;
@@ -210,6 +225,20 @@ function drawnAsOneNode(
   const drawnAs = new Map<string, string>();
   for (const [drawn, calls] of foldedCalls(graph, new Set(folds))) for (const call of calls) drawnAs.set(call.id, drawn);
   return new Set(members.map((id) => drawnAs.get(id) ?? id)).size === 1;
+}
+
+/**
+ * The groups that a captured module's submodules form. One that this graph draws as
+ * a single node anyway, such as a linear layer with its bias, needs no group, and
+ * one whose operations form no group, such as two independent results, is left out:
+ * its operations stay listed on their own.
+ */
+export function moduleGroups(graph: ResolvedGraph, parts: readonly ModulePart[], collapsed: boolean): OperationGroup[] {
+  const foldable = [...foldTargets(graph).keys()];
+  return fittingOperationGroups(graph, parts.flatMap(({ name, operations }) => {
+    const nodeIds = operations.flatMap((tensor) => graph.tensors[tensor]?.producer?.nodeId ?? []);
+    return nodeIds.length < operations.length || drawnAsOneNode(graph, [], nodeIds, foldable) ? [] : [{ name, nodeIds, collapsed }];
+  }));
 }
 
 /** The default name of a new group: the lowest "Group N" not in use. */

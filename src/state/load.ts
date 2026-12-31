@@ -11,8 +11,9 @@ import { fromBox } from "../core/region";
 import { EXAMPLES } from "../examples/index";
 import { BaseGraphLayout, readNodeKey } from "../view/graph/graph-scene";
 import { wholeFolds } from "../view/graph/folds";
+import { FOLD_BELOW, referenceFit } from "../view/graph/viewport";
 import { NodeOffset, NodeOffsets, subtractOffsets } from "../view/graph/node-layout";
-import { fittingOperationGroups, isOperationGroups, type OperationGroup } from "../view/operation-groups";
+import { fittingOperationGroups, isOperationGroups, moduleGroups, type OperationGroup } from "../view/operation-groups";
 import { groupNodeId, isGroupNodeId } from "../view/graph/collapse";
 import { planesOf, startingTiles } from "../view/tensor/seeds";
 import { defaultViewCfg, remapped, ViewCfg, viewCfgFits } from "../view/tensor/tensor-view";
@@ -314,6 +315,10 @@ export function restoredWorkspaceState(
     base.operationGroups = carried.operationGroups;
     groupNotice = carried.notice;
   }
+  // Folded when the usual folds leave the graph too small to read.
+  if (workspace.moduleParts)
+    base.operationGroups = moduleGroups(resolved, workspace.moduleParts,
+      !!base.baseLayout && referenceFit(base.baseLayout) < FOLD_BELOW);
   // Without a Worker the canvas places the graph, in the arrangement named here.
   if (!base.arrangement && workspace.arrangement)
     base.arrangement = { ...workspace.arrangement, folded: wholeFolds(resolved, workspace.arrangement.folded) };

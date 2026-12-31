@@ -15,7 +15,7 @@ from torch.export.graph_signature import InputKind, OutputKind, TensorArgument
 
 from ._diagnostics import ExportError, Rejection, error, notice
 from ._mappings import DTYPES, SPLITS, Call, Scalar, bind, dtype_of, is_dropout, returns_its_input, shape_of, split_of, translate
-from ._program import Input, Names, Operation, Program, Source
+from ._program import Group, Input, Names, Operation, Program, Source
 
 #: PyTorch releases the exporter has been tested with.
 TESTED_TORCH = ("2.14", "2.15", "2.16")
@@ -64,7 +64,8 @@ def capture(target, inputs, kwargs=None, *, output=None) -> Program:
             "tensor values are a common reason.",
         )]) from cause
     notices += _unread(exported, registered)
-    return _build(exported, writes_state, arguments, notices, _mode(target), output)
+    paths = {path for path, _ in torch.nn.Module.named_modules(module, remove_duplicate=False)}
+    return _build(exported, writes_state, arguments, notices, _mode(target), output, paths)
 
 
 def _export(module, args, kwargs):
@@ -329,7 +330,7 @@ def _live(output) -> set[torch.fx.Node]:
 _NOT_ROW_MAJOR = "not stored in row-major order, which TileCone assumes"
 
 
-def _build(exported, writes_state, arguments, notices, mode, choice) -> Program:
+def _build(exported, writes_state, arguments, notices, mode, choice, paths) -> Program:
     heading = ["Captured from one PyTorch call. Shapes and Python branches are those of that call."]
     if mode:
         heading.append(f"Module mode: {mode}.")
@@ -447,7 +448,7 @@ def _build(exported, writes_state, arguments, notices, mode, choice) -> Program:
     for node, role, source in declared:
         if node not in live:
             notices.append(notice("INPUT_UNUSED", f"the result does not use {role} {source}"))
-    return _emit(heading, declared, comments, calls, output, notices)
+    return _emit(heading, declared, comments, calls, output, notices, paths)
 
 
 def _operands(node) -> list[torch.fx.Node]:
@@ -457,9 +458,47 @@ def _operands(node) -> list[torch.fx.Node]:
     return slots
 
 
-def _emit(heading, declared, comments, calls, output, notices) -> Program:
+def _module_call(key: str) -> tuple[str, int]:
+    """The module and which call of it this is, from a key of `nn_module_stack`. PyTorch does not
+    document the form: `1267811` for the first call of a module, `1267811@1` for the second."""
+    module, _, repeated = key.partition("@")
+    return module, int(repeated) + 1 if repeated.isdigit() else 1
+
+
+def _groups(calls: list[tuple[str, tuple]], paths: set[str]) -> tuple[Group, ...]:
+    """The operations of each submodule that the captured module calls, from every operation's
+    name and its stack of (key, path, class), outermost first."""
+    # A module that only wraps another says nothing about its parts, so look inside.
+    depth = 0
+    while calls and len(calls[0][1]) > depth and len({stack[depth:depth + 1] for _, stack in calls}) == 1:
+        depth += 1
+    members: dict[tuple, list[str]] = {}
+    for name, stack in calls:
+        if len(stack) > depth:
+            members.setdefault(stack[depth], []).append(name)
+    found, last_call, modules = [], {}, {}
+    for (key, path, kind), names in members.items():
+        module, call = _module_call(key)
+        # A module that a function finds by itself has no path, and PyTorch records an
+        # expression of its own in place of one. A path can also be blank.
+        registered = path in paths and bool(path.strip())
+        name = path if registered else kind.rpartition(".")[2]
+        # PyTorch counts the calls through each variable apart, so a class name counts on.
+        call = last_call[module, name] = max(call, last_call.get((module, name), 0) + 1)
+        if len(names) > 1:
+            found.append((module, registered, name, call, names))
+            modules.setdefault(name, {}).setdefault(module, len(modules[name]) + 1)
+    groups = []
+    for module, registered, name, call, names in found:
+        # Two modules of one class are told apart by their order.
+        label = name if registered or len(modules[name]) == 1 else f"{name} #{modules[name][module]}"
+        groups.append(Group(f"{label} ({call})" if call > 1 else label, tuple(names)))
+    return tuple(groups)
+
+
+def _emit(heading, declared, comments, calls, output, notices, paths) -> Program:
     source, names = Source(heading), Names()
-    of, inputs, operations, notices = {}, [], [], list(notices)
+    of, inputs, operations, notices, stacks = {}, [], [], list(notices), []
     for node, role, path in declared:
         name = of[node] = names.take(path)
         shape, dtype = shape_of(node), DTYPES[dtype_of(node)]
@@ -484,6 +523,8 @@ def _emit(heading, declared, comments, calls, output, notices) -> Program:
                                   f"shape or dependency. {call.omitted_cost or 'TileCone counts the same work with it'}",
                                   **_where(node)))
         operations.append(Operation(name, call.function, tuple(operands), call.shape, DTYPES[dtype_of(call)], line, **_where(node)))
+        stack = (split_of(node) or node).meta.get("nn_module_stack") or {}
+        stacks.append((name, tuple((key, *module) for key, module in stack.items())))
         return name
 
     for node, call in calls:
@@ -499,4 +540,4 @@ def _emit(heading, declared, comments, calls, output, notices) -> Program:
             notices.append(notice("OPERATION_SPLIT", message, **_where(node)))
     if len(operations) > MAX_OPERATIONS:
         raise ExportError([error("LIMIT_OPERATIONS", f"{len(operations)} DSL operations; the limit is {MAX_OPERATIONS}", _ONE_LAYER)])
-    return Program(source.text(), tuple(inputs), tuple(operations), of[output], tuple(notices))
+    return Program(source.text(), tuple(inputs), tuple(operations), of[output], tuple(notices), _groups(stacks, paths))

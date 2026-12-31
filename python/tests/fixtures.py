@@ -144,6 +144,40 @@ class SwiGLU(nn.Module):
         return self.down(nn.functional.silu(self.gate(x)) * self.up(x))
 
 
+class Attention(nn.Module):
+    def __init__(self, width, heads):
+        super().__init__()
+        self.qkv, self.proj, self.heads = nn.Linear(width, 3 * width), nn.Linear(width, width), heads
+
+    def forward(self, x):
+        batch, tokens, width = x.shape
+        q, k, v = (t.view(batch, tokens, self.heads, -1).transpose(1, 2) for t in self.qkv(x).chunk(3, -1))
+        y = nn.functional.scaled_dot_product_attention(q, k, v)
+        return self.proj(y.transpose(1, 2).reshape(batch, tokens, width))
+
+
+class FeedForward(nn.Module):
+    def __init__(self, width):
+        super().__init__()
+        self.fc, self.act, self.proj = nn.Linear(width, 4 * width), nn.GELU(), nn.Linear(4 * width, width)
+
+    def forward(self, x):
+        return self.proj(self.act(self.fc(x)))
+
+
+class Block(nn.Module):
+    """A pre-norm transformer block, whose submodules become operation groups."""
+
+    def __init__(self, width, heads):
+        super().__init__()
+        self.ln_1, self.attn = nn.LayerNorm(width), Attention(width, heads)
+        self.ln_2, self.mlp = nn.LayerNorm(width), FeedForward(width)
+
+    def forward(self, x):
+        x = x + self.attn(self.ln_1(x))
+        return x + self.mlp(self.ln_2(x))
+
+
 def packed(parts):
     """Self-attention over two heads of two features, with Q, K and V from one product with w [12, 4]."""
     def f(x, w):
@@ -272,6 +306,13 @@ FIXTURES = {
     "decode": (decode, CACHE,
                {"0:1,1:2,0:1,0:2": {"q": ["0:1,1:2,0:1,0:4"], "k": ["0:1,1:2,0:1,0:4"], "past_k": ["0:1,1:2,0:3,0:4"],
                                     "v": ["0:1,1:2,0:1,0:2"], "past_v": ["0:1,1:2,0:3,0:2"]}}, {"output": 0}),
+    # Attention mixes the tokens and the normalizations the features, so only the last product is cut.
+    "block": (Block(64, 4).eval(), (torch.ones(2, 16, 64),),
+              {"1:2,0:4,0:16": {"x": ["1:2,0:16,0:64"], "mlp_proj_weight": ["0:16,0:256"], "mlp_proj_bias": ["0:16"],
+                                "mlp_fc_weight": ["0:256,0:64"], "mlp_fc_bias": ["0:256"],
+                                "attn_qkv_weight": ["0:192,0:64"], "attn_qkv_bias": ["0:192"],
+                                "attn_proj_weight": ["0:64,0:64"], "attn_proj_bias": ["0:64"],
+                                **{f"{n}_{part}": ["0:64"] for n in ("ln_1", "ln_2") for part in ("weight", "bias")}}}),
     # PyTorch's own modules, called as they usually are. All of the layer but its last product is mixed.
     "library_attention": (nn.MultiheadAttention(4, 2, batch_first=True).eval(), (torch.ones(2, 3, 4),) * 3,
                           {"1:2,0:1,1:3": {"query": ["1:2,0:3,0:4"], "in_proj_weight": ["0:12,0:4"], "in_proj_bias": ["0:12"],
@@ -304,6 +345,7 @@ def generate() -> dict[str, str]:
             "operations": [{"name": o.name, "function": o.function, "operands": o.operands, "shape": o.shape,
                             "dtype": o.dtype, "line": o.line} for o in program.operations],
             "output": program.output,
+            "groups": [{"name": g.name, "operations": g.operations} for g in program.groups],
             "tiles": tiles,
         }
         files[f"{name}.tc"] = program.dsl
