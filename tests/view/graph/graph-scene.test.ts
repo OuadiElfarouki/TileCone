@@ -1,18 +1,21 @@
 import { describe, expect, it } from "vitest";
-import { resolveGraph } from "../../../src/core/graph";
-import { buildBaseGraphLayout } from "../../../src/view/graph/base-layout";
-import { buildGraphScene, sameDrawing, type BaseGraphLayout } from "../../../src/view/graph/graph-scene";
+import { resolveGraph, type ResolvedGraph } from "../../../src/core/graph";
+import { buildBaseGraphLayout, type TensorMeasure } from "../../../src/view/graph/base-layout";
+import { buildGraphScene, sameDrawing, type Arrangement, type BaseGraphLayout } from "../../../src/view/graph/graph-scene";
 import { WORLD_MARGIN } from "../../../src/view/graph/graph-geometry";
 import { G } from "../../corpus/harness";
 
 const measure = () => ({ w: 100, h: 60 });
+/** A layout of cards whose size depends on nothing else drawn. */
+const layoutOf = (graph: ResolvedGraph, size: TensorMeasure, arrangement?: Arrangement): BaseGraphLayout =>
+  ({ ...buildBaseGraphLayout(graph, () => size, arrangement), scale: { px: 1, small: {} } });
 
 describe("structural graph layout", () => {
   it("preserves repeated operand links that Dagre collapses for placement", () => {
     const resolved = resolveGraph(
       G({ X: [4, 4] }, [["mul", "matmul", ["X", "X"], ["Y"]]])
     );
-    const layout = buildBaseGraphLayout(resolved, measure);
+    const layout = layoutOf(resolved, measure);
 
     expect(layout.links.filter((link) => link.from === "t:X" && link.to === "n:mul"))
       .toHaveLength(2);
@@ -35,7 +38,7 @@ describe("structural graph layout", () => {
         ]
       )
     );
-    const layout = buildBaseGraphLayout(resolved, measure);
+    const layout = layoutOf(resolved, measure);
 
     expect(
       layout.links
@@ -49,14 +52,14 @@ describe("structural graph layout", () => {
   it.each([[[null, 0.5, null], [0, 2]], [[1, null, null], [1, 2]], [[null, null, 3], [0, 1]]])(
     "labels operands by their position in the call, with numbers %j", (numbers, positions) => {
       const resolved = resolveGraph(G({ A: [4], B: [4] }, [["n", "elementwise", ["A", "B"], ["Y"], { fn: "add", numbers }]]));
-      const layout = buildBaseGraphLayout(resolved, measure);
+      const layout = layoutOf(resolved, measure);
       expect(layout.links.filter((link) => link.to === "n:n").map((link) => link.operandSlot)).toEqual(positions);
       expect(buildGraphScene(layout, {}).edges.flatMap((e) => e.operandLabel?.text ?? [])).toEqual(positions.map((p) => `arg${p}`));
     });
 
   it("uses the supplied tensor measurement policy verbatim", () => {
     const resolved = resolveGraph(G({ X: [4] }, []));
-    const layout = buildBaseGraphLayout(resolved, () => ({ w: 173, h: 91 }));
+    const layout = layoutOf(resolved, () => ({ w: 173, h: 91 }));
     const tensor = layout.nodes.find((node) => node.id === "X")!;
 
     expect({ w: tensor.w, h: tensor.h }).toEqual({ w: 173, h: 91 });
@@ -65,7 +68,7 @@ describe("structural graph layout", () => {
 
 describe("live graph scene projection", () => {
   const base: BaseGraphLayout = {
-    direction: "LR", folded: [], collapsed: [],
+    direction: "LR", folded: [], collapsed: [], scale: { px: 1, small: {} },
     nodes: [
       { id: "X", kind: "tensor", x: 20, y: 30, w: 100, h: 60 },
       { id: "op", kind: "op", x: 200, y: 45, w: 64, h: 30 },
@@ -116,12 +119,14 @@ describe("live graph scene projection", () => {
     expect(scene.nodes.find((node) => node.kind === "op")).toMatchObject({ x: 200 });
   });
 
-  it("expands scene bounds to contain moved cards and the world margin", () => {
-    const scene = buildGraphScene(base, { "t:X": { dx: 300, dy: 200 } });
-    const tensor = scene.nodes.find((node) => node.id === "X")!;
-
-    expect(scene.width).toBe(tensor.x + tensor.w + WORLD_MARGIN);
-    expect(scene.height).toBe(tensor.y + tensor.h + WORLD_MARGIN);
+  it("bounds what is drawn and the world margin, not the area that a move leaves empty", () => {
+    for (const offset of [{ dx: 0, dy: 0 }, { dx: 300, dy: 200 }, { dx: 10, dy: 5 }]) {
+      const { nodes, left, top, width, height } = buildGraphScene(base, { "t:X": offset });
+      expect(left).toBe(Math.min(...nodes.map((node) => node.x)) - WORLD_MARGIN);
+      expect(top).toBe(Math.min(...nodes.map((node) => node.y)) - WORLD_MARGIN);
+      expect(left + width).toBe(Math.max(...nodes.map((node) => node.x + node.w)) + WORLD_MARGIN);
+      expect(top + height).toBe(Math.max(...nodes.map((node) => node.y + node.h)) + WORLD_MARGIN);
+    }
   });
 
   it("includes cards moved left or above the original scene origin", () => {
@@ -130,8 +135,6 @@ describe("live graph scene projection", () => {
 
     expect(scene.left).toBe(tensor.x - WORLD_MARGIN);
     expect(scene.top).toBe(tensor.y - WORLD_MARGIN);
-    expect(scene.left + scene.width).toBe(base.width);
-    expect(scene.top + scene.height).toBe(base.height);
   });
 
   it("fans repeated links into independently keyed routes", () => {
@@ -156,18 +159,18 @@ describe("live graph scene projection", () => {
    its connectors end on its grid, the part that stands for the tensor. */
 describe("connectors end on a card's grid", () => {
   const vector = { w: 300, h: 240, port: { x: 140, y: 40, w: 20, h: 200 } };
-  const layoutOf = () => {
+  const connected = () => {
     const resolved = resolveGraph(G({ X: [8] }, [["copy", "identity", ["X"], ["Y"]]]));
-    return buildBaseGraphLayout(resolved, (tensor) => (tensor.id === "X" ? vector : measure()));
+    return layoutOf(resolved, (tensor) => (tensor.id === "X" ? vector : measure()));
   };
   const start = (path: string) => path.match(/^M\s*([-\d.]+)[ ,]([-\d.]+)/)!.slice(1).map(Number);
 
   it("carries the grid's rect through layout", () => {
-    expect(layoutOf().nodes.find((node) => node.id === "X")!.port).toEqual(vector.port);
+    expect(connected().nodes.find((node) => node.id === "X")!.port).toEqual(vector.port);
   });
 
   it("leaves from the grid's side at its middle, not from the box's", () => {
-    const scene = buildGraphScene(layoutOf(), {});
+    const scene = buildGraphScene(connected(), {});
     const x = scene.nodes.find((node) => node.id === "X")!;
     const edge = scene.edges.find((e) => e.from === "t:X")!;
     const [sx, sy] = start(edge.path);
@@ -177,7 +180,7 @@ describe("connectors end on a card's grid", () => {
 
   it("follows a resized card's grid", () => {
     const resized = { w: 300, h: 340, port: { x: 130, y: 40, w: 40, h: 300 } };
-    const scene = buildGraphScene(layoutOf(), {}, { "t:X": resized });
+    const scene = buildGraphScene(connected(), {}, { "t:X": resized });
     const x = scene.nodes.find((node) => node.id === "X")!;
     const [sx] = start(scene.edges.find((e) => e.from === "t:X")!.path);
     expect(sx).toBeCloseTo(x.x + resized.port.x + resized.port.w, 6);
@@ -191,27 +194,27 @@ describe("layout direction", () => {
   const size = (w: number, h: number) => () => ({ w, h });
 
   it("stays left to right while that is readable", () =>
-    expect(buildBaseGraphLayout(chain(2), measure).direction).toBe("LR"));
+    expect(layoutOf(chain(2), measure).direction).toBe("LR"));
 
   it("turns a long row of flat cards downwards", () => {
-    const layout = buildBaseGraphLayout(chain(6), size(200, 30));
+    const layout = layoutOf(chain(6), size(200, 30));
     expect(layout.direction).toBe("TB");
     expect(layout.height).toBeGreaterThan(layout.width);
   });
 
   it("does not turn a graph that gains little by it", () =>
     // Square cards make the column nearly as long as the row, on a canvas nearly square.
-    expect(buildBaseGraphLayout(chain(6), size(200, 200)).direction).toBe("LR"));
+    expect(layoutOf(chain(6), size(200, 200)).direction).toBe("LR"));
 
   it("keeps a direction it is given", () => {
-    expect(buildBaseGraphLayout(chain(6), size(200, 30), { direction: "LR", folded: [] }).direction).toBe("LR");
-    expect(buildBaseGraphLayout(chain(2), measure, { direction: "TB", folded: [] }).direction).toBe("TB");
+    expect(layoutOf(chain(6), size(200, 30), { direction: "LR", folded: [] }).direction).toBe("LR");
+    expect(layoutOf(chain(2), measure, { direction: "TB", folded: [] }).direction).toBe("TB");
   });
 
   it("enters every node from above when laid out downwards, however far to the side", () => {
     const resolved = resolveGraph(G({ A: [4, 4], B: [4, 4], C: [4, 4] },
       [["s", "elementwise", ["A", "B", "C"], ["Y"], { fn: "add" }]]));
-    const layout = buildBaseGraphLayout(resolved, size(400, 40), { direction: "TB", folded: [] });
+    const layout = layoutOf(resolved, size(400, 40), { direction: "TB", folded: [] });
     const { nodes, edges } = buildGraphScene(layout, {});
     const bottom = (id: string) => { const n = nodes.find((node) => node.id === id)!; return n.y + n.h; };
     const op = nodes.find((node) => node.id === "s")!;

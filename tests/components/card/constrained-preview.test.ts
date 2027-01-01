@@ -33,14 +33,14 @@ vi.mock("../../../src/state/store", async (original) => {
 });
 
 const S = () => useStore.getState();
-function canvasOf(displayScale?: number): ReactElement {
+function canvasOf(px: number): ReactElement {
   probe.refs = 0;
-  const view = TensorCard as unknown as { type: (props: { tensor: Tensor; displayScale?: number }) => ReactElement };
+  const view = TensorCard as unknown as { type: (props: { tensor: Tensor; px: number; sharedPx: number }) => ReactElement };
   const find = (element: ReactElement): ReactElement | undefined => element.type === "canvas" ? element
     : [element.props?.children].flat(Infinity)
       .filter((child) => child && typeof child === "object" && "props" in child)
       .map((child) => find(child as ReactElement)).find(Boolean);
-  return find(view.type({ tensor: S().resolved!.tensors.X, displayScale }))!;
+  return find(view.type({ tensor: S().resolved!.tensors.X, px, sharedPx: S().graphPx }))!;
 }
 beforeEach(() => {
   useStore.setState(useStore.getInitialState(), true);
@@ -50,7 +50,7 @@ beforeEach(() => {
 describe("hover preview on a resized card", () => {
   it("previews a card drawn smaller than its stored scale", () => {
     S().setCardScale("X", 2);
-    canvasOf(1.5).props.onPointerMove({ clientX: 10, clientY: 10 });
+    canvasOf(S().graphPx / 2).props.onPointerMove({ clientX: 10, clientY: 10 });
     expect(S().preview).not.toBeNull();
   });
 });

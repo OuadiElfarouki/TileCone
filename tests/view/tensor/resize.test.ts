@@ -10,14 +10,14 @@ describe("manual card sizing", () => {
   it.each([[], [1], [1, 1], [8, 1, 1]].map((shape) => [shape]))("detects a fixed canvas for %j", (shape) => {
     const cfg = defaultViewCfg(shape);
     expect(cardCanResize(shape, cfg, 4)).toBe(false);
-    const spec = cardDisplayMenu(shape, cfg, 4, true, false);
+    const spec = cardDisplayMenu(shape, cfg, { card: 4, shared: 4 }, true, false);
     expect(spec.find((e) => e.kind === "action" && e.id === "resize")).toMatchObject({ disabled: true, title: "this view has a fixed canvas size" });
     expect(spec.find((e) => e.kind === "action" && e.id === "setSize")).toMatchObject({ disabled: true });
   });
   it("does not state a stored scale that a fixed canvas cannot apply", () => {
     const shape = [8, 1, 1], cfg = { ...defaultViewCfg(shape), scale: 2 };
-    expect(scaleRatioLabel(shape, cfg, 4)).toBeNull();
-    expect(scaleRatioLabel(shape, { ...cfg, axes: [0, 2] }, 4)).toBe("×2");
+    expect(scaleRatioLabel(shape, cfg, 4, 4)).toBeNull();
+    expect(scaleRatioLabel(shape, { ...cfg, axes: [0, 2] }, 4, 4)).toBe("×2");
   });
   it("permits sizing a line and tests the actual plane of remapped and unfolded views", () => {
     expect(cardCanResize([1, 16], undefined, 4)).toBe(true);
@@ -27,7 +27,7 @@ describe("manual card sizing", () => {
   });
   it("only offers making room when the card overlaps a node and placement is ready", () => {
     const cfg = { ...defaultViewCfg([8, 16]), scale: 4 };
-    const action = (crowded: boolean, ready: boolean) => cardDisplayMenu([8, 16], cfg, 4, true, false, crowded, ready)
+    const action = (crowded: boolean, ready: boolean) => cardDisplayMenu([8, 16], cfg, { card: 4, shared: 4 }, true, false, crowded, ready)
       .find((e) => e.kind === "action" && e.id === "makeRoom");
     expect(action(true, true)).toMatchObject({ disabled: false });
     expect(action(true, false)).toMatchObject({ disabled: true });
@@ -66,10 +66,10 @@ describe("manual card sizing", () => {
   });
   it("states a card's ratio to the graph's scale only where it differs", () => {
     const shape = [8, 8], cfg = defaultViewCfg(shape);
-    expect(scaleRatioLabel(shape, cfg, 2)).toBeNull();
-    expect(scaleRatioLabel(shape, { ...cfg, scale: 1.5 }, 2)).toBe("×1.5");
-    expect(scaleRatioLabel(shape, { ...cfg, scale: 0.25 }, 2)).toBe("÷4");
-    expect(scaleRatioLabel(shape, { ...cfg, scale: 1.0004 }, 2)).toBeNull();
+    expect(scaleRatioLabel(shape, cfg, 2, 2)).toBeNull();
+    expect(scaleRatioLabel(shape, { ...cfg, scale: 1.5 }, 2, 2)).toBe("×1.5");
+    expect(scaleRatioLabel(shape, { ...cfg, scale: 0.25 }, 2, 2)).toBe("÷4");
+    expect(scaleRatioLabel(shape, { ...cfg, scale: 1.0004 }, 2, 2)).toBeNull();
   });
   it.each([
     ["default", [8, 16], {}],
@@ -90,7 +90,7 @@ describe("manual card sizing", () => {
   });
   it("describes scale as menu information and explains unavailable resizing", () => {
     const cfg = { ...defaultViewCfg([8, 8]), scale: 2 };
-    expect(cardDisplayMenu([8, 8], cfg, 2, true, false)[0]).toMatchObject({ kind: "info", label: "display scale ×2" });
-    expect(cardDisplayMenu([8, 8], cfg, 2, false, false)[1]).toMatchObject({ id: "resize", disabled: true });
+    expect(cardDisplayMenu([8, 8], cfg, { card: 2, shared: 2 }, true, false)[0]).toMatchObject({ kind: "info", label: "display scale ×2" });
+    expect(cardDisplayMenu([8, 8], cfg, { card: 2, shared: 2 }, false, false)[1]).toMatchObject({ id: "resize", disabled: true });
   });
 });

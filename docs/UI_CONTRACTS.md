@@ -542,7 +542,8 @@ frozen together by their own overlap is that refusal with no way out.
 much wider than it is tall, and on one much taller than wide.
 **Expect.** The fitted view includes it. Nothing is clipped or lost off-origin. The scene sits in
 the middle of the viewport on both axes: whichever axis limited the scale keeps its 20px margin,
-and the slack on the other is split evenly instead of collecting below and to the right.
+and the slack on the other is split evenly instead of collecting below and to the right. Room that a
+move, a fold or an unfold leaves empty at the edge of the graph is not part of the view.
 **Why.** There is no wall; scene bounds include negative positions. A clamp and a fit that
 disagree lose cards permanently. Centring only ever grows a margin, so the reason the 20px exists -
 keeping overview labels inside the viewport - still holds.
@@ -709,8 +710,10 @@ and it looks the same in every state. An unfolded group's frame and label take t
 their borders. Neither the node nor the label draws an arrow or any other control: **Fold on
 canvas** and **Unfold on canvas** in the menu fold and unfold the group on the canvas and in the list,
 and undo reverts it; double-clicking does nothing. Folding and unfolding change only
-the group: every other card stays where it is drawn, the node takes the frame's centre and the frame
-opens where the node was, pushing aside only the nodes in its way, over about 250 ms (at once with
+the group: every other card keeps its centre, the node takes the frame's centre and the frame
+opens where the node was, pushing aside only the nodes in its way. What is folded sets the scale of the cards
+(G1, H7), so cards can change size about their centres, and one that would cover a neighbour is moved clear, an unfolded
+group with all it holds. This happens over about 250 ms (at once with
 reduced motion), without the view moving; undo gives back the earlier positions exactly. Focus moves
 to the node or the frame's label, and after **Ungroup** to the node that draws the group's first operation, a
 fold that takes it in included. Zoomed out, the label keeps
@@ -1093,9 +1096,13 @@ quantity: those elements are read twice. See `docs/OVERLAPPING_BOXES.md`.
 
 ### G1 · A shared dimension is one length everywhere
 **Do.** In **Plain GEMM** (`C[M,N] = A[M,K] @ B[K,N]`), compare `A`'s width with `B`'s height.
-**Expect.** They are drawn at the same physical length, because both are `K`.
+**Expect.** They are drawn at the same physical length, because both are `K`. The one exception, besides
+a card resized by hand, is a weight that only folded groups read (H7): it is small, in its own proportions,
+and its menu states the ratio, such as `display scale ÷2.49`. Unfolding the group returns it to the common scale.
 **Why.** Scale is a property of the graph, not of each card. Per-card budgets make one contraction
-axis read as two different lengths, which is the comparison the tool exists to support.
+axis read as two different lengths, which is the comparison the tool exists to support. A weight of a folded
+group has nothing to be compared with, since the tensor it multiplies is hidden, and at full size it set the
+height of the whole picture.
 
 ### G2 · Degenerate axes do not pin the graph
 **Do.** Load a graph containing a tensor with an axis of extent 1 (**KV-cache decode step**).
@@ -1234,7 +1241,9 @@ submodule twice, and on a short one such as a normalization before an MLP. Unfol
 **Expect.** The block opens with `attn` and `mlp` each folded into one node. Zoomed out to fit, their names and
 active counts are not cut. The two calls are two groups, the second marked `(2)`. Two modules of one class that a
 function finds by itself, which have no paths, are marked `#1` and `#2`. The short module's MLP has a
-frame and is not folded. A linear layer with its bias is no group of its own. **Unfold on canvas**, renaming and
+frame and is not folded. A linear layer with its bias is no group of its own. The names and shapes of all the
+block's cards are readable, since the weights that `attn` and `mlp` read are small. Unfolding `mlp` returns its
+weights to the scale of the other cards. **Unfold on canvas**, renaming and
 ungrouping work as on any group (E11a, E11b), and **export** keeps the groups.
 **Why.** An exported block has tens of operations with generated names. The author's own names for its parts are
 what lets a reader find their way, and they are lost when only the DSL is kept.

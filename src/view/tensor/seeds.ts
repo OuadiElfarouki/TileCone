@@ -1,6 +1,6 @@
 /** Default extents: the planes cards draw, starter tiles, and first plan divisions. */
 
-import { graphOutputs, producerNode, ResolvedGraph } from "../../core/graph";
+import { graphOutputs, producerNode, ResolvedGraph, ResolvedTensor } from "../../core/graph";
 import { Box } from "../../core/region";
 import { inferredTiles } from "../../core/plan/input-tiles";
 import type { TilePlan } from "../../core/plan/plan";
@@ -11,14 +11,15 @@ import { planeExtents } from "./tiling";
 import { viewAxes, ViewCfg } from "./tensor-view";
 import { seedTile } from "./tile-spec";
 
-/** The 2-D planes every card will draw, in the fixed row-major projection. */
-export function planesOf(resolved: ResolvedGraph): { rows: number; cols: number }[] {
-  return Object.values(resolved.tensors).map((t) => {
-    const shape = t.resolved;
-    const { rowAxis, colAxis } = viewAxes(shape);
-    return planeExtents(shape, rowAxis, colAxis);
-  });
+/** The 2-D plane a card draws unless its view says otherwise: the fixed row-major projection. */
+export function planeOf({ resolved: shape }: ResolvedTensor): { rows: number; cols: number } {
+  const { rowAxis, colAxis } = viewAxes(shape);
+  return planeExtents(shape, rowAxis, colAxis);
 }
+
+/** The planes of every card in a graph. */
+export const planesOf = (resolved: ResolvedGraph): { rows: number; cols: number }[] =>
+  Object.values(resolved.tensors).map(planeOf);
 
 /**
  * Two tiles worth offering someone who has not drawn one: the graph's result,

@@ -2,7 +2,7 @@ import { remapped, unfoldRefusal, ViewCfg, viewCfgFits } from "../../view/tensor
 import { Direction, idRecord, layoutMovable, viewAnchorIndex } from "../../view/workspace";
 import { revealHidden } from "../selection-edit";
 import { GetState, SetState, State } from "../types";
-import { cardCanResize } from "../../view/tensor/card-size";
+import { cardResizable } from "../../view/tensor/drawing-scale";
 import { followedSliders } from "../../view/tensor/replay-slice";
 import { stepOf, taskSteps } from "../../core/plan/steps";
 import { canonicalize, unionOf, type Region } from "../../core/region";
@@ -91,7 +91,7 @@ export const viewActions = (set: SetState, get: GetState): Pick<
       ...takeover,
       viewCfgs: idRecord({ ...state.viewCfgs, [tensorId]: stored }),
       preview: null,
-      ...(state.resizingTensor === tensorId && !cardCanResize(shape, stored, state.graphPx) ? { resizingTensor: null } : {}),
+      ...(state.resizingTensor === tensorId && !cardResizable(state, tensorId, stored) ? { resizingTensor: null } : {}),
     });
   },
 
@@ -110,7 +110,7 @@ export const viewActions = (set: SetState, get: GetState): Pick<
     if (next.unfold && unfoldRefusal(shape, next)) delete next.unfold;
     if (!viewCfgFits(shape, next)) return;
     set({ viewCfgs: idRecord({ ...state.viewCfgs, [tensorId]: next }), preview: null,
-      ...(state.resizingTensor === tensorId && !cardCanResize(shape, next, state.graphPx) ? { resizingTensor: null } : {}) });
+      ...(state.resizingTensor === tensorId && !cardResizable(state, tensorId, next) ? { resizingTensor: null } : {}) });
     const parts = state.selection?.parts ?? [];
     const anchor = viewAnchorIndex(parts, tensorId, state.focusedBox);
     if (anchor !== null) revealHidden(get, tensorId, parts[anchor].box);

@@ -29,7 +29,8 @@
  * both. That is what makes a matmul's contraction dimension readable as one
  * axis. Sizing each card to its own budget instead (the obvious thing) renders
  * A[M,K] and B[K,N] with two different lengths for K, and the user reads
- * "different granularity" where the truth is "same axis".
+ * "different granularity" where the truth is "same axis". Folding part of the
+ * graph changes the scale and draws some weights small: see `drawing-scale.ts`.
  */
 
 /** @internal Policy details are exported so tiling invariants can be tested directly. */

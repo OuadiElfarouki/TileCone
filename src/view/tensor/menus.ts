@@ -99,10 +99,10 @@ export type CardViewChoice = "rows" | "cols" | "hidden";
 
 /** `crowded` is whether the card overlaps another node, which a layout run
  *  after a resize can leave it doing. */
-export function cardDisplayMenu(shape: readonly number[], cfg: ViewCfg, graphPx: number, movable: boolean, resizing: boolean,
+export function cardDisplayMenu(shape: readonly number[], cfg: ViewCfg, px: { card: number; shared: number }, movable: boolean, resizing: boolean,
   crowded = false, canArrange = true): MenuSpec<CardViewAction, CardViewChoice> {
-  const text = scaleRatioLabel(shape, cfg, graphPx) ?? "×1";
-  const resizable = cardCanResize(shape, cfg, graphPx);
+  const text = scaleRatioLabel(shape, cfg, px.card, px.shared) ?? "×1";
+  const resizable = cardCanResize(shape, cfg, px.card);
   const resizeTitle = !movable ? "the Plan view keeps graph placement fixed"
     : !resizable ? "this view has a fixed canvas size" : "enter Arrange and drag a right corner to resize; Escape or clicking elsewhere finishes resizing";
   return [

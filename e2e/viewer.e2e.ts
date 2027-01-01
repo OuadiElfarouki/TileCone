@@ -84,12 +84,24 @@ test("the submodules of a long block start folded under their names", async ({ p
     await expect(label).toHaveText(text);
     expect(await label.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
   }
+  // A weight that only a folded group reads is small, and the lengths of a card do not depend on the zoom.
+  const grid = (id: string) => page.locator(`.card-slot[data-tensor-id="${id}"] .tc-canvas-wrap canvas`).first()
+    .evaluate((element: HTMLElement) => ({ w: element.offsetWidth, h: element.offsetHeight }));
+  for (const id of ["attn_qkv_weight", "mlp_fc_weight", "mlp_proj_weight"]) {
+    const { w, h } = await grid(id);
+    expect(Math.max(w, h), id).toBeLessThanOrEqual(90);
+  }
   // From here on they are ordinary groups.
   await node("mlp").click({ button: "right" });
   await page.getByRole("menuitem", { name: "Unfold on canvas" }).click();
   await expect(node("mlp")).toHaveCount(0);
   await expect(page.locator('.card-slot[data-tensor-id="gelu_1"]')).toBeVisible();
   await expect(node("attn")).toBeVisible();
+  // Its weight is back on the scale of the tensor it multiplies: the axis of 64 has one length.
+  await expect.poll(async () => (await grid("mlp_fc_weight")).w).toBe((await grid("layer_norm_2")).w);
+  expect((await grid("mlp_fc_weight")).h).toBeGreaterThan(90);
+  const { w, h } = await grid("attn_qkv_weight");
+  expect(Math.max(w, h)).toBeLessThanOrEqual(90);
 });
 
 test("a short module starts framed, and a second call has its own group", async ({ page }) => {
@@ -110,7 +122,7 @@ test("a short module starts framed, and a second call has its own group", async 
   await expect(folded).toHaveCount(0);
 
   await page.goto("http://page.test/1");
-  await expect(folded).toHaveText([/^mlp · 2 active/, /^mlp \(2\) · 2 active/]);
+  await expect(folded).toHaveText([/^mlp\s*3 ops/, /^mlp \(2\)\s*3 ops/]);
   await expect(page.locator(".group-frame-label")).toHaveCount(0);
 });
 

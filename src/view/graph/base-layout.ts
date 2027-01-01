@@ -14,6 +14,10 @@ import { type CollapsedGroup, foldsWithinGroups, groupHiddenTensors, groupNodeId
 import { FOLD_BELOW, referenceFit as fit, READABLE_FIT } from "./viewport";
 
 export type TensorMeasure = (tensor: ResolvedTensor) => Pick<Rect, "w" | "h"> & { port?: Rect };
+/** The size of a card depends on what else is drawn (`drawingScale`). */
+export type DrawingMeasure = (folded: readonly string[], collapsed: readonly CollapsedGroup[]) => TensorMeasure;
+/** A placement, before the scale its cards were measured at is noted on it. */
+export type Placement = Omit<BaseGraphLayout, "scale">;
 
 /** How much larger a graph has to fit top to bottom to be laid out that way. */
 const DOWN_GAIN = 1.15;
@@ -34,28 +38,28 @@ const SPACING = {
  */
 export function buildBaseGraphLayout(
   resolved: ResolvedGraph,
-  measureTensor: TensorMeasure,
+  measureFor: DrawingMeasure,
   arrangement?: Arrangement | DrawnArrangement
-): BaseGraphLayout {
+): Placement {
   if (arrangement) {
     const collapsed = "collapsed" in arrangement ? arrangement.collapsed : [];
     const framed = "framed" in arrangement ? arrangement.framed ?? [] : [];
-    return layoutAlong(resolved, measureTensor, arrangement.direction,
+    return layoutAlong(resolved, measureFor, arrangement.direction,
       foldsWithinGroups(resolved, arrangement.folded, [...collapsed, ...framed]), collapsed, framed);
   }
   const foldable = [...foldTargets(resolved).keys()];
-  const whole = layoutFitting(resolved, measureTensor, []);
-  return fit(whole) >= FOLD_BELOW || !foldable.length ? whole : layoutFitting(resolved, measureTensor, foldable);
+  const whole = layoutFitting(resolved, measureFor, []);
+  return fit(whole) >= FOLD_BELOW || !foldable.length ? whole : layoutFitting(resolved, measureFor, foldable);
 }
 
 function layoutFitting(
   resolved: ResolvedGraph,
-  measureTensor: TensorMeasure,
+  measureFor: DrawingMeasure,
   folded: readonly string[]
-): BaseGraphLayout {
-  const across = layoutAlong(resolved, measureTensor, "LR", folded);
+): Placement {
+  const across = layoutAlong(resolved, measureFor, "LR", folded);
   if (fit(across) >= READABLE_FIT) return across;
-  const down = layoutAlong(resolved, measureTensor, "TB", folded);
+  const down = layoutAlong(resolved, measureFor, "TB", folded);
   return fit(down) >= DOWN_GAIN * fit(across) ? down : across;
 }
 
@@ -74,12 +78,12 @@ export const groupNodeWidth = (group: Pick<CollapsedGroup, "name" | "nodeIds">, 
 
 function layoutAlong(
   resolved: ResolvedGraph,
-  measureTensor: TensorMeasure,
+  measureFor: DrawingMeasure,
   direction: LayoutDirection,
   folded: readonly string[],
   collapsed: readonly CollapsedGroup[] = [],
   framed: readonly FramedGroup[] = []
-): BaseGraphLayout {
+): Placement {
   /* An unfolded group is a Dagre cluster, so its members are placed together and
      no other node lands among them; its frame is then drawn around them. */
   const graph = new dagre.graphlib.Graph({ compound: framed.length > 0 });
@@ -108,7 +112,7 @@ function layoutAlong(
     groups.set(id, [...(groups.get(id) ?? []), node]);
   }
 
-  const ports = new Map<string, Rect>();
+  const ports = new Map<string, Rect>(), measureTensor = measureFor(folded, collapsed);
   for (const tensor of Object.values(resolved.tensors)) {
     if (hidden.has(tensor.id)) continue;
     const { w, h, port } = measureTensor(tensor);

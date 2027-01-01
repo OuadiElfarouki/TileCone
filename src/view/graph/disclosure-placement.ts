@@ -1,7 +1,8 @@
 import type { ResolvedGraph } from "../../core/graph";
 import type { ArrangeMotion } from "./arrange-tween";
 import { groupHiddenTensors, groupNodeId } from "./collapse";
-import { NODE_GAP, type Rect } from "./graph-geometry";
+import { clear } from "./carry-placement";
+import { NODE_GAP, rectsOverlap, type Rect } from "./graph-geometry";
 import { frameBounds, frameConflicts, frameRect } from "./frames";
 import { nodeKey, type GroupFrame, type LayoutDirection, type PlacedGraphNode } from "./graph-scene";
 import type { NodeOffsets } from "./node-layout";
@@ -184,6 +185,56 @@ export function createdInPlace(
   return members ? unfoldedInPlace(drawn, base, created, members, frames, direction) : still;
 }
 
+/** Where each unit goes once those that grew over another are moved clear of it, lower `rank` first. */
+function clearedOf<T extends { rect: Rect; grew: boolean }>(units: readonly T[], rank: (unit: T) => number): Map<T, Rect> {
+  const settled = new Map(units.map((unit) => [unit, unit.rect]));
+  const covering = units.filter((unit) => unit.grew &&
+    units.some((other) => other !== unit && rectsOverlap(unit.rect, other.rect, 0)));
+  for (const unit of covering) settled.delete(unit);
+  for (const unit of covering.sort((a, b) => rank(a) - rank(b) || a.rect.x - b.rect.x))
+    settled.set(unit, clear(unit.rect, [...settled.values()]));
+  return settled;
+}
+
+const isLarger = (rect: Rect, was: Rect | null | undefined): boolean => !!was && (rect.w > was.w || rect.h > was.h);
+
+/**
+ * `offsets` with whatever grew over a neighbour moved clear of it, as a size edit does
+ * (`carriedOffsets`). What is folded sets the scale of every card (`drawingScale`), so a
+ * group edit can enlarge cards anywhere. A frame grows with its members: they are cleared
+ * of one another first, and then the frame moves as one with what it holds.
+ */
+export function clearOfGrown(
+  drawn: ReadonlyMap<string, Rect>, base: readonly PlacedGraphNode[], offsets: NodeOffsets, frames: readonly GroupFrame[]
+): NodeOffsets {
+  const target = new Map(base.map((node) => {
+    const { dx, dy } = offsets[keyOf(node)] ?? { dx: 0, dy: 0 };
+    return [keyOf(node), { x: node.x + dx, y: node.y + dy, w: node.w, h: node.h }];
+  }));
+  const cards = (keys: readonly string[]) => keys.flatMap((key) => {
+    const rect = target.get(key);
+    return rect ? [{ keys: [key], rect, grew: isLarger(rect, drawn.get(key)), framed: false }] : [];
+  });
+  const framed = new Set(frames.flatMap(({ nodes }) => nodes));
+  const units = cards([...target.keys()].filter((key) => !framed.has(key)));
+  for (const { nodes } of frames) {
+    for (const [{ keys: [key] }, rect] of clearedOf(cards(nodes), () => 0)) target.set(key, rect);
+    const rect = frameRect(nodes.flatMap((key) => target.get(key) ?? []));
+    // A frame that was not drawn has just been given its room.
+    const was = nodes.every((key) => drawn.has(key)) ? frameRect(nodes.map((key) => drawn.get(key)!)) : null;
+    if (rect) units.push({ keys: [...nodes], rect: frameBounds(rect), grew: isLarger(rect, was), framed: true });
+  }
+  for (const [unit, { x, y }] of clearedOf(units, (unit) => (unit.framed ? 0 : 1))) {
+    const dx = x - unit.rect.x, dy = y - unit.rect.y;
+    if (!dx && !dy) continue;
+    for (const key of unit.keys) {
+      const rect = target.get(key);
+      if (rect) target.set(key, { ...rect, x: rect.x + dx, y: rect.y + dy });
+    }
+  }
+  return offsetsTo(base, target);
+}
+
 /** A group edit waiting for its layout, as the store records it (`State["groupPlacement"]`). */
 export type GroupEdit = { kind: "create" | "fold" | "unfold" | "ungroup"; key: string; nodeIds: readonly string[] };
 
@@ -212,6 +263,14 @@ export function placeGroupEdit(
   edit: GroupEdit, graph: ResolvedGraph, drawn: ReadonlyMap<string, Rect>, drawnFrames: ReadonlyMap<string, Rect>,
   layout: { nodes: readonly PlacedGraphNode[]; frames?: readonly GroupFrame[]; direction: LayoutDirection }
 ): { offsets: NodeOffsets; motion: ArrangeMotion } | null {
+  const placed = placedInPlace(edit, graph, drawn, drawnFrames, layout);
+  return placed && { ...placed, offsets: clearOfGrown(drawn, layout.nodes, placed.offsets, layout.frames ?? []) };
+}
+
+function placedInPlace(
+  edit: GroupEdit, graph: ResolvedGraph, drawn: ReadonlyMap<string, Rect>, drawnFrames: ReadonlyMap<string, Rect>,
+  layout: { nodes: readonly PlacedGraphNode[]; frames?: readonly GroupFrame[]; direction: LayoutDirection }
+): ReturnType<typeof placeGroupEdit> {
   const { nodes, direction } = layout;
   const frames = layout.frames ?? [];
   const groupNode = nodeKey("op", groupNodeId(edit.key));

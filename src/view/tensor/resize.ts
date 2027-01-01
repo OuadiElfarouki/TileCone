@@ -1,5 +1,6 @@
 import type { ResolvedGraph } from "../../core/graph";
 import { nodeKey } from "../graph/graph-scene";
+import { cardPxIn, type DrawingScale } from "./drawing-scale";
 import { tensorCardSize } from "./card-size";
 import { MAX_CARD_SCALE, MIN_CARD_SCALE, type ViewCfg } from "./tensor-view";
 
@@ -20,7 +21,7 @@ export function resizeScale(scale: number, size: { w: number; h: number }, delta
 export function displayedCards(
   viewCfgs: Readonly<Record<string, ViewCfg>>,
   resolved: ResolvedGraph,
-  graphPx: number
+  drawn: DrawingScale
 ): { scales: Record<string, number>; sizes: Record<string, { w: number; h: number }> } {
   const scales: Record<string, number> = {};
   const sizes: Record<string, { w: number; h: number }> = {};
@@ -28,7 +29,7 @@ export function displayedCards(
     if (cfg.scale === undefined || !resolved.tensors[id]) continue;
     const key = nodeKey("tensor", id);
     scales[key] = cfg.scale;
-    sizes[key] = tensorCardSize(resolved.tensors[id], graphPx, cfg);
+    sizes[key] = tensorCardSize(resolved.tensors[id], cardPxIn(drawn, id), cfg);
   }
   return { scales, sizes };
 }

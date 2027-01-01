@@ -23,6 +23,7 @@ import { cardShapeView, type CardShapeView } from "../../view/tensor/card-size";
 import { paintScale } from "../../view/tensor/grid";
 import { graphRasterAllocation } from "../../view/tensor/raster";
 import { longestShapeLabel } from "../../view/tensor/shape-label";
+import { arrangedScale, cardPxIn } from "../../view/tensor/drawing-scale";
 import { displayedCards } from "../../view/tensor/resize";
 import { activeCanvasTool, enabledPropResult, focusOperation, focusRequest, graphIsInteractive, layoutMovable, selectedTensorIds } from "../../view/workspace";
 import { TensorCard } from "../card/TensorCard";
@@ -152,6 +153,9 @@ export function GraphView(): React.ReactElement {
   const setFolded = useStore((s) => s.setFolded);
   const planTiles = useStore((s) => s.planTiles);
   const operationGroups = useStore((s) => s.operationGroups);
+  const drawingScale = useMemo(() => arrangement && resolved
+    ? arrangedScale({ resolved, graphPx, arrangement, operationGroups }) : undefined,
+  [resolved, graphPx, arrangement, operationGroups]);
   /* Folds still show a tensor while it is needed. A collapsed group is the reader's
      choice and stays a black box: nothing here expands it, and its node says what of
      the answer it hides. Folds stop at group boundaries, collapsed or not, and the
@@ -165,7 +169,8 @@ export function GraphView(): React.ReactElement {
       .map((group) => ({ key: group.nodeIds[0], name: group.name, nodeIds: group.nodeIds })),
     framed: operationGroups.filter((group) => !group.collapsed)
       .map((group) => ({ key: group.nodeIds[0], nodeIds: group.nodeIds })),
-  }, [resolved, arrangement, selection, planTiles, planView, contributing, operationGroups]);
+    scale: drawingScale,
+  }, [resolved, arrangement, selection, planTiles, planView, contributing, operationGroups, drawingScale]);
   const { layout: baseLayout, pending: layoutPending, error: layoutError } = useGraphLayout(
     resolved, workerBaseLayout, workerGraphId, graphPx, layoutViews, drawnArrangement,
   );
@@ -188,12 +193,12 @@ export function GraphView(): React.ReactElement {
     cfg.scale === undefined ? [] : [[id, cfg.scale]])));
   /** Resized cards' scale and size, by node key. */
   const cardDisplay = useMemo(
-    () => resolved
-      ? displayedCards(useStore.getState().viewCfgs, resolved, graphPx)
+    () => resolved && baseLayout
+      ? displayedCards(useStore.getState().viewCfgs, resolved, baseLayout.scale)
       : { scales: {}, sizes: {} },
     // The two keys are the parts of `viewCfgs` that change a card's size.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [resolved, graphPx, footprintKey, cardScaleKey]
+    [resolved, baseLayout?.scale, footprintKey, cardScaleKey]
   );
   /** Offsets, resized cards and connector routes are cheap live scene projection, not layout. */
   const placedScene = useMemo(
@@ -724,6 +729,8 @@ export function GraphView(): React.ReactElement {
             >
               <TensorCard
                 tensor={t}
+                px={cardPxIn(baseLayout!.scale, t.id)}
+                sharedPx={baseLayout!.scale.px}
                 renderScale={renderScale}
                 viewScale={tf.k}
                 overviewWidth={overview.tensors.get(t.id)}

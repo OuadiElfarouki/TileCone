@@ -58,7 +58,7 @@ export function carriedOffsets(
 }
 
 /** `rect` moved clear of every rect in `placed`, by short moves where possible. */
-function clear(start: Rect, placed: readonly Rect[]): Rect {
+export function clear(start: Rect, placed: readonly Rect[]): Rect {
   let rect = start;
   for (let step = 0; step < MAX_NUDGES; step++) {
     const hit = placed.find((other) => rectsOverlap(rect, other));
