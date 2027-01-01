@@ -13,7 +13,7 @@
  * a region has, stated per element.
  */
 
-import { Box, Region, boxVolume, disjointify, isEmpty, iv, sortedReasons, sweepSlabs } from "./region";
+import { Box, Interval, Region, boxVolume, disjointify, isEmpty, iv, sortedReasons, sweepSlabs } from "./region";
 
 export type Piece = Readonly<{ box: Box; count: number }>;
 
@@ -130,6 +130,31 @@ export function separableTally(
     exact: exact && !capped,
     reasons: capped ? sortedReasons(reasons, ["multiplicity cap"]) : [...reasons],
   };
+}
+
+/**
+ * How many of the `outputs` read each input along one axis, where output i reads every
+ * input up to i, or with `reverse` every input from i on.
+ *
+ * Triangular in counts as well as in extent: an earlier input is read by every output at
+ * or after it, so the count falls by one per step through the outputs. The steps are built
+ * disjoint, and a ramp longer than the budget is grouped at its maximum count before
+ * anything is allocated, so the work depends on the budget and not on the extent.
+ */
+export function prefixSteps(
+  outputs: Interval, extent: number, maxPieces: number, reverse = false
+): { steps: Step[]; exact: boolean } {
+  const { lo, hi } = outputs, readers = hi - lo, budget = Math.max(1, maxPieces);
+  const width = Math.max(1, Math.ceil(readers / budget));
+  const steps: Step[] = [];
+  for (let at = lo; at < hi; at += width) {
+    const end = Math.min(hi, at + width);
+    // Every output reads the inputs before the ramp (after it, in reverse), so the step beside them takes them in.
+    const step = { lo: !reverse && at === lo ? 0 : at, hi: reverse && end === hi ? extent : end, count: reverse ? end - lo : hi - at };
+    // There may be fewer inputs than outputs, and the last outputs then read them all.
+    if (step.lo < extent) steps.push({ ...step, hi: Math.min(step.hi, extent) });
+  }
+  return { steps, exact: readers <= budget };
 }
 
 /** The sum of several tallies on one tensor: counts add element by element. */

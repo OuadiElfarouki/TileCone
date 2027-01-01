@@ -104,6 +104,43 @@ test("the submodules of a long block start folded under their names", async ({ p
   expect(Math.max(w, h)).toBeLessThanOrEqual(90);
 });
 
+test("a tile of a causal block needs the rows up to its own", async ({ page, request }) => {
+  const open = async (name: string) => {
+    const fixture = async (file: string) => (await request.get(`/tests/fixtures/pytorch/${file}`)).text();
+    const { groups } = JSON.parse(await fixture(`${name}.json`)) as { groups: Group[] };
+    const body = pageOf(await fixture(`${name}.tc`), groups);
+    await page.route("http://page.test/", (route) => route.fulfill({ contentType: "text/html; charset=utf-8", body }));
+    await page.goto("http://page.test/");
+    await expect(page.getByText("What it needs", { exact: true })).toBeVisible();
+  };
+  // The page opens with a tile of the first 4 of 16 rows. Without a mask it needs all 16.
+  await open("block");
+  await expect(page.getByText("[0, 0:16, 0:64]", { exact: true }).first()).toBeVisible();
+  await page.unroute("http://page.test/");
+  await open("causal_block");
+  await expect(page.getByText("[0, 0:4, 0:64]", { exact: true }).first()).toBeVisible();
+  await expect(page.getByText("[0, 0:16, 0:64]", { exact: true })).toHaveCount(0);
+  // The scores have no card and no bytes, which the note and the Plan view say.
+  await page.getByRole("button", { name: "show 2 more" }).click();
+  await page.getByText(/needs axis 2 of permute_dims_2 and permute_dims_3 up to its last row \(0:4 of 16\)/).click();
+  await expect(page.getByText(/no figure counts their bytes/)).toBeVisible();
+  await page.getByRole("button", { name: "plan with this tile" }).click();
+  await expect(page.getByText("without the scores of causal attention", { exact: true })).toBeVisible();
+  const line = page.getByText("A step's bytes are without the scores of causal attention, which a kernel needs room for too.");
+  await expect(line).toHaveCount(0);
+  await page.getByRole("button", { name: "keep", exact: true }).click();
+  await expect(line).toHaveCount(1);
+  await page.getByRole("button", { name: "Plans within the budget" }).click();
+  await page.getByRole("button", { name: "these tensors" }).click();
+  await expect(line).toHaveCount(2);
+  // A task of `add_3` has the attention fused behind its own contraction, and its step says so too.
+  await page.locator('.card-slot[data-tensor-id="add_3"] canvas').first().click();
+  await page.getByRole("button", { name: "Steps", exact: true }).click();
+  const step = page.locator("p", { hasText: "this step reads" });
+  await expect(step).toBeVisible();
+  await expect(step).toContainText("without the scores of causal attention");
+});
+
 test("a short module starts framed, and a second call has its own group", async ({ page }) => {
   // What the exporter writes for `mlp(x) * 2`, then for `mlp(mlp(x) * 2)`, which is long enough to fold.
   const once = ["x = Tensor(8, 16)", "a = Parameter(32, 16)", "b = Parameter(16, 32)",

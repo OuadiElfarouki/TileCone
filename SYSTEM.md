@@ -525,6 +525,8 @@ Operations that *compute* from several tensors promote (`promotingDTypeOutputs`)
 
 `i64` and `u8` are in the lattice because index and quantisation tensors need them, not because the DSL wanted more ways to write an integer. An index, axis or shape tensor is int64 wherever it comes from, and holding one as `i32` would halve its byte count in every footprint that counted it; `u8` is the same argument for a quantised model's `zero_point`. A tensor's byte figure is its element count times its dtype's width, exact whenever its region is.
 
+`scaled_dot_product_attention(Q, K, V, is_causal=true)` (`ops/attention.ts`) is one operation because its parts cannot say what it reads. Written as `matmul`, `softmax` and `matmul`, the last product does not know that the weights of later keys are zero, so it would ask for all of V and mark that exact. As one operation, row `i` reads row `i` of Q and rows `0` to `i` of K and V, which is one exact box for any tile. Its scores are then no tensor of the graph: they have no card, no region and no bytes, and `OpSpec.holdsInside` names them for the surfaces that state a task's memory (`heldUncounted` in `core/plan/steps.ts`: per tiled tensor, per task and per step, and once for the graph under the sweep and the kept plans, §9). `is_causal=true` has to be written. Attention without a mask keeps its parts, whose regions are exact and whose scores can be studied. The operation has no iteration domain, so the Plan view cannot divide it into steps, and its co-access is the bound composed from `backward` and `forward`.
+
 The elementwise function table in `ops/elementwise.ts` is the definition of what `fn` may be - the `fn` kind enumerates its keys, and the DSL's signatures are generated from the same table. It also carries each function's own arity, so a node with `fn: "relu"` and two inputs is rejected by the registry even when no signature built it. The input count is the node's own: there is no attribute restating it. An operand written as a number counts towards the function's arity and its FLOPs as a tensor would.
 
 
@@ -552,7 +554,7 @@ Every operation is described by an `OpSpec` in `src/core/ops/types.ts` and regis
 
 This is the main extensibility seam. The graph resolver and propagation engine do not switch on operation names; they dispatch through the registry.
 
-Operations currently cover LLM-oriented primitives such as matrix multiplication, linear layers, elementwise functions, reductions, normalization, softmax, reshape and `permute_dims`, slicing, `take`, concatenation/splitting, broadcasting, scans, and layout operations.
+Operations currently cover LLM-oriented primitives such as matrix multiplication, linear layers, elementwise functions, reductions, normalization, softmax, causal attention, reshape and `permute_dims`, slicing, `take`, concatenation/splitting, broadcasting, scans, and layout operations.
 
 Elementwise operations broadcast under the usual trailing-aligned rule, rank 0 included, and
 the region mappings broadcast with them: an axis of extent 1 maps back to `[0, 1)` and forward
@@ -662,6 +664,8 @@ Byte estimates use the dtype inferred during graph resolution, so dtype propagat
 einsum FLOPs count the fused loop: `(operands - 1)` multiplies plus one add per contracted position, each term dropping out where it should. An outer product only multiplies, a reduction only adds, a transpose does neither, and the ordinary two-operand contraction comes out at the conventional `2K` per element.
 
 A reduction costs one combining operation per reduced element. `mean` adds its division, and `logsumexp` is charged as it is computed without overflow: max, subtract, exp and sum per element, then a log and an add per output. Transcendentals cost 4 wherever they appear (`ELEMENTWISE_FNS`). `softmax` and `normalize` cost exactly what their primitive lowerings do, so expanding one does not change a FLOP total.
+
+Causal attention costs what `matmul`, `multiply`, `softmax` and `matmul` do over the pairs of a row and a key that the mask keeps: `2d` for a score of width `d`, 1 for its scale, 8 for the softmax, and 2 per output feature, or 1 with a single key. The score, scale and softmax of a pair are shared by the features of a row, so they count once however many are selected. A kernel that computes all pairs and then masks them does about twice as much.
 
 Every figure in `AggregateReadout` is a `Figure` - `{ value, status, reasons }` - because a number alone cannot say which direction it is wrong in, or whether it is wrong at all:
 
@@ -1033,7 +1037,8 @@ one of two forms:
   built on it (the box's extent over the output labels the operand does not carry), elementwise and
   `broadcast_to` (the broadcast fan-out), softmax, normalize, conv's weights, and `take`'s indices.
 - **A product of one count per axis** (`separableTally`): pad, conv and pool activations, `take`'s
-  data, and `cumulative_sum`. Each axis is a list of steps that add where they overlap.
+  data, `cumulative_sum`, and causal attention, whose keys and values are read by every selected row at
+  or after them (`prefixSteps`, shared with the scan). Each axis is a list of steps that add where they overlap.
 
 An operation that reads each input element into at most one output element declares `readsOnce`
 instead of writing a hook. These are reduce, `permute_dims`, slice, concat, split, reshape, and the

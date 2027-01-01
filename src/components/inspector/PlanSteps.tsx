@@ -6,7 +6,10 @@ import type { TaskRef, TilePlan } from "../../core/plan/plan";
 import {
   budgetVerdict,
   checkStepDeclaration,
+  computedInTask,
+  computedInTasks,
   familyPayload,
+  heldUncounted,
   stagingOf,
   stepOf,
   stepPayload,
@@ -69,6 +72,15 @@ function Slices({ exprs }: { exprs: string[] }): React.ReactElement {
   );
 }
 
+/** Beside a step's bytes, what they leave out (`OpSpec.holdsInside`). */
+function Uncounted({ what }: { what: string }): React.ReactElement {
+  return (
+    <span className="muted" title="the operation computes them inside itself, so a kernel needs room for them beyond the step">
+      without {what}
+    </span>
+  );
+}
+
 /**
  * What `fitChunks` finds for a tensor whose largest step is over the budget;
  * null where it is not over, has nothing to chunk, or is not searched yet. The search measures many
@@ -116,6 +128,7 @@ export function TensorSteps({ plan, tensorId, exploreAlternatives }: {
   const stepVerdict = measured ? budgetVerdict(measured.stepBytes, budget.stepBytes) : null;
   const accVerdict = measured?.accumulatorBytes ? budgetVerdict(measured.accumulatorBytes, budget.accumulatorBytes) : null;
   const fit = useChunkFit(plan, tensorId, stepVerdict === "over", budget.stepBytes);
+  const uncounted = useMemo(() => heldUncounted(plan.graph, computedInTasks(plan, tensorId)), [plan, tensorId]);
 
   return (
     <div className="plan-steps">
@@ -189,6 +202,7 @@ export function TensorSteps({ plan, tensorId, exploreAlternatives }: {
             <span className="muted">largest step</span> {bytesText(measured.stepBytes)}
             <VerdictMark verdict={stepVerdict} limit={budget.stepBytes} what={`the largest step of ${name}`} />
           </span>
+          {uncounted && <Uncounted what={uncounted} />}
           {fit && staging.staged && (
             <span className="plan-fit" data-fit={fit.status}>
               <span className="muted">{chunkFitText(fit, staging, names)}</span>
@@ -254,6 +268,10 @@ export function TaskStepsSection({ plan, task }: { plan: TilePlan; task: TaskRef
 
   const names = useMemo(() => (staged ? reducedAxisNames(plan, staged.staging) : []), [plan, staged]);
   const step = useMemo(() => (staged ? stepOf(plan, staged, index) : null), [plan, staged, index]);
+  const uncounted = useMemo(
+    () => heldUncounted(plan.graph, step ? step.needs.map((need) => need.tensorId) : computedInTask(plan, task)),
+    [plan, task, step]
+  );
   const payload = useMemo(() => (step ? stepPayload(plan, step) : null), [plan, step]);
   const largest = useMemo(() => (staged && count > 1 ? taskLargestStep(plan, staged) : null), [plan, staged, count]);
 
@@ -280,7 +298,7 @@ export function TaskStepsSection({ plan, task }: { plan: TilePlan; task: TaskRef
       {!staged || !step || !payload ? (
         <p className="hint">
           One step: {"reason" in steps ? steps.reason : ""}. What this task reads, above, is what it
-          holds.
+          holds{uncounted && `, beside ${uncounted}`}.
         </p>
       ) : (
         <>
@@ -334,6 +352,7 @@ export function TaskStepsSection({ plan, task }: { plan: TilePlan; task: TaskRef
           <p className="plan-op">
             <span className="muted">this step reads</span> {bytesText(payload.bytes)}{" "}
             <VerdictMark verdict={budgetVerdict(payload.bytes, budget.stepBytes)} limit={budget.stepBytes} what="this step" />
+            {uncounted && <> <Uncounted what={uncounted} /></>}
             <span className="muted" title={step.flops.reasons.join("; ") || undefined}> · {formatFigure(step.flops, fmt)} FLOP</span>
           </p>
           {payload.tensors.map((t) => (

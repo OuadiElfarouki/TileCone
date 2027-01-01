@@ -522,6 +522,9 @@ def _emit(heading, declared, comments, calls, output, notices, paths) -> Program
             notices.append(notice("ARGUMENT_OMITTED", f"{name} leaves out {call.omitted}. It changes values, but no "
                                   f"shape or dependency. {call.omitted_cost or 'TileCone counts the same work with it'}",
                                   **_where(node)))
+        if call.not_counted:
+            source.comment(line, call.not_counted)
+            notices.append(notice("INTERMEDIATE_NOT_COUNTED", f"{name}: {call.not_counted}", **_where(node)))
         operations.append(Operation(name, call.function, tuple(operands), call.shape, DTYPES[dtype_of(call)], line, **_where(node)))
         stack = (split_of(node) or node).meta.get("nn_module_stack") or {}
         stacks.append((name, tuple((key, *module) for key, module in stack.items())))

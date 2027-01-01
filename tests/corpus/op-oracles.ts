@@ -344,6 +344,18 @@ const ORACLES: Record<string, OpOracle> = {
   },
   conv: fromTerms((_s, outIndex, ctx) => convTerms(outIndex, ctx)),
   pool: { deps: (_s, outIndex, ctx) => poolDeps(outIndex, ctx) },
+  scaled_dot_product_attention: {
+    deps: (_s, outIndex, ctx) => {
+      const rows = outIndex.length - 2, [row, feature] = outIndex.slice(rows), batch = outIndex.slice(0, rows);
+      const width = [...Array(ctx.inShapes[0][rows + 1]).keys()];
+      const keys = [...Array(ctx.inShapes[1][rows]).keys()].filter((key) => key <= row);
+      return [
+        keys.length ? width.map((d) => [...batch, row, d]) : [],
+        keys.flatMap((key) => width.map((d) => [...batch, key, d])),
+        keys.map((key) => [...batch, key, feature]),
+      ];
+    },
+  },
   cumulative_sum: {
     deps: (_s, outIndex, ctx) => {
       const { axis, reverse } = ctx.attrs as { axis: number; reverse: boolean };

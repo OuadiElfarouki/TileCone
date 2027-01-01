@@ -171,6 +171,13 @@ export const SIGNATURES: readonly Signature[] = [
   ...elementwise,
   ...reductions,
   define("softmax", "softmax", [input("x"), "*", attr("axis")]),
+  define("scaled_dot_product_attention", "scaled_dot_product_attention", [
+    input("query"),
+    input("key"),
+    input("value"),
+    "*",
+    attr("is_causal"),
+  ]),
   ...normalizations,
   define("reshape", "reshape", [input("x"), attr("shape")]),
   define("permute_dims", "permute_dims", [input("x"), attr("axes", "perm")]),

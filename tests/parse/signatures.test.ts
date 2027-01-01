@@ -50,6 +50,7 @@ const PROGRAMS: Record<string, string> = {
   ...elementwisePrograms,
   ...reductionPrograms,
   softmax: `${X}Z = softmax(X, axis=-1)\n`,
+  scaled_dot_product_attention: `${X}Z = scaled_dot_product_attention(X, X, X, is_causal=true)\n`,
   layer_norm: `${X}W = Tensor(6)\nB = Tensor(6)\nZ = layer_norm(X, W, B)\n`,
   rms_norm: `${X}W = Tensor(6)\nZ = rms_norm(X, W)\n`,
   reshape: `${X}Z = reshape(X, [6, 4])\n`,

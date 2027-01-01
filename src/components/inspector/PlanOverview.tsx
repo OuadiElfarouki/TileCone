@@ -6,7 +6,7 @@ import React, { useMemo } from "react";
 import type { Figure } from "../../core/metrics";
 import type { PlanReport, Work } from "../../core/plan/interfaces";
 import { tilePlan, type TilePlan } from "../../core/plan/plan";
-import { budgetVerdict, stagingOf } from "../../core/plan/steps";
+import { budgetVerdict, heldUncounted, stagingOf } from "../../core/plan/steps";
 import { fmt, formatBytes, formatFigure, formatIntensity } from "../../view/format";
 import { describePayloadChange, describePlanChange, describeTiling, sameOutputs, WORK_ROWS, workCell, workCellTitle } from "../../view/plan-work";
 import { type PlanPayload, planPayload } from "../../view/plan-steps";
@@ -98,6 +98,7 @@ function PlanTotals({ report }: { report: PlanReport | null }): React.ReactEleme
   const savedPayloads = useMemo(() => saved.map(planPayload), [saved]);
   const payload = useMemo(() => (kept.length && current ? planPayload(current) : null), [kept.length, current]);
   const total = report?.total ?? null;
+  const uncounted = useMemo(() => heldUncounted(resolved, Object.keys(resolved.tensors)), [resolved]);
 
   const same = kept.find(k => samePlanConfiguration(k.tiles, k.steps, planTiles, steps));
   const sameOwnership = same && sameLinks(same.links ?? NO_PLAN_LINKS, links);
@@ -247,6 +248,9 @@ function PlanTotals({ report }: { report: PlanReport | null }): React.ReactEleme
             </li>
           ))}
         </ul>
+      )}
+      {kept.length > 0 && uncounted && (
+        <p className="hint">A step's bytes are without {uncounted}, which a kernel needs room for too.</p>
       )}
       {works.some((w) => w.flops.status === "unknown") ? (
         <p className="hint overlap">

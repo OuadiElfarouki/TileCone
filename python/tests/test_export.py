@@ -210,6 +210,41 @@ def test_attention_is_written_out():
     assert body(program)[:-1] + ["matmul_2 = matmul(softmax_1, v)"] == body(by_hand)
 
 
+def test_causal_attention_is_one_operation():
+    args = (t(2, 3, 4), t(2, 5, 4), t(2, 5, 6))
+    hidden = "its scores, [2, 3, 5] with the masked ones, are computed inside it, and TileCone neither shows nor counts them"
+    for scale, clause in ((None, ""), (0.5, "without scale=0.5; ")):
+        program = tilecone.capture(lambda q, k, v: attend(q, k, v, is_causal=True, scale=scale), args)
+        assert body(program)[3:] == [
+            f"scaled_dot_product_attention_1 = scaled_dot_product_attention(q, k, v, is_causal=true)  # {clause}{hidden}"]
+        assert ("ARGUMENT_OMITTED" in [d.code for d in program.diagnostics]) == bool(clause)
+        [found] = [d for d in program.diagnostics if d.code == "INTERMEDIATE_NOT_COUNTED"]
+        assert found.message == f"scaled_dot_product_attention_1: {hidden}"
+
+
+@pytest.mark.parametrize("module", [
+    nn.TransformerEncoderLayer(8, 2, 16, batch_first=True),
+    type("Attention", (nn.MultiheadAttention,), {"forward": lambda self, x, src_mask, is_causal: nn.MultiheadAttention.forward(
+        self, x, x, x, attn_mask=src_mask, is_causal=is_causal, need_weights=False)[0]})(8, 2, batch_first=True),
+])
+def test_the_library_modules_reach_causal_attention(module):
+    """They ask for the mask as a tensor too, and do not read it."""
+    program = tilecone.capture(module.eval(), (t(2, 3, 8), nn.Transformer.generate_square_subsequent_mask(3)), {"is_causal": True})
+    assert "scaled_dot_product_attention" in [o.function for o in program.operations]
+    assert not any("src_mask" in o.operands for o in program.operations)
+    assert any("does not use input src_mask" in d.message for d in program.diagnostics)
+
+
+@pytest.mark.parametrize("masked", [
+    lambda x: (x @ x.mT).masked_fill(torch.ones(3, 3).tril() == 0, -math.inf).softmax(-1) @ x,
+    lambda x: attend(x, x, x, attn_mask=torch.ones(3, 3).tril().bool()),
+])
+def test_a_written_mask_is_rejected_with_the_call_to_use(masked):
+    with pytest.raises(ExportError) as failure:
+        tilecone.capture(masked, (t(3, 4),))
+    assert any("is_causal=True" in (d.hint or "") for d in failure.value.diagnostics)
+
+
 def test_attention_as_one_call_has_the_tensors_of_the_written_one():
     x = (t(2, 16, 64),)
     programs = [tilecone.capture(m(64, 4).eval(), x) for m in (fixtures.MultiHead, fixtures.FusedMultiHead)]
@@ -696,7 +731,7 @@ def write_unused(x):
     (lambda x, y: x @ y, (t(1, 3, 5), t(2, 5, 7)), "ARGUMENT_UNSUPPORTED"),
     (lambda x, y: x @ y, (t(3, 5), t(5)), "RANK_UNSUPPORTED"),
     (lambda x: x.T, (t(2, 3, 5),), "RANK_UNSUPPORTED"),
-    (lambda q: attend(q, q, q, is_causal=True), (t(3, 4),), "ARGUMENT_UNSUPPORTED"),
+    (lambda q, v: attend(q, q, v, is_causal=True), (t(2, 3, 4), t(3, 4)), "ARGUMENT_UNSUPPORTED"),
     (lambda q, mask: attend(q, q, q, mask), (t(3, 4), t(3, 3)), "ARGUMENT_UNSUPPORTED"),
     (lambda q: attend(q, q, q, dropout_p=0.1), (t(3, 4),), "RANDOM"),
     # PyTorch runs the next one and returns something else than attention.

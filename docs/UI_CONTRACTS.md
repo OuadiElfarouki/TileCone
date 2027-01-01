@@ -988,10 +988,15 @@ The **accumulate in** select beside the chunks lists the dtypes of the result's 
 the source's spelling; choosing `float16` halves the accumulator figure, and choosing the
 default again leaves nothing declared. With two reduced axes an **order** field takes the axis
 names, outermost first, and refuses anything but each axis once.
+Where a task computes causal attention, its own or fused into it, `without the scores of causal attention`
+follows the largest step, and **Steps** says it beside the task's own. Under the sweep's rows and under kept
+plans one line says it for a graph that has the operation.
 **Why.** A chunk is part of the plan, like a tile extent, so it is edited beside it and undone
 with it. The loop label of a `matmul` is a name the reader never wrote. The order and the
 accumulator dtype are declarations the store, links and the sweep already carried; a
 declaration that cannot be made or seen in the panel would be state the picture hides.
+Causal attention is one operation and its scores are no tensor, so no byte figure can have them. A step marked
+`within` could be read as all that a kernel holds (A1).
 Edits whose combined step count exceeds the safe integer range are refused to keep step
 navigation valid. FLOP or accumulator byte counts outside that range display as `unknown`.
 

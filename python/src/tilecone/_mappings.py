@@ -50,6 +50,8 @@ class Call:
     omitted_cost: str | None = None
     #: What else to say when one captured operation is written as several.
     split_note: str | None = None
+    #: What the operation computes inside itself that TileCone neither shows nor counts.
+    not_counted: str | None = None
     #: The result's dtype, when it is not decided by the operands'.
     cast_to: torch.dtype | None = None
 
@@ -133,12 +135,17 @@ def matmul(self, other) -> Call:
     return Call("einsum", (self, other), f'"{left}mk,{right}kn->{labels}mn"', shape)
 
 
+CAUSAL_HINT = "For causal attention, call scaled_dot_product_attention with is_causal=True and no mask."
+
+
 def attention(query, key, value, attn_mask, dropout_p, is_causal, scale, enable_gqa) -> Call:
-    """softmax(query @ key.mT * scale) @ value, as PyTorch documents it."""
-    if attn_mask is not None or is_causal:
+    """softmax(query @ key.mT * scale) @ value, as PyTorch documents it. The causal form is one
+    operation in the DSL too: a product written after the softmax could not know that the weights
+    of later keys are zero, and would read every value."""
+    if attn_mask is not None:
         # Masked elements are not read. Whole rows would be reported, and as exact.
-        raise Rejection("ARGUMENT_UNSUPPORTED", "scaled_dot_product_attention with a mask. It removes dependencies, and "
-                        "TileCone's softmax would report whole rows", "Leave the mask out to see attention without one.")
+        raise Rejection("ARGUMENT_UNSUPPORTED", "scaled_dot_product_attention with a mask given as a tensor, whose values "
+                        "decide which keys are read", f"{CAUSAL_HINT} Or leave the mask out to see attention without one.")
     # A dropout_p other than 0 is random, and rejected before translation.
     if enable_gqa:
         raise Rejection("ARGUMENT_UNSUPPORTED", "scaled_dot_product_attention with enable_gqa")
@@ -147,6 +154,16 @@ def attention(query, key, value, attn_mask, dropout_p, is_causal, scale, enable_
     if shape_of(key)[-2] != shape_of(value)[-2]:
         raise Rejection("ARGUMENT_UNSUPPORTED", f"scaled_dot_product_attention with {shape_of(key)[-2]} keys and "
                         f"{shape_of(value)[-2]} values", "Pass one value for each key.")
+    if is_causal:
+        one_dtype("scaled_dot_product_attention", query, key, value)
+        if len({shape_of(t)[:-2] for t in (query, key, value)}) > 1:
+            shapes = ", ".join(str(list(shape_of(t))) for t in (query, key, value))
+            raise Rejection("ARGUMENT_UNSUPPORTED", f"causal scaled_dot_product_attention of shapes {shapes}, whose batch axes differ",
+                            "Expand the tensors to the same batch axes first.")
+        scores = [*shape_of(query)[:-1], shape_of(key)[-2]]
+        return Call("scaled_dot_product_attention", (query, key, value), "is_causal=true", (*shape_of(query)[:-1], shape_of(value)[-1]),
+                    omitted=None if scale is None else f"scale={scale}",
+                    not_counted=f"its scores, {scores} with the masked ones, are computed inside it, and TileCone neither shows nor counts them")
     scores = matmul(query, last_two_swapped(key))
     # The DSL's `softmax` and `multiply` keep the shape.
     scaled = Call("multiply", (scores, Scalar(1 / math.sqrt(shape_of(query)[-1]) if scale is None else scale)), None, scores.shape)
@@ -487,6 +504,7 @@ HINTS = {
     "aten.reshape_as.default": "Use x.reshape(y.shape).",
     "aten.max.other": "Use torch.maximum.",
     "aten.min.other": "Use torch.minimum.",
+    **dict.fromkeys(("aten.masked_fill.Scalar", "aten.masked_fill.Tensor", "aten.tril.default", "aten.triu.default"), CAUSAL_HINT),
     "aten.reciprocal.default": "PyTorch captures 1 / x and 2 / x this way. Pass the numerator as a tensor argument.",
 }
 

@@ -66,8 +66,8 @@ A tensor passed for several arguments, like `x` here, is declared once. Other va
 `program.inputs` and `program.operations` say which argument, parameter or captured operation each DSL
 line came from, with a source line where PyTorch recorded one. `program.groups` holds the operations of each
 submodule call that has several. `program.diagnostics` holds notices,
-such as an input the result does not use. The two kinds that change what TileCone's figures mean,
-`ARGUMENT_OMITTED` and `OPERATION_SPLIT`, are also comments on their DSL line, so a saved file keeps them.
+such as an input the result does not use. The kinds that change what TileCone's figures mean,
+`ARGUMENT_OMITTED`, `OPERATION_SPLIT` and `INTERMEDIATE_NOT_COUNTED`, are also comments on their DSL line, so a saved file keeps them.
 
 ## What it accepts
 
@@ -77,7 +77,8 @@ dtypes only, so tensors on the `meta` device are enough. Other devices are accep
 | PyTorch | DSL | Condition |
 | --- | --- | --- |
 | `@`, `matmul`, `mm`, `bmm` | `matmul`, or `einsum` above rank 4 or when one operand has fewer batch axes | Ranks of at least 2. A batch axis of extent 1 is not repeated: expand it first |
-| `scaled_dot_product_attention` | `permute_dims`, `matmul`, `multiply`, `softmax`, `matmul` | As many values as keys. No mask, `is_causal`, dropout or `enable_gqa` |
+| `scaled_dot_product_attention` | `permute_dims`, `matmul`, `multiply`, `softmax`, `matmul` | As many values as keys. No mask, dropout or `enable_gqa` |
+| The same with `is_causal=True` | `scaled_dot_product_attention` | Equal batch axes: expand them first. A `scale` is left out |
 | `nn.Dropout` and its variants, in eval mode or with `p=0` | nothing | Dropout that is on is random and is rejected |
 | `relu`, `gelu`, `silu`, `sigmoid`, `tanh`, `exp`, `log`, `sqrt`, `rsqrt`, `abs`, `-x` | the same names, `negative` | |
 | `**`, `pow` | `pow` | |
@@ -114,10 +115,19 @@ A bias makes `nn.Linear` two operations. The result before the bias is then an i
 TileCone shows and counts, and an `OPERATION_SPLIT` notice and a comment on the bias's line name it. The
 DSL's `linear` takes an input of rank 2 or 3, so for other ranks the product is written as an `einsum`.
 
-`scaled_dot_product_attention` is written as its documented definition. PyTorch may run it as one kernel that
-never writes those intermediates, which the `OPERATION_SPLIT` notice and the comment on its last line say. A
-mask is rejected, because it removes dependencies: TileCone's `softmax` would report whole rows, and mark them
-exact.
+Without a mask, `scaled_dot_product_attention` is written as its documented definition. PyTorch may run it as one kernel that
+never writes those intermediates, which the `OPERATION_SPLIT` notice and the comment on its last line say.
+
+With `is_causal=True` it is one operation in the DSL too, so that a tile needs the keys and values up to its last
+row and no more. Its scores are then computed inside it, and TileCone neither shows nor counts them. An
+`INTERMEDIATE_NOT_COUNTED` notice and a comment say so.
+
+Other masks remove dependencies too, and TileCone's `softmax` would report whole rows and mark them exact. So an
+`attn_mask` is rejected, and so are `tril`, `triu` and `masked_fill`. Use `is_causal=True` for a causal one. **A mask
+that you add to scores yourself is not recognised**: it is an ordinary tensor to the exporter, and whole rows are
+reported. `nn.MultiheadAttention` with `need_weights=False` and `nn.TransformerEncoderLayer` take
+`is_causal=True` together with the mask, which PyTorch then does not read. The encoder layer has to be captured with
+gradients enabled, as without them PyTorch replaces it by one kernel that is rejected.
 
 TileCone assumes that inputs and parameters are stored in row-major order. One that is not, such as a
 transposed tensor, gets a `NOT_ROW_MAJOR` notice and a comment. A `reshape` of it may copy in PyTorch where TileCone sees a
@@ -127,7 +137,7 @@ Limits: 64 operations, 128 operands, rank 8, and 2^53 - 1 bytes in any one tenso
 limit. Two different tensors must not share memory.
 
 Anything else raises `ExportError`, whose `diagnostics` list each problem with a stable `code`. There is
-no partial program. Masks, `is_causal` and convolutions are not supported.
+no partial program. Attention masks other than `is_causal=True` and convolutions are not supported.
 
 A function that writes Python state outliving the call, such as a counter, is rejected. One that only
 reads such state, for example a flag, is captured along the branch it took.

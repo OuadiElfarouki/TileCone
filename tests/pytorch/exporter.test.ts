@@ -51,7 +51,7 @@ function demand(source: string, tile: string) {
 }
 
 describe("programs exported from PyTorch", () => {
-  it("has the fixtures", () => expect(names).toEqual(["arithmetic", "attention", "biased_mlp", "block", "broadcasting", "decode", "every_reduction", "gemm", "library_attention", "library_encoder", "mlp", "multi_head", "names", "norm_two_axes", "normalized", "packed_chunk", "packed_split", "packed_unbind", "pointwise", "projection", "reductions", "rotary", "rotary_interleaved", "shared_batch", "shared_operand", "slices", "swiglu", "transposed", "views", "written_rms"]));
+  it("has the fixtures", () => expect(names).toEqual(["arithmetic", "attention", "biased_mlp", "block", "broadcasting", "causal_attention", "causal_block", "decode", "every_reduction", "gemm", "library_attention", "library_encoder", "mlp", "multi_head", "names", "norm_two_axes", "normalized", "packed_chunk", "packed_split", "packed_unbind", "pointwise", "projection", "reductions", "rotary", "rotary_interleaved", "shared_batch", "shared_operand", "slices", "swiglu", "transposed", "views", "written_rms"]));
 
   it.each(names)("%s compiles to the captured graph", (name) => {
     const { source, expected } = load(name);
