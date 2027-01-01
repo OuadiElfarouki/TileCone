@@ -1,0 +1,5 @@
+# Captured from one PyTorch call. Shapes and Python branches are those of that call.
+q = Tensor(2, 2, 4, 4, dtype=float32)
+k = Tensor(2, 2, 5, 4, dtype=float32)
+v = Tensor(2, 2, 5, 6, dtype=float32)
+scaled_dot_product_attention_1 = scaled_dot_product_attention(q, k, v, is_causal=true)  # its scores, [2, 2, 4, 5] with the masked ones, are computed inside it, and TileCone neither shows nor counts them

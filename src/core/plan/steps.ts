@@ -116,6 +116,29 @@ function findContraction(
   }
 }
 
+/** A tiled tensor and every tensor its tasks compute on the way to it. */
+export function computedInTasks(plan: TilePlan, tensorId: string): string[] {
+  const seen = new Set([tensorId]);
+  for (const id of seen)
+    for (const input of producerNode(plan.graph, id)!.inputs) if (isComputedInTask(plan, input)) seen.add(input);
+  return [...seen];
+}
+
+/** The same for one task, which may need nothing of some of them. */
+export function computedInTask(plan: TilePlan, task: TaskRef): string[] {
+  const { tensors } = taskDemand(plan, task);
+  return computedInTasks(plan, task.tensorId).filter((id) => tensors.get(id)?.region.boxes.length);
+}
+
+/** What a kernel holds to compute these tensors that no figure counts (`OpSpec.holdsInside`), in words. */
+export function heldUncounted(graph: ResolvedGraph, tensorIds: readonly string[]): string {
+  const held = tensorIds.flatMap((id) => {
+    const node = producerNode(graph, id);
+    return (node && nodeContext(graph, node.id).spec.holdsInside) ?? [];
+  });
+  return [...new Set(held)].join(" and ");
+}
+
 /**
  * The steps one reduced axis of `extent` takes in chunks of `chunk`. An empty
  * reduced axis sums nothing, in one empty step: a chunk can only be declared

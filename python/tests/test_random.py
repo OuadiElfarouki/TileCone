@@ -57,6 +57,7 @@ FAULTS = {
                                 lambda node, **a: inside(attention(**a), "softmax", attribute="axis=0")),
     "no scale in attention": ("aten.scaled_dot_product_attention.default",
                               lambda node, **a: attention(**{**a, "scale": 1.0 if a["scale"] is None else a["scale"]})),
+    "no mask in attention": ("aten.scaled_dot_product_attention.default", lambda node, **a: attention(**{**a, "is_causal": False})),
     "wrong order in cat": ("aten.cat.default", lambda node, tensors, dim: cat(node, tensors[::-1], dim)),
     "first part of a split": ("aten.split.Tensor", lambda node, self, dim, **_:
                               replace(call := part(node, self, dim), attribute=re.sub(r"\d+:(\d+)", lambda m: "0:" + str(call.shape[dim]), call.attribute))),

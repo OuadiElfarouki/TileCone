@@ -25,7 +25,10 @@ import { DEFAULT_PLAN_LIMITS } from "../../../src/core/plan/limits";
 import { PlanError } from "../../../src/core/plan/tile-family";
 import {
   budgetVerdict,
+  computedInTask,
+  computedInTasks,
   familyPayload,
+  heldUncounted,
   payloadOf,
   checkStepDeclaration,
   checkSteps,
@@ -452,6 +455,26 @@ C = matmul(A, B)
 });
 
 describe("tensors without steps", () => {
+  const scores = "the scores of causal attention";
+  it("names what a task holds that no figure counts, also from an operation fused into it", () => {
+    const { resolved } = compileDSL("X = Tensor(8, 4)\nW = Parameter(4, 4)\nA = scaled_dot_product_attention(X, X, X, is_causal=true)\nY = linear(A, W)\nZ = relu(Y)\n");
+    const held = (plan: TilePlan, id: string) => heldUncounted(resolved, computedInTasks(plan, id));
+    const fused = tilePlan(resolved, { Z: [2, 4] }), split = tilePlan(resolved, { A: [2, 4], Z: [2, 4] });
+    expect(held(fused, "Z")).toBe(scores);
+    expect(held(split, "A")).toBe(scores);
+    expect(held(split, "Z")).toBe("");
+    // The contraction's step needs the attention behind it.
+    const steps = taskSteps(fused, { tensorId: "Z", coord: [0, 0] }) as TaskSteps;
+    expect(heldUncounted(resolved, stepOf(fused, steps, 0).needs.map((need) => need.tensorId))).toBe(scores);
+  });
+
+  it("leaves out of one task what only the others hold", () => {
+    const graph = graphOf("X = Tensor(8, 4)\nA = scaled_dot_product_attention(X, X, X, is_causal=true)\nZ = concat([A, X], axis=0)\n");
+    const plan = tilePlan(graph, { Z: [8, 4] });
+    const held = (row: number) => heldUncounted(graph, computedInTask(plan, { tensorId: "Z", coord: [row, 0] }));
+    expect([held(0), held(1)]).toEqual([scores, ""]);
+  });
+
   it("names the operation that is not a contraction", () => {
     const g = graphOf(`X = Tensor(4, 6, dtype=float16)
 P = softmax(X, axis=-1)

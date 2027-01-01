@@ -118,6 +118,9 @@ export const OP_FIXTURES: OpFixture[] = [
     { fn: "sum", axes: [0, 2], keepdim: false },
     "two non-adjacent axes without keepdim: the hardest output-index remapping"
   ),
+  one("scaled_dot_product_attention", { Q: f([2, 4, 3]), K: f([2, 4, 3]), V: f([2, 4, 2]) }, ["Q", "K", "V"], ["Y"], { is_causal: true }),
+  one("scaled_dot_product_attention", { Q: f([3, 2]), K: f([5, 2]), V: f([5, 3]) }, ["Q", "K", "V"], ["Y"], { is_causal: true }, "more keys than rows: no row sees the last"),
+  one("scaled_dot_product_attention", { Q: f([5, 2]), K: f([3, 2]), V: f([3, 3]) }, ["Q", "K", "V"], ["Y"], { is_causal: true }, "more rows than keys: the last rows see them all"),
   one("softmax", { X: f([3, 5, 2]) }, ["X"], ["Y"], { axis: 1 }, "a middle axis, not the last"),
   one(
     "normalize",

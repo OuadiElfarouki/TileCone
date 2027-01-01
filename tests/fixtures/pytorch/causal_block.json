@@ -1,0 +1,567 @@
+{
+  "inputs": [
+    {
+      "name": "x",
+      "role": "input",
+      "shape": [
+        2,
+        16,
+        64
+      ],
+      "dtype": "float32"
+    },
+    {
+      "name": "ln_1_weight",
+      "role": "parameter",
+      "shape": [
+        64
+      ],
+      "dtype": "float32"
+    },
+    {
+      "name": "ln_1_bias",
+      "role": "parameter",
+      "shape": [
+        64
+      ],
+      "dtype": "float32"
+    },
+    {
+      "name": "attn_qkv_weight",
+      "role": "parameter",
+      "shape": [
+        192,
+        64
+      ],
+      "dtype": "float32"
+    },
+    {
+      "name": "attn_qkv_bias",
+      "role": "parameter",
+      "shape": [
+        192
+      ],
+      "dtype": "float32"
+    },
+    {
+      "name": "attn_proj_weight",
+      "role": "parameter",
+      "shape": [
+        64,
+        64
+      ],
+      "dtype": "float32"
+    },
+    {
+      "name": "attn_proj_bias",
+      "role": "parameter",
+      "shape": [
+        64
+      ],
+      "dtype": "float32"
+    },
+    {
+      "name": "ln_2_weight",
+      "role": "parameter",
+      "shape": [
+        64
+      ],
+      "dtype": "float32"
+    },
+    {
+      "name": "ln_2_bias",
+      "role": "parameter",
+      "shape": [
+        64
+      ],
+      "dtype": "float32"
+    },
+    {
+      "name": "mlp_fc_weight",
+      "role": "parameter",
+      "shape": [
+        256,
+        64
+      ],
+      "dtype": "float32"
+    },
+    {
+      "name": "mlp_fc_bias",
+      "role": "parameter",
+      "shape": [
+        256
+      ],
+      "dtype": "float32"
+    },
+    {
+      "name": "mlp_proj_weight",
+      "role": "parameter",
+      "shape": [
+        64,
+        256
+      ],
+      "dtype": "float32"
+    },
+    {
+      "name": "mlp_proj_bias",
+      "role": "parameter",
+      "shape": [
+        64
+      ],
+      "dtype": "float32"
+    }
+  ],
+  "operations": [
+    {
+      "name": "layer_norm_1",
+      "function": "layer_norm",
+      "operands": [
+        "x",
+        "ln_1_weight",
+        "ln_1_bias"
+      ],
+      "shape": [
+        2,
+        16,
+        64
+      ],
+      "dtype": "float32",
+      "line": 16
+    },
+    {
+      "name": "linear_1",
+      "function": "linear",
+      "operands": [
+        "layer_norm_1",
+        "attn_qkv_weight"
+      ],
+      "shape": [
+        2,
+        16,
+        192
+      ],
+      "dtype": "float32",
+      "line": 17
+    },
+    {
+      "name": "add_1",
+      "function": "add",
+      "operands": [
+        "linear_1",
+        "attn_qkv_bias"
+      ],
+      "shape": [
+        2,
+        16,
+        192
+      ],
+      "dtype": "float32",
+      "line": 18
+    },
+    {
+      "name": "slice_1",
+      "function": "slice",
+      "operands": [
+        "add_1"
+      ],
+      "shape": [
+        2,
+        16,
+        64
+      ],
+      "dtype": "float32",
+      "line": 19
+    },
+    {
+      "name": "slice_2",
+      "function": "slice",
+      "operands": [
+        "add_1"
+      ],
+      "shape": [
+        2,
+        16,
+        64
+      ],
+      "dtype": "float32",
+      "line": 20
+    },
+    {
+      "name": "slice_3",
+      "function": "slice",
+      "operands": [
+        "add_1"
+      ],
+      "shape": [
+        2,
+        16,
+        64
+      ],
+      "dtype": "float32",
+      "line": 21
+    },
+    {
+      "name": "reshape_1",
+      "function": "reshape",
+      "operands": [
+        "slice_1"
+      ],
+      "shape": [
+        2,
+        16,
+        4,
+        16
+      ],
+      "dtype": "float32",
+      "line": 22
+    },
+    {
+      "name": "permute_dims_1",
+      "function": "permute_dims",
+      "operands": [
+        "reshape_1"
+      ],
+      "shape": [
+        2,
+        4,
+        16,
+        16
+      ],
+      "dtype": "float32",
+      "line": 23
+    },
+    {
+      "name": "reshape_2",
+      "function": "reshape",
+      "operands": [
+        "slice_2"
+      ],
+      "shape": [
+        2,
+        16,
+        4,
+        16
+      ],
+      "dtype": "float32",
+      "line": 24
+    },
+    {
+      "name": "permute_dims_2",
+      "function": "permute_dims",
+      "operands": [
+        "reshape_2"
+      ],
+      "shape": [
+        2,
+        4,
+        16,
+        16
+      ],
+      "dtype": "float32",
+      "line": 25
+    },
+    {
+      "name": "reshape_3",
+      "function": "reshape",
+      "operands": [
+        "slice_3"
+      ],
+      "shape": [
+        2,
+        16,
+        4,
+        16
+      ],
+      "dtype": "float32",
+      "line": 26
+    },
+    {
+      "name": "permute_dims_3",
+      "function": "permute_dims",
+      "operands": [
+        "reshape_3"
+      ],
+      "shape": [
+        2,
+        4,
+        16,
+        16
+      ],
+      "dtype": "float32",
+      "line": 27
+    },
+    {
+      "name": "scaled_dot_product_attention_1",
+      "function": "scaled_dot_product_attention",
+      "operands": [
+        "permute_dims_1",
+        "permute_dims_2",
+        "permute_dims_3"
+      ],
+      "shape": [
+        2,
+        4,
+        16,
+        16
+      ],
+      "dtype": "float32",
+      "line": 28
+    },
+    {
+      "name": "permute_dims_4",
+      "function": "permute_dims",
+      "operands": [
+        "scaled_dot_product_attention_1"
+      ],
+      "shape": [
+        2,
+        16,
+        4,
+        16
+      ],
+      "dtype": "float32",
+      "line": 29
+    },
+    {
+      "name": "reshape_4",
+      "function": "reshape",
+      "operands": [
+        "permute_dims_4"
+      ],
+      "shape": [
+        2,
+        16,
+        64
+      ],
+      "dtype": "float32",
+      "line": 30
+    },
+    {
+      "name": "linear_2",
+      "function": "linear",
+      "operands": [
+        "reshape_4",
+        "attn_proj_weight"
+      ],
+      "shape": [
+        2,
+        16,
+        64
+      ],
+      "dtype": "float32",
+      "line": 31
+    },
+    {
+      "name": "add_2",
+      "function": "add",
+      "operands": [
+        "linear_2",
+        "attn_proj_bias"
+      ],
+      "shape": [
+        2,
+        16,
+        64
+      ],
+      "dtype": "float32",
+      "line": 32
+    },
+    {
+      "name": "add_3",
+      "function": "add",
+      "operands": [
+        "x",
+        "add_2"
+      ],
+      "shape": [
+        2,
+        16,
+        64
+      ],
+      "dtype": "float32",
+      "line": 33
+    },
+    {
+      "name": "layer_norm_2",
+      "function": "layer_norm",
+      "operands": [
+        "add_3",
+        "ln_2_weight",
+        "ln_2_bias"
+      ],
+      "shape": [
+        2,
+        16,
+        64
+      ],
+      "dtype": "float32",
+      "line": 34
+    },
+    {
+      "name": "linear_3",
+      "function": "linear",
+      "operands": [
+        "layer_norm_2",
+        "mlp_fc_weight"
+      ],
+      "shape": [
+        2,
+        16,
+        256
+      ],
+      "dtype": "float32",
+      "line": 35
+    },
+    {
+      "name": "add_4",
+      "function": "add",
+      "operands": [
+        "linear_3",
+        "mlp_fc_bias"
+      ],
+      "shape": [
+        2,
+        16,
+        256
+      ],
+      "dtype": "float32",
+      "line": 36
+    },
+    {
+      "name": "gelu_1",
+      "function": "gelu",
+      "operands": [
+        "add_4"
+      ],
+      "shape": [
+        2,
+        16,
+        256
+      ],
+      "dtype": "float32",
+      "line": 37
+    },
+    {
+      "name": "linear_4",
+      "function": "linear",
+      "operands": [
+        "gelu_1",
+        "mlp_proj_weight"
+      ],
+      "shape": [
+        2,
+        16,
+        64
+      ],
+      "dtype": "float32",
+      "line": 38
+    },
+    {
+      "name": "add_5",
+      "function": "add",
+      "operands": [
+        "linear_4",
+        "mlp_proj_bias"
+      ],
+      "shape": [
+        2,
+        16,
+        64
+      ],
+      "dtype": "float32",
+      "line": 39
+    },
+    {
+      "name": "add_6",
+      "function": "add",
+      "operands": [
+        "add_3",
+        "add_5"
+      ],
+      "shape": [
+        2,
+        16,
+        64
+      ],
+      "dtype": "float32",
+      "line": 40
+    }
+  ],
+  "output": "add_6",
+  "groups": [
+    {
+      "name": "attn",
+      "operations": [
+        "linear_1",
+        "add_1",
+        "slice_1",
+        "slice_2",
+        "slice_3",
+        "reshape_1",
+        "permute_dims_1",
+        "reshape_2",
+        "permute_dims_2",
+        "reshape_3",
+        "permute_dims_3",
+        "scaled_dot_product_attention_1",
+        "permute_dims_4",
+        "reshape_4",
+        "linear_2",
+        "add_2"
+      ]
+    },
+    {
+      "name": "mlp",
+      "operations": [
+        "linear_3",
+        "add_4",
+        "gelu_1",
+        "linear_4",
+        "add_5"
+      ]
+    }
+  ],
+  "tiles": {
+    "1:2,0:4,0:16": {
+      "x": [
+        "1:2,0:4,0:64"
+      ],
+      "mlp_proj_weight": [
+        "0:16,0:256"
+      ],
+      "mlp_proj_bias": [
+        "0:16"
+      ],
+      "mlp_fc_weight": [
+        "0:256,0:64"
+      ],
+      "mlp_fc_bias": [
+        "0:256"
+      ],
+      "attn_qkv_weight": [
+        "0:192,0:64"
+      ],
+      "attn_qkv_bias": [
+        "0:192"
+      ],
+      "attn_proj_weight": [
+        "0:64,0:64"
+      ],
+      "attn_proj_bias": [
+        "0:64"
+      ],
+      "ln_1_weight": [
+        "0:64"
+      ],
+      "ln_1_bias": [
+        "0:64"
+      ],
+      "ln_2_weight": [
+        "0:64"
+      ],
+      "ln_2_bias": [
+        "0:64"
+      ]
+    }
+  }
+}

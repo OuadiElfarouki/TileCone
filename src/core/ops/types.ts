@@ -298,6 +298,13 @@ interface OpSpecHooks {
   unknownWork?: boolean;
 
   /**
+   * What the operation computes inside itself that a kernel holds and that is no tensor of
+   * the graph, in words that follow "without": `the scores of causal attention`. No figure
+   * of bytes has it, and the surfaces that state a task's memory say so.
+   */
+  holdsInside?: string;
+
+  /**
    * How the output's storage relates to the input's. A `Layout` says the output
    * can be a view over the input's buffer, and which layout it has; `"copy"` says
    * it cannot be given the input's layout (a reshape of transposed data), so the

@@ -253,9 +253,15 @@ def batched_product(d):
 def attention(d):
     query = d.pick(range(2, 5))
     *batch, _, width = d.shape(query)
+    causal = d.r.random() < 0.4
     if d.r.random() < 0.3:
         key = value = query
         form = "one tensor"
+    elif causal:
+        # The DSL's operation takes equal batch axes. The mask starts at the first row and key, however many there are.
+        length = d.r.choice([1, 2, 3, 4])
+        key, value = d.new([*batch, length, width]), d.new([*batch, length, d.r.choice([1, 2, 3])])
+        form = f"batch axes {len(batch)}"
     else:
         # Any of the three may lack batch axes that another has.
         longest = [*(d.r.choice([1, 2]) for _ in range(d.r.randint(0, 2 - len(batch)))), *batch]
@@ -267,9 +273,11 @@ def attention(d):
 
     def reads(q, k, v):
         scores = q @ k.mT
-        return (scores + scores.sum(-1, keepdim=True)) @ v
+        seen = torch.ones_like(scores).tril() if causal else 1
+        return ((scores * seen + (scores * seen).sum(-1, keepdim=True)) * seen) @ v
 
-    return Step(lambda q, k, v: F.scaled_dot_product_attention(q, k, v, scale=scale), reads, (query, key, value), (form, f"scale {scale}"))
+    return Step(lambda q, k, v: F.scaled_dot_product_attention(q, k, v, scale=scale, is_causal=causal), reads, (query, key, value),
+                (f"{form}{', causal' if causal else ''}", f"scale {scale}"))
 
 
 def linear(d):
@@ -613,6 +621,12 @@ def _rms_norm(x, weight=1, *, axis, eps):
     return x / (x.square().mean(_axes(x, axis), True) + eps).sqrt() * weight
 
 
+def _causal_attention(query, key, value, *, is_causal, scale):
+    scores = query @ key.mT * (query.shape[-1] ** -0.5 if scale is None else scale)
+    later = torch.arange(key.shape[-2]) > torch.arange(query.shape[-2])[:, None]
+    return torch.where(later, -math.inf, scores).softmax(-1) @ value
+
+
 #: What each DSL function computes, from its definition and not from the exporter.
 DSL = {
     "true": True,
@@ -629,6 +643,7 @@ DSL = {
     # The operators also take a number on either side.
     "pow": lambda a, b: a ** b, "add": lambda a, b: a + b, "subtract": lambda a, b: a - b,
     "multiply": lambda a, b: a * b, "divide": lambda a, b: a / b, "maximum": torch.maximum, "minimum": torch.minimum,
+    "scaled_dot_product_attention": _causal_attention,
     "softmax": lambda x, axis: x.exp() / x.exp().sum(axis, keepdim=True),
     "layer_norm": _layer_norm, "rms_norm": _rms_norm,
     "sum": _reduction(torch.sum), "mean": _reduction(torch.mean), "prod": _reduction(_prod),
@@ -665,6 +680,9 @@ def evaluate(dsl: str, inputs: list[torch.Tensor]) -> torch.Tensor:
             assert comment, f"{name} does not say that its epsilon is left out"
             eps = None if "default" in comment else float(comment.removeprefix("without eps="))
             scope[function] = functools.partial(DSL[function], eps=eps)
+        elif function == "scaled_dot_product_attention":
+            scale = float(comment.removeprefix("without scale=")) if comment else None
+            scope[function] = functools.partial(DSL[function], scale=scale)
         elif comment:
             scope[function] = functools.partial(DSL[function], approximate=comment.removeprefix("without approximate="))
         names[name] = eval(expression, {"__builtins__": {}}, scope)

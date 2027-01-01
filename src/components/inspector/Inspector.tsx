@@ -49,7 +49,7 @@ const COSTS: { label: string; title?: string; figure: (metrics: AggregateReadout
   { label: "output bytes", figure: (m) => m.outputBytes, format: formatBytes },
   {
     label: "footprint",
-    title: "every byte the cone touches: inputs, intermediates and outputs together, not what is live at one time",
+    title: "every byte of the graph's tensors that the cone touches: inputs, intermediates and outputs together, not what is live at one time",
     figure: footprintOf,
     format: formatBytes,
   },

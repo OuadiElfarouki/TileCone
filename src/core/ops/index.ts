@@ -3,6 +3,7 @@ import { einsumOp, matmulOp, linearOp } from "./einsum";
 import { elementwiseOp } from "./elementwise";
 import { reduceOp } from "./reduce";
 import { softmaxOp } from "./softmax";
+import { attentionOp } from "./attention";
 import { normalizeOp } from "./normalize";
 import {
   transposeOp,
@@ -73,6 +74,7 @@ export function listOps(): OpSpec[] {
   elementwiseOp,
   reduceOp,
   softmaxOp,
+  attentionOp,
   normalizeOp,
   transposeOp,
   sliceOp,

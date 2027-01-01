@@ -109,6 +109,10 @@ def attention(q, k, v):
     return nn.functional.scaled_dot_product_attention(q, k, v)
 
 
+def causal_attention(q, k, v):
+    return nn.functional.scaled_dot_product_attention(q, k, v, is_causal=True)
+
+
 class MultiHead(nn.Module):
     """Self-attention over two heads, written out as in most model code."""
 
@@ -145,14 +149,14 @@ class SwiGLU(nn.Module):
 
 
 class Attention(nn.Module):
-    def __init__(self, width, heads):
+    def __init__(self, width, heads, causal=False):
         super().__init__()
-        self.qkv, self.proj, self.heads = nn.Linear(width, 3 * width), nn.Linear(width, width), heads
+        self.qkv, self.proj, self.heads, self.causal = nn.Linear(width, 3 * width), nn.Linear(width, width), heads, causal
 
     def forward(self, x):
         batch, tokens, width = x.shape
         q, k, v = (t.view(batch, tokens, self.heads, -1).transpose(1, 2) for t in self.qkv(x).chunk(3, -1))
-        y = nn.functional.scaled_dot_product_attention(q, k, v)
+        y = nn.functional.scaled_dot_product_attention(q, k, v, is_causal=self.causal)
         return self.proj(y.transpose(1, 2).reshape(batch, tokens, width))
 
 
@@ -168,9 +172,9 @@ class FeedForward(nn.Module):
 class Block(nn.Module):
     """A pre-norm transformer block, whose submodules become operation groups."""
 
-    def __init__(self, width, heads):
+    def __init__(self, width, heads, causal=False):
         super().__init__()
-        self.ln_1, self.attn = nn.LayerNorm(width), Attention(width, heads)
+        self.ln_1, self.attn = nn.LayerNorm(width), Attention(width, heads, causal)
         self.ln_2, self.mlp = nn.LayerNorm(width), FeedForward(width)
 
     def forward(self, x):
@@ -313,6 +317,16 @@ FIXTURES = {
                                 "attn_qkv_weight": ["0:192,0:64"], "attn_qkv_bias": ["0:192"],
                                 "attn_proj_weight": ["0:64,0:64"], "attn_proj_bias": ["0:64"],
                                 **{f"{n}_{part}": ["0:64"] for n in ("ln_1", "ln_2") for part in ("weight", "bias")}}}),
+    # Rows 1 and 2 see keys 0 to 2, of five. The values only at the tile's columns.
+    "causal_attention": (causal_attention, (torch.ones(2, 2, 4, 4), torch.ones(2, 2, 5, 4), torch.ones(2, 2, 5, 6)),
+                         {"1:2,0:1,1:3,2:4": {"q": ["1:2,0:1,1:3,0:4"], "k": ["1:2,0:1,0:3,0:4"], "v": ["1:2,0:1,0:3,2:4"]}}),
+    # As `block`, but the tile's four tokens need only themselves and the earlier ones, which are none.
+    "causal_block": (Block(64, 4, causal=True).eval(), (torch.ones(2, 16, 64),),
+                     {"1:2,0:4,0:16": {"x": ["1:2,0:4,0:64"], "mlp_proj_weight": ["0:16,0:256"], "mlp_proj_bias": ["0:16"],
+                                       "mlp_fc_weight": ["0:256,0:64"], "mlp_fc_bias": ["0:256"],
+                                       "attn_qkv_weight": ["0:192,0:64"], "attn_qkv_bias": ["0:192"],
+                                       "attn_proj_weight": ["0:64,0:64"], "attn_proj_bias": ["0:64"],
+                                       **{f"{n}_{part}": ["0:64"] for n in ("ln_1", "ln_2") for part in ("weight", "bias")}}}),
     # PyTorch's own modules, called as they usually are. All of the layer but its last product is mixed.
     "library_attention": (nn.MultiheadAttention(4, 2, batch_first=True).eval(), (torch.ones(2, 3, 4),) * 3,
                           {"1:2,0:1,1:3": {"query": ["1:2,0:3,0:4"], "in_proj_weight": ["0:12,0:4"], "in_proj_bias": ["0:12"],

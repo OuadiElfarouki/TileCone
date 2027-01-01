@@ -2,7 +2,7 @@ import React, { useMemo } from "react";
 import type { ResolvedGraph } from "../../core/graph";
 import { tilePlan, type TilePlan } from "../../core/plan/plan";
 import { MACHINE_PRESETS } from "../../core/plan/presets";
-import { stagingOf } from "../../core/plan/steps";
+import { heldUncounted, stagingOf } from "../../core/plan/steps";
 import type { SweepRow } from "../../core/plan/sweep";
 import { fmt, formatBytes, formatFigure } from "../../view/format";
 import { reducedAxisNames } from "../../view/plan-steps";
@@ -55,6 +55,7 @@ export function PlanSweep({ openRequest }: { openRequest?: number }): React.Reac
     }) : []),
     [sweep, resolved]
   );
+  const uncounted = useMemo(() => heldUncounted(resolved, Object.keys(resolved.tensors)), [resolved]);
   const currentRows = useMemo(() => {
     if (rows.length === 0 || !plan) return rows.map(() => false);
     return rows.map(({ row, plan: rowPlan }) => rowIsCurrent(row, plan, rowPlan));
@@ -219,6 +220,9 @@ export function PlanSweep({ openRequest }: { openRequest?: number }): React.Reac
             <p className="hint">{sweepOrderNote(ordering.basis, rows.length, sweep.result.counts.unbeaten)}</p>
           )}
           <p className="hint">{sweepSummary(sweep.result)}.</p>
+          {rows.length > 0 && uncounted && (
+            <p className="hint">A step's bytes are without {uncounted}, which a kernel needs room for too.</p>
+          )}
           {sweepCaveats(sweep.result.counts).map((caveat) => (
             <p className="hint plan-sweep-caveat" key={caveat}>{caveat}</p>
           ))}
