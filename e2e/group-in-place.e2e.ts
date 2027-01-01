@@ -90,7 +90,12 @@ test.describe("with reduced motion", () => {
     await act(page, "toggleOperationGroup", Q[0]);
     await expect(groupNode(page)).toHaveCount(1);
     const foldedPicture = await settled(page);
-    expect(moved(grouped, foldedPicture)).toEqual([]);
+    // Wq, which only the folded group reads, is drawn smaller about its centre.
+    expect(moved(grouped, foldedPicture)).toEqual(["t:Wq"]);
+    const weight = foldedPicture["t:Wq"];
+    expect(weight.height).toBeLessThan(grouped["t:Wq"].height);
+    expect(Math.abs(centre(weight).x - centre(grouped["t:Wq"]).x)).toBeLessThan(1);
+    expect(Math.abs(centre(weight).y - centre(grouped["t:Wq"]).y)).toBeLessThan(1);
     const at = centre(foldedPicture[GROUP]);
     expect(Math.abs(at.x - centre(outline).x)).toBeLessThan(1);
     expect(Math.abs(at.y - centre(outline).y)).toBeLessThan(1);

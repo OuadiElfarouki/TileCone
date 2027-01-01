@@ -42,6 +42,8 @@ const NO_IDS: readonly string[] = [];
 
 function TensorCardView({
   tensor,
+  px,
+  sharedPx,
   renderScale = 1,
   viewScale = 1,
   overviewWidth,
@@ -55,6 +57,9 @@ function TensorCardView({
   onMakeRoom,
 }: {
   tensor: ResolvedTensor;
+  /** Px per element of this card, and the scale most cards share. */
+  px: number;
+  sharedPx: number;
   renderScale?: number;
   viewScale?: number;
   overviewWidth?: number;
@@ -102,7 +107,6 @@ function TensorCardView({
   const menuHint = menuOpens ? "Right-click" : "Under arrange, right-click";
   const axisMode = useStore((s) => s.axisMode);
   const grid = useCanvasGrid();
-  const graphPx = useStore((s) => s.graphPx);
   const planView = useStore((s) => s.inspectorTab === "plan");
   const plan = useStore((s) => s.plan);
   /** The reuse lens, when it is on this card: counts take the place of cones. */
@@ -126,7 +130,7 @@ function TensorCardView({
       : cfg,
     [viewCfgs, tensor.producer, tensor.id, graph, plan, grid, cfg]
   );
-  const geom = useMemo(() => gridGeometry(shape, gestureCfg, display, graphPx), [shape, gestureCfg, display, graphPx]);
+  const geom = useMemo(() => gridGeometry(shape, gestureCfg, display, px), [shape, gestureCfg, display, px]);
   const { rowAxis, colAxis } = viewAxes(shape, cfg);
   const mode = rank > 2 ? hiddenMode(cfg) : "project";
   /** A slice card is a deck: the slices still to come lie behind the one shown. */
@@ -221,7 +225,7 @@ function TensorCardView({
     ...(gridInfo ? [gridInfo] : []),
     ...cardGridMenu(rank > 0, !!ownTile, planView),
     { kind: "separator" as const },
-    ...cardDisplayMenu(shape, cfg, graphPx, movable, resizing, crowded, !!onMakeRoom)];
+    ...cardDisplayMenu(shape, cfg, { card: px, shared: sharedPx }, movable, resizing, crowded, !!onMakeRoom)];
   /* A tensor drawn with the marks offers what the marks do above its own entries:
      it looks part of them, and it is still this tensor. Checking whether the marks
      can form a group walks the graph, and every card drawn with them would repeat it

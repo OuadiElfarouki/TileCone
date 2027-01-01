@@ -29,7 +29,7 @@ function gestures() {
     if (view) views[id] = view;
   }
   const base = layoutArtifact(graph, state.graphPx, views);
-  const scene = buildGraphScene(base, state.nodeOffsets, displayedCards(state.viewCfgs, graph, state.graphPx).sizes);
+  const scene = buildGraphScene(base, state.nodeOffsets, displayedCards(state.viewCfgs, graph, base.scale).sizes);
   let result!: ReturnType<typeof useGraphGestures>;
   function Probe() {
     result = useGraphGestures({ sceneRef: { current: scene }, baseLayoutRef: { current: base },

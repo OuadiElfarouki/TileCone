@@ -14,7 +14,7 @@ const layoutHere = async ({ graph, graphPx, views, arrangement }: LayoutRequest)
 const keyOf = (arrangement: DrawnArrangement | null): string | null =>
   arrangement && JSON.stringify({
     direction: arrangement.direction, folded: arrangement.folded, collapsed: arrangement.collapsed,
-    framed: arrangement.framed ?? [],
+    framed: arrangement.framed ?? [], scale: arrangement.scale,
   });
 
 /** Commit only the current layout request. Keep the previous placement usable

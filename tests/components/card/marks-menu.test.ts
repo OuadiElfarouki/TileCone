@@ -25,7 +25,7 @@ vi.mock("../../../src/state/store", async (original) => {
 const S = () => useStore.getState();
 const render = () => {
   probe.checked.length = 0;
-  renderToStaticMarkup(createElement(TensorCard, { tensor: S().resolved!.tensors.Y, renderScale: 1, viewScale: 1, withMarks: true }));
+  renderToStaticMarkup(createElement(TensorCard, { tensor: S().resolved!.tensors.Y, px: 4, sharedPx: 4, renderScale: 1, viewScale: 1, withMarks: true }));
   return { checked: probe.checked, entries: probe.entries };
 };
 

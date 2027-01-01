@@ -1,17 +1,18 @@
 import { nodeKey, sameFolds, type BaseGraphLayout } from "../../view/graph/graph-scene";
 import { keptMoves, layoutDisplaced, NodeOffset, NodeOffsets, subtractOffsets } from "../../view/graph/node-layout";
 import { graphIsInteractive, idRecord, layoutMovable, MAX_NODE_OFFSET, PANEL_COLLAPSE_AT, PANEL_MAX, PANEL_MIN } from "../../view/workspace";
-import { cardCanResize, tensorCardSize } from "../../view/tensor/card-size";
+import { cardPxIn, cardResizable } from "../../view/tensor/drawing-scale";
+import { tensorCardSize } from "../../view/tensor/card-size";
 import { roomForNode } from "../../view/graph/carry-placement";
 import { MAX_CARD_SCALE, MIN_CARD_SCALE } from "../../view/tensor/tensor-view";
 import { cardScalesOf, recordWorkspace } from "../history";
 import { GetState, SetState, State } from "../types";
 
-/** Every tensor card's footprint under `viewCfgs`, by node key. */
-function cardSizes(state: State, viewCfgs: State["viewCfgs"]): Record<string, { w: number; h: number }> {
+/** Every tensor card's footprint under `viewCfgs` in `layout`, by node key. */
+function cardSizes(state: State, viewCfgs: State["viewCfgs"], layout: BaseGraphLayout): Record<string, { w: number; h: number }> {
   const tensors = state.resolved ? Object.values(state.resolved.tensors) : [];
   return Object.fromEntries(tensors.map((tensor) =>
-    [nodeKey("tensor", tensor.id), tensorCardSize(tensor, state.graphPx, viewCfgs[tensor.id])]));
+    [nodeKey("tensor", tensor.id), tensorCardSize(tensor, cardPxIn(layout.scale, tensor.id), viewCfgs[tensor.id])]));
 }
 
 const sameOffsets = (a: Readonly<NodeOffsets>, b: Readonly<NodeOffsets>): boolean =>
@@ -41,7 +42,7 @@ function cardGeometry(
       Math.abs(offset.dx) > MAX_NODE_OFFSET || Math.abs(offset.dy) > MAX_NODE_OFFSET) return null;
   const nextScale = Math.abs(scale - 1) < 1e-8 ? 1 : scale;
   // A reset can still clear a legacy scale on a now-fixed view.
-  if (nextScale !== 1 && !cardCanResize(shape, cfg, state.graphPx)) return null;
+  if (nextScale !== 1 && !cardResizable(state, id, cfg)) return null;
   const key = nodeKey("tensor", id), before = state.nodeOffsets[key] ?? { dx: 0, dy: 0 };
   const dx = Math.abs(offset.dx) < 1e-6 ? 0 : offset.dx;
   const dy = Math.abs(offset.dy) < 1e-6 ? 0 : offset.dy;
@@ -59,7 +60,7 @@ function cardGeometry(
   if (room) {
     // Placed again from where the gesture began, not from the last frame, so
     // the neighbours follow the card's size both ways rather than drifting.
-    const placed = idRecord(roomForNode(room.layout.nodes, nodeOffsets, key, cardSizes(state, viewCfgs)));
+    const placed = idRecord(roomForNode(room.layout.nodes, nodeOffsets, key, cardSizes(state, viewCfgs, room.layout)));
     if (offsetsInBounds(placed)) nodeOffsets = placed;
     if (!scaleChanged && sameOffsets(nodeOffsets, state.nodeOffsets)) return null;
   }
@@ -93,7 +94,7 @@ export const layoutActions = (set: SetState, get: GetState): Pick<
     const state = get();
     const shape = id === null ? undefined : state.resolved?.tensors[id]?.resolved;
     if (id !== null && (!graphIsInteractive(state) || !layoutMovable(state.inspectorTab) || !shape ||
-      !cardCanResize(shape, state.viewCfgs[id], state.graphPx))) return;
+      !cardResizable(state, id, state.viewCfgs[id]))) return;
     set({ resizingTensor: id, ...(id !== null ? { canvasTool: "arrange" as const, preview: null } : {}) });
   },
 
@@ -121,7 +122,7 @@ export const layoutActions = (set: SetState, get: GetState): Pick<
   makeRoomForCard: (id, layout) => {
     const state = get(), resolved = state.resolved;
     if (!resolved?.tensors[id] || !graphIsInteractive(state) || !layoutMovable(state.inspectorTab) || state.dragging) return;
-    const nodeOffsets = roomForNode(layout.nodes, state.nodeOffsets, nodeKey("tensor", id), cardSizes(state, state.viewCfgs));
+    const nodeOffsets = roomForNode(layout.nodes, state.nodeOffsets, nodeKey("tensor", id), cardSizes(state, state.viewCfgs, layout));
     if (!offsetsInBounds(nodeOffsets) || sameOffsets(nodeOffsets, state.nodeOffsets)) return;
     set({ nodeOffsets, workspaceHistory: recordWorkspace(state), preview: null, resizingTensor: null });
   },

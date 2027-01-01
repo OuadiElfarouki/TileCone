@@ -63,7 +63,8 @@ export function viewTags(
  * chosen pair of axes - `[B, S, H, D]` shown as `S x D` can be many times the
  * plane the graph was scaled for - and an unfolded one, which draws a plane per
  * hidden index. Both shrink to a size budget. Manual resizing multiplies that
- * fitted scale. A card off the graph's scale states its ratio in its menu.
+ * fitted scale. A weight that only folded groups read comes with a smaller `graphPx`
+ * (`drawingScale`). A card off the graph's scale states its ratio in its menu.
  */
 export function cardScaleFor(
   shape: readonly number[],
@@ -84,10 +85,12 @@ export function cardScaleFor(
 export function scaleRatioLabel(
   shape: readonly number[],
   cfg: Pick<ViewCfg, "axes" | "unfold" | "scale"> | undefined,
-  graphPx: number
+  /** The scale the card is drawn at, and the one it is compared with. */
+  cardPx: number,
+  sharedPx: number
 ): string | null {
-  const applied = cfg?.scale !== undefined && !cardCanResize(shape, cfg, graphPx) ? { ...cfg, scale: undefined } : cfg;
-  const ratio = cardScaleFor(shape, applied, graphPx) / graphPx;
+  const applied = cfg?.scale !== undefined && !cardCanResize(shape, cfg, cardPx) ? { ...cfg, scale: undefined } : cfg;
+  const ratio = cardScaleFor(shape, applied, cardPx) / sharedPx;
   const shown = Number((ratio >= 1 ? ratio : 1 / ratio).toPrecision(3));
   return shown === 1 ? null : `${ratio >= 1 ? "×" : "÷"}${shown}`;
 }

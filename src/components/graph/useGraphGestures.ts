@@ -8,6 +8,7 @@ import {
   type BaseGraphLayout, type GraphScene, type GroupFrame, type PlacedGraphNode, nodeKey, readNodeKey,
 } from "../../view/graph/graph-scene";
 import { unitMark } from "../../view/operation-marks";
+import { cardPxIn } from "../../view/tensor/drawing-scale";
 import { canvasSize, cardCanResize, tensorCardSize } from "../../view/tensor/card-size";
 import { resizeScale, type ResizeCorner } from "../../view/tensor/resize";
 import type { NodeOffset, NodeOffsets } from "../../view/graph/node-layout";
@@ -314,17 +315,17 @@ export function useGraphGestures({ sceneRef, baseLayoutRef, tfRef, movedRef, int
     const placed = sceneRef.current?.nodes.find((node) => node.kind === "tensor" && node.id === id);
     const layout = baseLayoutRef.current;
     if (!tensor || !placed || !layout || !graphIsInteractive(state) || state.resizingTensor !== id) return null;
-    const key = nodeKey("tensor", id), cfg = state.viewCfgs[id];
-    if (!cardCanResize(tensor.resolved, cfg, state.graphPx)) return null;
+    const key = nodeKey("tensor", id), cfg = state.viewCfgs[id], px = cardPxIn(layout.scale, id);
+    if (!cardCanResize(tensor.resolved, cfg, px)) return null;
     const fromScale = cfg.scale ?? 1;
     const measure = (scale: number): Rect => {
-      const size = tensorCardSize(tensor, state.graphPx, { ...cfg, scale });
+      const size = tensorCardSize(tensor, px, { ...cfg, scale });
       return { ...size, x: placed.x, y: placed.y + (corner === "top" ? placed.h - size.h : 0) };
     };
     return {
       placed, fromScale, beforeScale: cfg.scale ?? 1, beforeOffset: state.nodeOffsets[key] ?? { dx: 0, dy: 0 },
       beforeOffsets: state.nodeOffsets, layout,
-      canvas: canvasSize(tensor.resolved, { ...cfg, scale: fromScale }, state.graphPx), measure,
+      canvas: canvasSize(tensor.resolved, { ...cfg, scale: fromScale }, px), measure,
     };
   }, [baseLayoutRef, sceneRef]);
 

@@ -12,7 +12,7 @@ const SOURCE = "X = Tensor(8, 16, dtype=float32)\nY = relu(X)\n";
 const S = () => useStore.getState();
 /** The placed graph as the canvas sees it: layout, offsets, and resized cards. */
 const sceneOf = (base: BaseGraphLayout) =>
-  buildGraphScene(base, S().nodeOffsets, displayedCards(S().viewCfgs, S().resolved!, S().graphPx).sizes).nodes;
+  buildGraphScene(base, S().nodeOffsets, displayedCards(S().viewCfgs, S().resolved!, base.scale).sizes).nodes;
 const overlapping = (nodes: { x: number; y: number; w: number; h: number }[]) => nodes.some((a, i) =>
   nodes.some((b, j) => i < j && Math.min(a.x + a.w, b.x + b.w) > Math.max(a.x, b.x) && Math.min(a.y + a.h, b.y + b.h) > Math.max(a.y, b.y)));
 /** The structural layout the canvas would place this build with. */
@@ -81,7 +81,7 @@ describe("card resize workspace edits", () => {
     expect(seen).toHaveLength(1);
     expect(S().nodeOffsets["t:X"]).toEqual(before.nodeOffsets["t:X"]);
     expect(S().selection).toBe(before.selection); expect(S().backwardRes).toBe(before.backwardRes);
-    expect(displayedCards(S().viewCfgs, S().resolved!, S().graphPx).scales).toMatchObject({ "t:X": 4, "t:Y": 1.5 });
+    expect(displayedCards(S().viewCfgs, S().resolved!, { px: S().graphPx, small: {} }).scales).toMatchObject({ "t:X": 4, "t:Y": 1.5 });
     expect(overlapping(sceneOf(base))).toBe(false);
     expect(S().workspaceHistory).toHaveLength(before.workspaceHistory.length + 1);
     S().makeRoomForCard("X", base);
@@ -158,7 +158,7 @@ describe("card resize workspace edits", () => {
     expect(roomy()).toBe(true);
     S().applyDSL(SOURCE.replace("8, 16", "8, 64"));
     expect(S().viewCfgs.X.scale).toBe(3);
-    expect(displayedCards(S().viewCfgs, S().resolved!, S().graphPx).scales["t:X"]).toBe(3);
+    expect(displayedCards(S().viewCfgs, S().resolved!, { px: S().graphPx, small: {} }).scales["t:X"]).toBe(3);
     // The room made for it is the reader's arrangement, which the rebuild keeps.
     expect(roomy()).toBe(true);
     S().resetNodeLayout();

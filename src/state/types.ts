@@ -301,10 +301,9 @@ export type State = {
   replaySliceOnly: boolean;
 
   viewCfgs: Record<string, ViewCfg>;
-  /** Px per element for every card in this graph. A property of the resolved
-   * graph, not of the view: derived once at load, so equal dimensions render at
-   * equal lengths and no card resizes as a side effect of a view setting.
-   * View controls never recompute this value. */
+  /** Px per element for this graph with every tensor drawn, derived once at load. Cards
+   * are drawn at the scale of their layout, which is at most this and follows from it
+   * and from what is folded (`drawingScale`), never from a selection or a view setting. */
   graphPx: number;
   /** The canvas grid: a tile extent in elements for every axis without a tile
    * of its tensor's own, or null to size each axis by its length (`axisTile`). */

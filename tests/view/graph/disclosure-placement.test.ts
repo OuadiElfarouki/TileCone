@@ -2,11 +2,14 @@ import { describe, expect, it } from "vitest";
 import { EXAMPLES } from "../../../src/examples/index";
 import { compileDSL } from "../../../src/parse/compiler";
 import {
-  createdInPlace, foldedInPlace, groupMemberKeys, keptInPlace, makeRoom, placeGroupEdit, unfoldedInPlace,
+  clearOfGrown, createdInPlace, foldedInPlace, groupMemberKeys, keptInPlace, makeRoom, placeGroupEdit, unfoldedInPlace,
 } from "../../../src/view/graph/disclosure-placement";
-import { frameConflicts } from "../../../src/view/graph/frames";
-import { NODE_GAP } from "../../../src/view/graph/graph-geometry";
-import { buildGraphScene, nodeKey, type BaseGraphLayout } from "../../../src/view/graph/graph-scene";
+import { frameBounds, frameConflicts, frameRect } from "../../../src/view/graph/frames";
+import { NODE_GAP, rectsOverlap, type Rect } from "../../../src/view/graph/graph-geometry";
+import { buildGraphScene, nodeKey, type BaseGraphLayout, type PlacedGraphNode } from "../../../src/view/graph/graph-scene";
+import type { NodeOffsets } from "../../../src/view/graph/node-layout";
+import { planesOf } from "../../../src/view/tensor/seeds";
+import { graphScale } from "../../../src/view/tensor/tiling";
 import { layoutArtifact } from "../../../src/worker/layout-jobs";
 
 const attention = compileDSL(EXAMPLES.find((example) => example.name === "Multi-head attention")!.dsl).resolved;
@@ -34,9 +37,66 @@ describe("folding in place", () => {
         expect(rect.x + rect.w / 2).toBeCloseTo(frame.x + frame.w / 2);
         expect(rect.y + rect.h / 2).toBeCloseTo(frame.y + frame.h / 2);
       } else {
-        expect(rect.x).toBeCloseTo(before.drawn.get(key)!.x);
-        expect(rect.y).toBeCloseTo(before.drawn.get(key)!.y);
+        // By its centre: the weight that the group reads is drawn smaller.
+        const was = before.drawn.get(key)!;
+        expect(rect.x + rect.w / 2).toBeCloseTo(was.x + was.w / 2);
+        expect(rect.y + rect.h / 2).toBeCloseTo(was.y + was.h / 2);
       }
+    }
+  });
+
+  it("moves a card that grows clear of the others, and of a frame it is not in", () => {
+    const at = (id: string, x: number, w: number): PlacedGraphNode => ({ id, kind: "tensor", x, y: 0, w, h: 40 });
+    const base = [at("A", 0, 200), at("B", 210, 40), at("C", 400, 40)];
+    const drawn = new Map<string, Rect>([["t:A", { x: 60, y: 0, w: 40, h: 40 }], ["t:B", { x: 150, y: 0, w: 40, h: 40 }], ["t:C", { x: 400, y: 0, w: 40, h: 40 }]]);
+    const still = keptInPlace(drawn, base), rects = (offsets: NodeOffsets) => base.map((node) =>
+      ({ x: node.x + (offsets[`t:${node.id}`]?.dx ?? 0), y: node.y + (offsets[`t:${node.id}`]?.dy ?? 0), w: node.w, h: node.h }));
+    expect(rectsOverlap(rects(still)[0], rects(still)[1], 0)).toBe(true);
+    for (const frames of [[], [{ key: "g", nodes: ["t:B"] }]]) {
+      const [a, b, c] = rects(clearOfGrown(drawn, base, still, frames));
+      expect(rectsOverlap(a, frames.length ? frameBounds(frameRect([b])!) : b, 0)).toBe(false);
+      expect([b, c]).toEqual(rects(still).slice(1));
+    }
+    // Where nothing is covered, nothing moves.
+    expect(clearOfGrown(drawn, base.slice(1), still, [])).toEqual(keptInPlace(drawn, base.slice(1)));
+  });
+
+  it("keeps frames clean where folding a group enlarges the cards inside another", () => {
+    const graph = compileDSL(`
+X = Tensor(256, 256)
+H = reshape(X, [256, 32, 8])
+R0 = reshape(H, [256, 256])
+R1 = relu(R0)
+R2 = exp(R1)
+S1 = tanh(R0)
+S2 = exp(S1)
+S3 = add(S2, R2)
+Z = relu(X)
+W = Parameter(2048, 256)
+V = Parameter(256, 2048)
+L = linear(Z, W)
+M = relu(L)
+N = linear(M, V)
+Y = add(S3, N)
+`).resolved;
+    const group = (...ids: string[]) => ({ nodeIds: ids.map((id) => graph.tensors[id].producer!.nodeId) });
+    const mlp = group("L", "M", "N"), others = [group("R1", "R2"), group("S1", "S2")];
+    const keyed = ({ nodeIds }: { nodeIds: string[] }) => ({ key: nodeIds[0], nodeIds });
+    for (const direction of ["LR", "TB"] as const) for (const open of [others.slice(0, 1), others]) {
+      const arrangement = { direction, folded: ["H"] }, px = graphScale(planesOf(graph));
+      const before = layoutArtifact(graph, px, {}, { ...arrangement, collapsed: [], framed: [...open, mlp].map(keyed) });
+      const after = layoutArtifact(graph, px, {}, { ...arrangement, collapsed: [{ ...keyed(mlp), name: "mlp" }], framed: open.map(keyed) });
+      expect(after.scale.px).toBeGreaterThan(2 * before.scale.px);
+      const { scene, drawn } = drawnOf(before);
+      const { offsets } = placeGroupEdit({ kind: "fold", ...keyed(mlp) }, graph, drawn,
+        new Map(scene.frames.map((frame) => [frame.key, frame.rect])), after)!;
+      const nodes = after.nodes.map((node) => {
+        const { dx, dy } = offsets[nodeKey(node.kind, node.id)] ?? { dx: 0, dy: 0 };
+        return { ...node, x: node.x + dx, y: node.y + dy };
+      });
+      // Otherwise the scene would draw the nodes in conflict back in the new layout's places, among the kept ones.
+      expect(frameConflicts(nodes, after.frames!)).toEqual([]);
+      expect(nodes.flatMap((a, i) => nodes.slice(i + 1).filter((b) => rectsOverlap(a, b, 0)).map((b) => `${a.id}/${b.id}`))).toEqual([]);
     }
   });
 });
