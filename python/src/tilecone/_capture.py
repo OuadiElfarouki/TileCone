@@ -308,7 +308,7 @@ def _output(exported, placeholders, choice) -> tuple[torch.fx.Node, list[torch.f
     if not valid:
         listed = ", ".join(f"{i} of shape {list(shape_of(n))}" for i, n in enumerate(tensors))
         raise Rejection("OUTPUT_NOT_CHOSEN", f"the call returns {'these tensors' if len(tensors) > 1 else 'one tensor'}: {listed}",
-                        "TileCone shows one result. Choose it with output=0, for example.")
+                        "TileCone shows one result. Choose it with output=0, for example, or --output 0 on the command line.")
     chosen = tensors[choice or 0]
     if chosen in placeholders:
         raise Rejection("OUTPUT_IS_INPUT", "the call returns an input unchanged",

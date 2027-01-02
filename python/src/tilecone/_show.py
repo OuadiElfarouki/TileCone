@@ -14,6 +14,7 @@ VIEWER = Path(__file__).parent / "dist" / "viewer.html"
 _PLACE = "__TILECONE_PROGRAM__"
 #: Seconds a browser has to ask for the page.
 _WAIT = 30
+_INSTEAD = 'Write it to a file with program.save("program.html"), or --save program.html on the command line'
 
 
 def page(program) -> str:
@@ -78,9 +79,8 @@ def show_in_browser(program) -> None:
         threading.Thread(target=server.serve_forever, daemon=True).start()
         try:
             if not webbrowser.open(f"http://127.0.0.1:{server.server_port}{address}"):
-                raise RuntimeError('found no browser to open. Write the page with program.save("program.html") instead')
+                raise RuntimeError(f"found no browser to open. {_INSTEAD}")
             if not sent.wait(_WAIT):
-                raise RuntimeError(f"the browser did not ask for the page within {_WAIT} seconds. "
-                                   'Write it with program.save("program.html") instead')
+                raise RuntimeError(f"the browser did not ask for the page within {_WAIT} seconds. {_INSTEAD}")
         finally:
             server.shutdown()

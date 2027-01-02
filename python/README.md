@@ -22,7 +22,26 @@ browser, as it does from a notebook with `browser=True`. No server keeps running
 - Edits made in the page are not saved. **export** below its editor writes a workspace file. The editor starts
   closed: press **source** on the left edge.
 
-`capture` takes the same arguments and returns the program, to read, show or save:
+From a terminal, without writing a script:
+
+```sh
+tilecone show model.py:Attention --input 2,16,64
+```
+
+This opens what `tilecone.show(Attention().eval(), torch.ones(2, 16, 64))` opens. `tilecone show --help` lists the
+options.
+
+- It runs `model.py` as `python model.py` does, except for the part under `if __name__ == "__main__"`.
+- The name is a function of tensors, a module, or a class or function that makes a module without arguments. For
+  a class that needs some, add `def example(): return Attention(64, 4)` to the file and show `model.py:example`.
+- `--input` is repeated for each input tensor, in order. `--dtype bfloat16` applies to the inputs, and to the module
+  unless its parameters already have several dtypes.
+- `--save attention.html` or `--save attention.tc` writes the file and opens nothing.
+- Modules are put in eval mode, since dropout that is on is rejected.
+- Arguments by name, one tensor passed twice, tensors without axes, and files that use relative imports need the call
+  in Python.
+
+`capture` takes the same arguments as `show` and returns the program, to read, show or save:
 
 ```python
 program = tilecone.capture(layer, (torch.ones(3, 5), torch.ones(5, 7), torch.ones(7, 2)))

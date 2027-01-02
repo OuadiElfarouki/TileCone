@@ -248,6 +248,10 @@ start Workers from `data:` URLs only, so this build starts them that way. When `
 its page, `state/page-program.ts` opens it in place of the workspace session: the source panel starts closed,
 no workspace is saved in the browser, and **share** is absent because the page has no address to link to.
 
+`tilecone show model.py:Attention --input 2,16,64` (`python/src/tilecone/_cli.py`) gives the same program from a
+terminal. It runs the file, makes the module when the name is a class or function that needs no arguments, puts it
+in eval mode, and then calls `capture` and `show` or `save`. It translates nothing itself.
+
 The page also names the submodules of the captured module and the operations of each, one entry per call.
 The exporter reads them from the module stack that `torch.export` records, looking inside a module that only
 wraps another. A module that a function finds by itself, which the exporter accepts only without parameters, has
