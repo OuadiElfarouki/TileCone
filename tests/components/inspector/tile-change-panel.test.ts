@@ -74,8 +74,8 @@ describe("a readout after an edit of its tile", () => {
     S().replaceBox(0, box([64, 128], [0, 128]));
     const html = panel();
     expect(html).toContain("was [64:128, 0:64]");
-    expect(marks(html)).toEqual({ A: "unchanged", B: "+64.0 KB" });
-    expect(html).toContain('title="newly needed: B[0:512, 64:128]"');
+    expect(marks(html)).toEqual({ A: "unchanged", B: "50% reused" });
+    expect(html).toContain('title="newly needed: B[0:512, 64:128] · 64.0 KB"');
     const cost = html.match(/<div class="kv">([^]*?)<\/div>/)![1].replace(/<[^>]*>/g, " ").split(/\s+/).join(" ").trim();
     expect(cost).toBe("FLOPs +4.19M 8.39M input bytes +64.0 KB 192.0 KB intermediate ±0 0 B output bytes +8.0 KB 16.0 KB footprint +72.0 KB 208.0 KB");
     expect(html).toContain('title="128.0 KB before the edit">+64.0 KB<');

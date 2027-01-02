@@ -9,8 +9,30 @@ export type Selection = { tensorId: string; region: Region };
 
 export type TensorResult = {
   region: Region;
-  /** shortest hop distance from the selected tensor (0 = the selection itself) */
+  /** Operations on the shortest path of links from a seed (0 = the seed
+   * itself). `core/reach.ts` gives the longest path and the path count. */
   depth: number;
+};
+
+/**
+ * One operand slot through which a cone carried a non-empty region, from the
+ * tensor nearer the seed (`from`) to the one further along (`to`). `outSlot`
+ * indexes the node's outputs and `inSlot` its inputs, whatever the direction,
+ * so `matmul(X, X)` gives two links from its output to `X`.
+ *
+ * `exact` says the link certainly exists: the region it carried was exact.
+ * A link carried by a widened region may exist only because of the widening.
+ * A link the true cone has is never missing, as a region is never a subset.
+ */
+export type Link = {
+  node: string;
+  outSlot: number;
+  inSlot: number;
+  from: string;
+  to: string;
+  /** The node's operation declares `movesData`: it does no arithmetic. */
+  movesData: boolean;
+  exact: boolean;
 };
 
 export type PropResult = {
@@ -24,6 +46,8 @@ export type PropResult = {
   /** Every tensor this cone was seeded from: one entry per propagation merged. */
   roots: string[];
   tensors: Map<string, TensorResult>;
+  /** Every link the cone carried a region through, in walk order. */
+  links: Link[];
   /** all inexactness reasons encountered anywhere */
   reasons: string[];
 };
@@ -118,10 +142,11 @@ function walk(
   dir: "backward" | "forward",
   limits: Limits | undefined,
   blocked: ReadonlySet<string>
-): { tensors: Map<string, TensorResult>; reasons: string[]; crossings: Crossing[] } {
+): { tensors: Map<string, TensorResult>; reasons: string[]; crossings: Crossing[]; links: Link[] } {
   if (!graph.tensors[sel.tensorId]) throw new Error(`unknown tensor "${sel.tensorId}"`);
   const acc = new Map<string, TensorResult>();
   const crossings: Crossing[] = [];
+  const links: Link[] = [];
   const seed = canonicalize(sel.region);
   acc.set(sel.tensorId, { region: seed, depth: 0 });
 
@@ -132,19 +157,22 @@ function walk(
     if (!sources.some((src) => src && !isEmpty(src.region))) continue;
 
     // Union of contributions per destination tensor, canonicalized ONCE per node.
-    const pending: { boxes: Box[]; exact: boolean; reasons: Set<string> }[] = toIds.map(() => ({
+    const pending: { boxes: Box[]; exact: boolean; reasons: Set<string>; depth: number }[] = toIds.map(() => ({
       boxes: [],
       exact: true,
       reasons: new Set(),
+      depth: Infinity,
     }));
-    let sourceDepth = Infinity;
+    const carried: Link[] = [];
     let touched = false;
 
     for (let slot = 0; slot < sources.length; slot++) {
       const src = sources[slot];
       if (!src || isEmpty(src.region)) continue;
       touched = true;
-      sourceDepth = Math.min(sourceDepth, src.depth);
+      // What this source slot carries to each destination slot, to know which
+      // of them it actually reaches: a link is a slot pair that carried elements.
+      const reached = toIds.map(() => ({ any: false, exact: false }));
       for (const b of src.region.boxes) {
         const results: Region[] =
           dir === "backward" ? spec.backward(slot, b, ctx) : spec.forward(slot, b, ctx);
@@ -154,10 +182,29 @@ function walk(
           if (!r.exact || !src.region.exact) pending[ti].exact = false;
           r.reasons.forEach((x) => pending[ti].reasons.add(x));
           src.region.reasons.forEach((x) => pending[ti].reasons.add(x));
+          if (!isEmpty(r)) {
+            reached[ti].any = true;
+            // One exact, non-empty answer from an exact source proves the link.
+            if (r.exact && src.region.exact) reached[ti].exact = true;
+          }
         });
       }
+      reached.forEach((got, ti) => {
+        if (!got.any) return;
+        pending[ti].depth = Math.min(pending[ti].depth, src.depth + 1);
+        carried.push({
+          node: nodeId,
+          outSlot: dir === "backward" ? slot : ti,
+          inSlot: dir === "backward" ? ti : slot,
+          from: fromIds[slot],
+          to: toIds[ti],
+          movesData: spec.movesData === true,
+          exact: got.exact,
+        });
+      });
     }
     if (!touched) continue;
+    links.push(...carried);
 
     toIds.forEach((id, ti) => {
       const p = pending[ti];
@@ -167,8 +214,8 @@ function walk(
       if (blocked.has(id)) crossings.push({ node: nodeId, slot: ti, tensorId: id, region: sortRegion(r) });
       const prev = acc.get(id);
       const next: TensorResult = prev
-        ? { region: union(prev.region, r), depth: Math.min(prev.depth, sourceDepth + 1) }
-        : { region: r, depth: sourceDepth + 1 };
+        ? { region: union(prev.region, r), depth: Math.min(prev.depth, p.depth) }
+        : { region: r, depth: p.depth };
       acc.set(id, next);
     });
   }
@@ -182,7 +229,7 @@ function walk(
     (a, b) =>
       compareText(a.tensorId, b.tensorId) || compareText(a.node, b.node) || a.slot - b.slot
   );
-  return { tensors: acc, reasons: [...reasons].sort(), crossings };
+  return { tensors: acc, reasons: [...reasons].sort(), crossings, links };
 }
 
 function propagate(
@@ -191,8 +238,8 @@ function propagate(
   dir: "backward" | "forward",
   limits?: Limits
 ): PropResult {
-  const { tensors, reasons } = walk(graph, sel, dir, limits, OPEN);
-  return { direction: dir, selection: sel, roots: [sel.tensorId], tensors, reasons };
+  const { tensors, reasons, links } = walk(graph, sel, dir, limits, OPEN);
+  return { direction: dir, selection: sel, roots: [sel.tensorId], tensors, links, reasons };
 }
 
 /**
@@ -297,6 +344,9 @@ export function propagateForward(
  * Union never under-approximates, so the merged region is a valid dependency
  * claim whenever every input was, and inexactness propagates through
  * `union`'s own `exact` handling rather than being reasoned about again here.
+ *
+ * Links are unioned the same way: a slot pair that carried elements for one
+ * seed carried them for the merge, and it certainly exists if any part says so.
  */
 export function mergeProps(parts: PropResult[]): PropResult | null {
   if (parts.length === 0) return null;
@@ -319,11 +369,19 @@ export function mergeProps(parts: PropResult[]): PropResult | null {
   }
   const roots: string[] = [];
   for (const part of parts) for (const r of part.roots) if (!roots.includes(r)) roots.push(r);
+  const links = new Map<string, Link>();
+  for (const part of parts)
+    for (const link of part.links) {
+      const key = `${link.node}\u0000${link.outSlot}\u0000${link.inSlot}`;
+      const prev = links.get(key);
+      links.set(key, prev && !prev.exact && link.exact ? link : prev ?? link);
+    }
   return {
     direction: parts[0].direction,
     selection: parts[0].selection,
     roots,
     tensors,
+    links: [...links.values()],
     reasons: [...reasons].sort(),
   };
 }

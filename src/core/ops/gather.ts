@@ -153,5 +153,6 @@ export const gatherOp: OpSpec = {
     );
     return separableTally(perAxis, limitsOf(ctx).tallyPieces);
   },
+  movesData: true,
   flopsPerElement: () => 0,
 };

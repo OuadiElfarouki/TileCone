@@ -18,7 +18,7 @@ test("editing a tile says what it changed, until undo or another tile", async ({
   await range.press("Enter");
   await expect(page.getByText("was [64:128, 0:64]", { exact: true })).toBeVisible();
   await expect(mark("A")).toHaveText("unchanged");
-  await expect(mark("B")).toHaveText("+64.0 KB");
+  await expect(mark("B")).toHaveText("50% reused");
   await expect(cost).toContainText("+4.19M 8.39M");
   await expect(page.getByRole("button", { name: "128 uses per element, was 64 · 64.0 KB" })).toBeVisible();
   // The marks sit on the rows' own lines: the rows keep their height, and move
@@ -33,7 +33,7 @@ test("editing a tile says what it changed, until undo or another tile", async ({
     for (const name of ["A", "B"]) await expect(row(name).locator(".cone-expr")).toBeInViewport({ ratio: 1 });
   }
 
-  // An arrow key moves the tile, which reads as many bytes and not the same ones.
+  // An arrow key moves the tile: the same amount, and only part of it, or none, carries over.
   await range.press("Escape");
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   await page.keyboard.press("ArrowRight");
@@ -41,19 +41,19 @@ test("editing a tile says what it changed, until undo or another tile", async ({
   expect(moved.hi - moved.lo).toBe(128);
   expect(moved.lo).toBeGreaterThan(0);
   await expect(page.getByText("was [64:128, 0:128]", { exact: true })).toBeVisible();
-  await expect(mark("B")).toHaveText(/^\+(\d+\.0 KB) −\1$/);
+  await expect(mark("B")).toHaveText(/^\d{1,2}% reused$/);
   await expect(cost).toContainText("±0 8.39M");
 
   // Undo goes back to the edit before it, and past the first there is none.
   await page.keyboard.press("Control+z");
   await expect(page.getByText("was [64:128, 0:64]", { exact: true })).toBeVisible();
-  await expect(mark("B")).toHaveText("+64.0 KB");
+  await expect(mark("B")).toHaveText("50% reused");
   await page.keyboard.press("Control+z");
   await expect(page.locator(".tile-change, .box-was")).toHaveCount(0);
 
   await range.fill("[64:128, 0:128]");
   await range.press("Enter");
-  await expect(mark("B")).toHaveText("+64.0 KB");
+  await expect(mark("B")).toHaveText("50% reused");
   await act(page, "setSelection", "C", region([128, 192], [0, 64]));
   await expect(page.locator(".tile-change, .box-was")).toHaveCount(0);
 });

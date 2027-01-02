@@ -64,6 +64,7 @@ export const transposeOp: OpSpec = {
     const perm = ctx.attrs.perm as number[];
     return { order: input.order.map((axis) => perm.indexOf(axis)) };
   },
+  movesData: true,
   flopsPerElement: zero,
 };
 
@@ -147,6 +148,7 @@ export const sliceOp: OpSpec = {
   boxToBox: (ctx) => (ctx.attrs as SliceAttrs).steps.every((step) => step === 1),
   // An offset and new strides over the input's buffer.
   layout: () => "strided",
+  movesData: true,
   flopsPerElement: zero,
 };
 
@@ -266,6 +268,7 @@ export const padOp: OpSpec = {
     });
     return separableTally(perAxis, limitsOf(ctx).tallyPieces);
   },
+  movesData: true,
   flopsPerElement: zero,
 };
 
@@ -357,6 +360,7 @@ export const concatOp: OpSpec = {
   /* Each output element comes from exactly one operand, so nothing is combined
      and a kernel can write the pieces independently. */
   coaccess: (_slot, _box, otherSlot, ctx) => empty(ctx.inShapes[otherSlot].length),
+  movesData: true,
   flopsPerElement: zero,
 };
 
@@ -434,6 +438,7 @@ export const splitOp: OpSpec = {
     return out;
   },
   readsOnce: true,
+  movesData: true,
   flopsPerElement: zero,
 };
 
@@ -486,6 +491,7 @@ export const expandOp: OpSpec = {
   boxToBox: true,
   // A broadcast is a zero stride on each expanded axis.
   layout: () => "strided",
+  movesData: true,
   flopsPerElement: zero,
 };
 
@@ -504,6 +510,7 @@ export function identityLike(name: string): OpSpec {
     forward: (_s, inBox) => [fromBox(inBox.map((I) => ({ ...I })))],
     readsOnce: true,
     pointwise: true,
+    movesData: true,
     flopsPerElement: zero,
   };
 }

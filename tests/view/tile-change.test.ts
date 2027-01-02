@@ -109,22 +109,31 @@ describe("a change in words", () => {
   const cone = (tile: Box) => executeQuery(resolved, { tensorId: "C", region: fromBox(tile), direction: "backward" }).backward!;
   const between = (was: Box, now: Box) => coneChange(cone(was), cone(now));
 
-  it("gives the bytes gained and lost, and where they are", () => {
+  it("gives the share of what is needed now that was needed before, and the slices and bytes on hover", () => {
     const wider = between(box([0, 2], [0, 2]), box([0, 2], [0, 4]));
-    expect(regionChangeText(A, wider.get("A")!)).toBe("unchanged");
-    expect(regionChangeText(B, wider.get("B")!)).toBe("+32 B");
-    expect(regionChangeTitle(B, wider.get("B")!, "backward")).toBe("newly needed: B[0:8, 2:4]");
-    // Moved by one column: as many bytes, and not the same ones.
+    expect(regionChangeText(wider.get("A")!, 16)).toBe("unchanged");
+    expect(regionChangeText(wider.get("B")!, 32)).toBe("50% reused");
+    expect(regionChangeTitle(B, wider.get("B")!, "backward")).toBe("newly needed: B[0:8, 2:4] · 32 B");
+    // Moved by one column: half of it carries over.
     const moved = between(box([0, 2], [0, 2]), box([0, 2], [1, 3]));
-    expect(regionChangeText(B, moved.get("B")!)).toBe("+16 B −16 B");
-    expect(regionChangeTitle(B, moved.get("B")!, "forward")).toBe("newly fed: B[0:8, 2]\nno longer fed: B[0:8, 0]");
-    expect(regionChangeText(B, between(box([0, 2], [0, 4]), box([0, 2], [0, 1])).get("B")!)).toBe("−48 B");
+    expect(regionChangeText(moved.get("B")!, 16)).toBe("50% reused");
+    expect(regionChangeTitle(B, moved.get("B")!, "forward")).toBe("newly fed: B[0:8, 2] · 16 B\nno longer fed: B[0:8, 0] · 16 B");
+    // Moved clear of where it was: nothing carries over.
+    expect(regionChangeText(between(box([0, 2], [0, 2]), box([0, 2], [2, 4])).get("B")!, 16)).toBe("0% reused");
+    // Shrunk: everything needed now was needed before, which is not the same as unchanged.
+    expect(regionChangeText(between(box([0, 2], [0, 4]), box([0, 2], [0, 1])).get("B")!, 8)).toBe("100% reused");
+  });
+
+  it("never rounds a partial share to none or all", () => {
+    const change = regionChange(fromBox(box([0, 1000])), fromBox(box([1, 1001])));
+    expect(regionChangeText(change, 1000)).toBe("99% reused");
+    expect(regionChangeText(regionChange(fromBox(box([0, 1])), fromBox(box([0, 1000]))), 1000)).toBe("1% reused");
   });
 
   it("does not call a difference of bounds a change", () => {
     const bound: Region = { boxes: [box([0, 2], [0, 8])], exact: false, reasons: ["reshape run"] };
     const change = regionChange(bound, bound);
-    expect(regionChangeText(A, change)).toBe("change not known");
+    expect(regionChangeText(change, 16)).toBe("change not known");
     expect(figureChange(figure(64, "upper"), figure(64, "upper"), formatBytes)).toEqual({
       kind: "unknown", text: "change not known",
       title: "≤\u202f64 B before the edit; the two figures are not both exact, so their difference is not known",
@@ -148,7 +157,7 @@ describe("a change in words", () => {
 
   it("lists the first slices of a scattered change and counts the rest", () => {
     const scattered: Region = { boxes: [0, 2, 4, 6].flatMap((k) => [box([0, 1], [k, k + 1]), box([2, 3], [k, k + 1])]), exact: true, reasons: [] };
-    expect(regionChangeTitle(A, regionChange(fromBox(box([3, 4], [0, 8])), scattered), "backward").split("\n")[0]).toMatch(/^newly needed: (A\[\d, \d\], ){4}4 more$/);
+    expect(regionChangeTitle(A, regionChange(fromBox(box([3, 4], [0, 8])), scattered), "backward").split("\n")[0]).toMatch(/^newly needed: (A\[\d, \d\], ){4}4 more · 16 B$/);
   });
 
   it("signs a figure's change", () => {

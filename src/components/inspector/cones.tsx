@@ -7,6 +7,7 @@ import { sumFigures, TensorReadout } from "../../core/metrics";
 import { count, Region, subtract, union } from "../../core/region";
 import { fmt, formatBytes, formatFigure } from "../../view/format";
 import { boxColor, rgbCss } from "../../view/palette";
+import { nearestFirst, reachLabel, reachTitle } from "../../view/reach";
 import { SHORTCUTS } from "../../view/shortcuts";
 import { changedCount, regionChangeText, regionChangeTitle } from "../../view/tile-change";
 import { ConeDirection, MAX_PER_BOX_PROPS, partHue } from "../../view/workspace";
@@ -120,15 +121,17 @@ export const sliceLines = (row: TensorReadout) =>
   row.sliceExprs.filter((line) => !line.startsWith("#"));
 
 /** What the last edit of the tile changed for one tensor. */
-function RowChange({ tensorId, direction, change }: {
+function RowChange({ tensorId, direction, change, now }: {
   tensorId: string;
   direction: ConeDirection;
   change: RegionChange;
+  /** Elements of the tensor the tile needs or feeds after the edit. */
+  now: number;
 }): React.ReactElement | null {
   const tensor = useStore((s) => s.resolved?.tensors[tensorId]);
   return tensor ? (
     <span className="tile-change" data-change={change.kind} title={regionChangeTitle(tensor, change, direction)}>
-      {regionChangeText(tensor, change)}
+      {regionChangeText(change, now)}
     </span>
   ) : null;
 }
@@ -178,16 +181,22 @@ export function ConeRow({
 
   return (
     <div className="cone-row">
-      {/* The slice is the answer, so it leads the row whole: wrapped when long,
-          never cut. More than one box moves to its own block below. */}
       <div className="cone-row-head">
         <b>{row.name}</b>
-        {exprs.length === 1 && (
-          <code className="cone-expr">{exprs[0].slice(row.name.length)}</code>
+        {/* The role is a property of the tensor, not a figure, so it sits with the name;
+            the same badge the Plan view's reads list uses. Produced tensors carry none. */}
+        {row.isInput && (
+          <span className="badge input" title="read from memory: no operation produces it">graph input</span>
         )}
         {!row.exact && <span className="badge approx" title={row.reasons.join("; ")}>≈</span>}
         {/* At the line's end, where the marks form a column and an edit adds no line. */}
-        {change && <RowChange tensorId={row.tensorId} direction={direction} change={change} />}
+        {change && <RowChange tensorId={row.tensorId} direction={direction} change={change} now={row.elements} />}
+        <CopyButton
+          className="mini copy-exprs"
+          title="copy this tensor's slice expressions"
+          text={() => exprs.join("\n")}
+          label="copy"
+        />
       </div>
       {attr.perBox ? (
         <FootprintBar
@@ -206,13 +215,22 @@ export function ConeRow({
           <i style={{ width: `${Math.min(100, share)}%`, background: hue }} />
         </span>
       )}
-      <div className="cone-row-meta">
-        {row.isInput && <span title="read from memory: no operation produces it">graph input</span>}
-        <span title={`operations between this tensor and the tile, along this direction`}>
-          {row.depth} op{row.depth === 1 ? "" : "s"} away
-        </span>
-        <span className="row-stats">
-          {share.toFixed(1)}% · {formatFigure(row.byteFigure, formatBytes)}
+      {/* The figures under the bar, one fact per line with its label: how much of the
+          tensor, then how far from the tile. The labels are the same words in every
+          row, so the max-content column lines up down the section without a shared grid. */}
+      <dl className="cone-row-meta">
+        {/* The ranges lead the figures, one box per line whatever their number, so the
+            head line holds only what the tensor is. Wrapped when long, never cut. */}
+        <dt>{exprs.length === 1 ? "slice" : "slices"}</dt>
+        <dd className="row-slices">
+          {exprs.slice(0, 4).map((line, index) => (
+            <code key={index} className="cone-expr">{line.slice(row.name.length)}</code>
+          ))}
+          {exprs.length > 4 && <span className="muted">… {exprs.length - 4} more boxes</span>}
+        </dd>
+        <dt>size</dt>
+        <dd className="row-stats">
+          {formatFigure(row.byteFigure, formatBytes)} · {share.toFixed(1)}%
           {row.boxCount > 1 && ` · ${row.boxCount} boxes`}
           {/* Boxes may overlap - two operand slots reading one tensor give two
               bands sharing a corner. Without this the listed boxes visibly sum
@@ -227,14 +245,12 @@ export function ConeRow({
               {" "}· {row.overlap.toLocaleString()} shared
             </span>
           )}
-        </span>
-        <CopyButton
-          className="mini copy-exprs"
-          title="copy this tensor's slice expressions"
-          text={() => exprs.join("\n")}
-          label="copy"
-        />
-      </div>
+        </dd>
+        <dt>reach</dt>
+        <dd className="row-reach" title={reachTitle(row.reach)}>
+          {reachLabel(row.reach)}
+        </dd>
+      </dl>
       {flags.map((flag) => (
         <span className="cone-flag" key={flag}>
           {flag}
@@ -245,16 +261,6 @@ export function ConeRow({
           partial : {contribution.detail}
           {!contribution.exact && " (from an over-approximated region)"}
         </span>
-      )}
-      {exprs.length > 1 && (
-        <div className="slice-exprs">
-          {exprs.slice(0, 4).map((line, index) => (
-            <code key={index}>{line}</code>
-          ))}
-          {exprs.length > 4 && (
-            <code className="muted"># … {exprs.length - 4} more boxes</code>
-          )}
-        </div>
       )}
     </div>
   );
@@ -304,6 +310,7 @@ export function ConeSection({
   const verdicts = contrib ? [...contrib.values()] : [];
   const partial = verdicts.filter((item) => item.partial).length;
   const completed = verdicts.length - partial;
+  const ordered = nearestFirst(rows);
   const renderRow = (row: TensorReadout) => (
     <ConeRow key={row.tensorId} row={row} direction={direction} hue={hue}
       flags={flags.get(row.tensorId) ?? []} contribution={contrib?.get(row.tensorId)} attr={attr}
@@ -332,54 +339,23 @@ export function ConeSection({
       </div>
       {enabled &&
         (rows.length ? (
-          coneGroups(direction, rows).map((group) => (
-            <React.Fragment key={group.title ?? "rows"}>
-              {group.title && (
-                <div className="cone-group">
-                  <span>{group.title}</span>
-                  <span className="rollup">
-                    {group.rows.length} · {formatFigure(sumFigures(group.rows.map((row) => row.byteFigure)), formatBytes)}
-                  </span>
-                </div>
-              )}
-              {group.rows.slice(0, group.rows.length <= 3 ? group.rows.length : 2).map(renderRow)}
-              {group.rows.length > 3 && (
-                <details className="cone-more">
-                  {/* The rows in view say what changed for themselves; the folded ones are counted. */}
-                  <summary>
-                    {group.rows.length - 2} more tensors
-                    {change && ` · ${changedCount(group.rows.slice(2).map((row) => row.tensorId), change.byTensor)}`}
-                  </summary>
-                  {group.rows.slice(2).map(renderRow)}
-                </details>
-              )}
-            </React.Fragment>
-          ))
+          <>
+            {ordered.slice(0, ordered.length <= 3 ? ordered.length : 2).map(renderRow)}
+            {ordered.length > 3 && (
+              <details className="cone-more">
+                {/* The rows in view say what changed for themselves; the folded ones are counted. */}
+                <summary>
+                  {ordered.length - 2} more tensors
+                  {change && ` · ${changedCount(ordered.slice(2).map((row) => row.tensorId), change.byTensor)}`}
+                </summary>
+                {ordered.slice(2).map(renderRow)}
+              </details>
+            )}
+          </>
         ) : (
           <p className="hint">{empty}</p>
         ))}
       {enabled && change && <GoneTensors direction={direction} change={change} />}
     </section>
   );
-}
-
-/**
- * The Backward Cone's rows, graph inputs first. What a tile reads from memory
- * is what its cost is made of; the intermediates are how it got there, and in
- * a layer they are most of the rows. Order within each group is kept. A cone
- * with only one kind of row, and the Forward Cone, are listed as they are.
- * @internal Exported for tests.
- */
-export function coneGroups(
-  direction: ConeDirection,
-  rows: TensorReadout[]
-): { title: string | null; rows: TensorReadout[] }[] {
-  const inputs = rows.filter((row) => row.isInput);
-  const intermediates = rows.filter((row) => !row.isInput);
-  if (direction !== "backward" || !inputs.length || !intermediates.length)
-    return [{ title: null, rows }];
-  return [
-    { title: "Graph inputs", rows: inputs },
-    { title: "Intermediates", rows: intermediates },
-  ];
 }

@@ -48,17 +48,21 @@ export function lastTileEdit(
 /** What is said wherever a change cannot be established. */
 export const CHANGE_UNKNOWN = "change not known";
 
-/** Bytes gained and lost: `+64.0 KB`, `−16.0 KB`, or both for a tile that moved. */
-export function regionChangeText(tensor: Tensor, change: RegionChange): string {
+/**
+ * How much of what the tile needs of a tensor now it needed before the edit: `unchanged`,
+ * `75% reused`, `0% reused`. A moved tile gains and loses as many bytes, so a byte delta reads
+ * `+x −x` on every row it touches; the share says what carries over from one tile to the next,
+ * which is what a kernel stepping from tile to tile keeps. A partial share is never rounded to
+ * 0 or 100, and a shrunk tile reads `100% reused`: all it needs now was needed before. `now` is
+ * the element count of the tensor's region after the edit; the bytes are in the tooltip.
+ */
+export function regionChangeText(change: RegionChange, now: number): string {
   if (change.kind === "same") return "unchanged";
   if (change.kind === "unknown") return CHANGE_UNKNOWN;
-  const bytes = (region: Region) => byteFigure(tensor, count(region), region);
-  const [added, dropped] = [bytes(change.added), bytes(change.dropped)];
-  if (added.value === null || dropped.value === null) return CHANGE_UNKNOWN;
-  return [
-    ...(added.value ? [`+${formatBytes(added.value)}`] : []),
-    ...(dropped.value ? [`−${formatBytes(dropped.value)}`] : []),
-  ].join(" ");
+  const fresh = count(change.added);
+  const reused = now - fresh;
+  const pct = fresh === 0 ? 100 : reused <= 0 ? 0 : Math.min(99, Math.max(1, Math.round((reused / now) * 100)));
+  return `${pct}% reused`;
 }
 
 /** Slices listed in a change's tooltip before it counts the rest. */
@@ -79,7 +83,9 @@ export function regionChangeTitle(tensor: Tensor, change: RegionChange, directio
   }
   const slices = (region: Region) => {
     const lines = regionSliceExprs(tensor.name, region);
-    return [...lines.slice(0, TITLE_SLICES), ...(lines.length > TITLE_SLICES ? [`${lines.length - TITLE_SLICES} more`] : [])].join(", ");
+    const listed = [...lines.slice(0, TITLE_SLICES), ...(lines.length > TITLE_SLICES ? [`${lines.length - TITLE_SLICES} more`] : [])].join(", ");
+    const bytes = byteFigure(tensor, count(region), region);
+    return bytes.value === null ? listed : `${listed} · ${formatBytes(bytes.value)}`;
   };
   return [
     ...(isEmpty(change.added) ? [] : [`newly ${verb}: ${slices(change.added)}`]),

@@ -944,11 +944,12 @@ looks half as strong. The shading is explained only by its row, so the row stays
 Press the right arrow, then undo until the tile is as you drew it. Edit it again, then draw a second
 tile. In **Multi-head attention**, set a tile of `Out` to `[0, 17, 0:128]` and then to
 `[0, 17:25, 0:128]`. In a graph with a `concat`, move a tile of the result off one operand.
-**Expect.** Under the range the row reads `was [64:128, 0:64]`. At the end of each row's slice line, A reads
-`unchanged` and B `+64.0 KB`, with the slices gained and lost on hover. The cost figures carry signed
-changes (`+4.19M` FLOPs), and A's reuse reads `128 uses per element, was 64`. Moved by an arrow key, B
-gains and loses as many bytes and the totals read `±0`, not `unchanged`: the amount is equal and the
-elements are not. A held arrow key is one edit, compared with where it started. Undo goes back to the
+**Expect.** Under the range the row reads `was [64:128, 0:64]`. At the end of each row's head line, A reads
+`unchanged` and B `50% reused`, with the slices gained and lost and their bytes on hover. The cost figures
+carry signed changes (`+4.19M` FLOPs), and A's reuse reads `128 uses per element, was 64`. Moved by an
+arrow key, B reads the share that carries over (`0% reused` once it is clear of where it was) and the
+totals read `±0`, not `unchanged`: the amount is equal and the elements are not. A partial share never
+reads 0% or 100%, and a shrunk tile reads `100% reused`, which is not `unchanged`. A held arrow key is one edit, compared with where it started. Undo goes back to the
 edit before, and a tile as it was drawn has no marks; drawing or removing one clears them. In attention
 every graph input reads `unchanged`, and a folded list counts what it hides (`12 more tensors · 6
 changed`). An operand that drops to a single use keeps its earlier count on the **Used once** line
@@ -960,7 +961,9 @@ An over-approximated row reads `change not known`, and so does a figure that is 
 says which readout was the bound, or what the figure was. Both GEMM slices still fit without scrolling
 (F1): the marks add no line, and `was` adds one.
 **Why.** The question an edit asks is what it changed, and a reader had to remember the earlier rows to
-answer it. Two bounds cannot show a change (A1). The baseline is what undoing that edit restores, so
+answer it. The row states the share reused rather than bytes gained and lost: a tile mostly moves at a
+fixed size, so the byte delta read `+x −x` with the same x on every row it touched, while the share says
+what carries over from one tile to the next, as a kernel stepping from tile to tile keeps it. Two bounds cannot show a change (A1). The baseline is what undoing that edit restores, so
 there is no second state to set, store or explain. The change is in words and not in a new paint: the cards already
 carry fills, rulings, stipples and hatches, and drawing a second tile over the first shows on them what
 the two share. Colour here means a tile or an active control (F3), so a change is set in the text colour
@@ -1089,9 +1092,11 @@ The inspector collapse control stays above the scrolling content so section help
 
 ### F7 · A cone's boxes are the regions it reads, and they add up
 **Do.** Load **Shared operand (A @ A)** and read the `A` row under **What it needs**.
-**Expect.** Two boxes - `A[64:128, 0:256]` and `A[0:256, 32:96]`, a row band and a column band,
-each an offset and an extent. Not three fragments. The row stats read
-`43.8% · 56.0 KB · 2 boxes · 4,096 shared`, and 4,096 is exactly the 64×64 square where the two
+**Expect.** Two boxes under the row's `slices` label - `[64:128, 0:256]` and `[0:256, 32:96]`, a
+row band and a column band, each an offset and an extent. Not three fragments. A row lists its
+boxes there however many it has, one per line, so the head line holds only the tensor's name and
+marks (changed with the row layout: a single box used to sit beside the name and several below). The row's `size` line reads
+`56.0 KB · 43.8% · 2 boxes · 4,096 shared`, and 4,096 is exactly the 64×64 square where the two
 bands cross.
 **Why.** `A` is read through both operand slots of the matmul, and those two bands are what the
 operands actually read. Splitting them apart to keep the boxes disjoint would report a region

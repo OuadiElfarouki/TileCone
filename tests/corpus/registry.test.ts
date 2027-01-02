@@ -55,6 +55,32 @@ describe("registry coverage", () => {
     expect(wrong).toEqual([]);
   });
 
+  /* `movesData` is declared rather than read off the FLOP hook, so the two are
+     held together here: an op that moves data costs nothing at any fixture, and
+     an op whose every fixture costs nothing is declared, apart from the barrier,
+     whose zero means unknown. A reduction of an axis of one can cost zero, which
+     is why this checks the fixtures and not every shape. */
+  it("an op moves data exactly when its work is zero by definition", () => {
+    const zeroAtEveryFixture = new Map<string, boolean>();
+    for (const fixture of OP_FIXTURES) {
+      const g = resolveGraph(fixture.graph);
+      const node = g.nodes.find((n) => n.id === fixture.nodeId)!;
+      const spec = listOps().find((s) => s.name === node.op)!;
+      if (!spec.flopsPerElement) {
+        zeroAtEveryFixture.set(spec.name, false);
+        continue;
+      }
+      const ctx: OpCtx = { inShapes: shapesOf(g, node.inputs), outShapes: shapesOf(g, node.outputs), attrs: node.attrs };
+      const zero = node.outputs.every((_, slot) => spec.flopsPerElement!(slot, ctx) === 0);
+      zeroAtEveryFixture.set(spec.name, (zeroAtEveryFixture.get(spec.name) ?? true) && zero);
+    }
+    for (const spec of listOps()) {
+      const zero = zeroAtEveryFixture.get(spec.name) ?? false;
+      if (spec.movesData) expect(zero, `${spec.name} moves data but has work`).toBe(true);
+      else if (!spec.unknownWork) expect(zero, `${spec.name} costs nothing but does not declare movesData`).toBe(false);
+    }
+  });
+
   it("no fixture names an op that is not registered", () => {
     const registered = listOps().map((spec) => spec.name);
     expect(OP_FIXTURES.map((f) => f.op).filter((op) => !registered.includes(op))).toEqual([]);

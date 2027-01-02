@@ -320,5 +320,6 @@ export const reshapeOp: OpSpec = {
   // idealised scenario, not a bound.
   layout: (ctx, input) =>
     isRowMajor(input, ctx.inShapes[0]) ? rowMajor(ctx.outShapes[0].length) : "copy",
+  movesData: true,
   flopsPerElement: () => 0,
 };

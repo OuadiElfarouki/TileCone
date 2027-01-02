@@ -1185,25 +1185,20 @@ textarea.source.error-state { border-color: var(--err); outline-color: var(--err
   margin: 8px 0 2px; padding: 5px 7px; color: var(--muted);
   border: 1px solid var(--line); border-radius: var(--r); font-size: var(--t-small);
 }
-/* A sub-heading inside a cone: graph inputs, then intermediates. */
-.cone-group {
-  display: flex; align-items: baseline; gap: 8px; margin-top: 8px; padding: 2px 0;
-  color: var(--muted); font-size: var(--t-small); border-bottom: 1px solid var(--line);
-}
-.cone-group .rollup { margin-left: auto; font-variant-numeric: tabular-nums; }
 .cone-row { padding: 6px 0; border-bottom: 1px solid var(--line); }
 .cone-row-head { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
 .cone-row-head b { font: 600 var(--t-body)/1.4 var(--mono); }
-.cone-expr {
-  flex: 1 1 60px; min-width: 0; overflow-wrap: anywhere;
-  color: var(--ink); font-size: var(--t-small);
-}
-/* What the row is, in words, under its bar: input or not, how far, how much. */
+.cone-row-meta .row-slices { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; }
+.cone-expr { min-width: 0; overflow-wrap: anywhere; color: var(--ink); font-size: var(--t-small); }
+/* The row's figures under its bar as label/value pairs: size, then reach. Labels are
+   muted and small so the values read as the content; numerals are tabular so sizes
+   and percentages line up from row to row. */
 .cone-row-meta {
-  display: flex; align-items: baseline; gap: 4px 10px; flex-wrap: wrap; margin-top: 3px;
-  color: var(--muted); font-size: var(--t-small);
+  display: grid; grid-template-columns: max-content 1fr; gap: 1px 10px; align-items: baseline;
+  margin: 4px 0 0; font-size: var(--t-small);
 }
-.cone-row .row-stats { font-variant-numeric: tabular-nums; }
+.cone-row-meta dt { color: var(--muted); font-size: var(--t-micro); }
+.cone-row-meta dd { margin: 0; min-width: 0; color: var(--ink); font-variant-numeric: tabular-nums; }
 .cone-row .row-shared { opacity: 0.75; }
 /* What the last edit of the tile changed. A change is in the text colour and one that did
    not happen recedes; neither takes a hue, which here means a tile or an active control. */
@@ -1225,6 +1220,8 @@ textarea.source.error-state { border-color: var(--err); outline-color: var(--err
   font-size: var(--t-micro); line-height: 1.5;
 }
 .cone-row .copy-exprs { margin-left: auto; opacity: 0; transition: opacity .12s; }
+/* After a change mark, which already takes the free space, the button follows it. */
+.cone-row-head .tile-change ~ .copy-exprs { margin-left: 0; }
 .cone-row:hover .copy-exprs, .cone-row .copy-exprs:focus-visible { opacity: 1; }
 
 /* Nothing drawn: teach the three relations rather than render empty tables. */

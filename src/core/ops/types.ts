@@ -298,6 +298,18 @@ interface OpSpecHooks {
   unknownWork?: boolean;
 
   /**
+   * The operation does no arithmetic: each output element is a copy of an input
+   * element, a constant (a pad), or a cast of one element: a permutation, a
+   * reshape, a slice, a concatenation, a broadcast, a gather. Its FLOPs are zero
+   * by definition rather than by shape, which is why this is declared and not
+   * read off `flopsPerElement`: a reduction over an axis of one also costs zero.
+   * A cone row counts the operations between a tensor and the tile with and
+   * without these (`core/reach.ts`). A barrier does not declare it: its work is
+   * unknown, not absent.
+   */
+  movesData?: true;
+
+  /**
    * What the operation computes inside itself that a kernel holds and that is no tensor of
    * the graph, in words that follow "without": `the scores of causal attention`. No figure
    * of bytes has it, and the surfaces that state a task's memory say so.

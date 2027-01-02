@@ -4,6 +4,7 @@ import { DTYPE_BYTES } from "./dtypes";
 import { opLabel } from "./ops/index";
 import { Layout, rowMajor } from "./ops/types";
 import { nodeContext, PropResult } from "./propagate";
+import { coneReach, Reach } from "./reach";
 import { Region, count, formatBoxIndices, regionOverlap, sortedReasons } from "./region";
 import { elementCount } from "./shapes";
 
@@ -11,6 +12,9 @@ export type TensorReadout = {
   tensorId: string;
   name: string;
   depth: number;
+  /** The paths joining the tile to this tensor: shortest, longest, computing
+   * operations on them, and how many (`core/reach.ts`). */
+  reach: Reach;
   elements: number;
   totalElements: number;
   /** The byte count, an upper bound when the region is over-approximated. */
@@ -173,7 +177,11 @@ export function asBytes(t: Tensor, f: Figure, overflow = "figure exceeds safe in
  */
 export function coneReadout(graph: ResolvedGraph, prop: PropResult): TensorReadout[] {
   const tensors: TensorReadout[] = [];
+  const reaches = coneReach(prop);
   for (const [tid, tr] of prop.tensors) {
+    // Every tensor a cone lists is a root or was reached through a link.
+    const reach = reaches.get(tid);
+    if (!reach) throw new Error(`cone lists "${tid}" with no link reaching it`);
     const t = graph.tensors[tid];
     const elements = count(tr.region);
     const exprs = regionSliceExprs(t.name, tr.region);
@@ -181,6 +189,7 @@ export function coneReadout(graph: ResolvedGraph, prop: PropResult): TensorReado
       tensorId: tid,
       name: t.name,
       depth: tr.depth,
+      reach,
       elements,
       totalElements: elementCount(t.resolved),
       byteFigure: byteFigure(t, elements, tr.region),

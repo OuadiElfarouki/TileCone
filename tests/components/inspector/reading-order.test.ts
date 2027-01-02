@@ -2,11 +2,9 @@ import { describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Inspector } from "../../../src/components/inspector/Inspector";
-import { coneGroups } from "../../../src/components/inspector/cones";
 import { reuseDisclosure } from "../../../src/components/inspector/operand-reuse";
 import { EXAMPLES } from "../../../src/examples/index";
 import { useStore } from "../../../src/state/store";
-import type { TensorReadout } from "../../../src/core/metrics";
 
 // Static-render tests read the live test store rather than Zustand's initial
 // server snapshot. Actions and all derivation logic remain the real implementation.
@@ -38,12 +36,12 @@ describe("the Dependencies panel's reading order", () => {
     expect(at("What it needs")).toBeLessThan(at("What it feeds"));
   });
 
-  it("lists the backward cone's graph inputs before its intermediates", () => {
+  it("lists the backward cone from the nearest tensor to the farthest, in one list", () => {
     const html = attention();
-    expect(html.indexOf("Graph inputs")).toBeGreaterThan(html.indexOf("What it needs"));
-    expect(html.indexOf("Graph inputs")).toBeLessThan(html.indexOf("Intermediates"));
-    expect(html.indexOf("<b>Wo</b>")).toBeLessThan(html.indexOf("Intermediates"));
-    expect(html.indexOf("<b>Scores</b>")).toBeGreaterThan(html.indexOf("Intermediates"));
+    expect(html).not.toContain("Intermediates");
+    expect(html.indexOf("<b>Wo</b>")).toBeGreaterThan(html.indexOf("What it needs"));
+    expect(html.indexOf("<b>Wo</b>")).toBeLessThan(html.indexOf("<b>Scores</b>"));
+    expect(html.indexOf("<b>Scores</b>")).toBeLessThan(html.indexOf("<b>Wq</b>"));
   });
 
   it("offers the constraint the summary leaves out, softmax among them", () => {
@@ -104,25 +102,5 @@ describe("operand reuse disclosure", () => {
 
   it("keeps a list holding the lit lens open, with nothing offering to close it", () => {
     expect(reuseDisclosure(9, true, false)).toEqual({ open: true, toggle: false });
-  });
-});
-
-describe("cone row groups", () => {
-  const row = (tensorId: string, isInput: boolean) => ({ tensorId, isInput }) as TensorReadout;
-
-  it("splits a backward cone into graph inputs, then intermediates, keeping order", () => {
-    const groups = coneGroups("backward", [row("T1", false), row("X", true), row("T2", false), row("W", true)]);
-    expect(groups.map((group) => [group.title, group.rows.map((r) => r.tensorId)])).toEqual([
-      ["Graph inputs", ["X", "W"]],
-      ["Intermediates", ["T1", "T2"]],
-    ]);
-  });
-
-  it("leaves a cone with one kind of row, and the forward cone, ungrouped", () => {
-    expect(coneGroups("backward", [row("X", true), row("W", true)])).toEqual([
-      { title: null, rows: [row("X", true), row("W", true)] },
-    ]);
-    const forward = [row("Y", false), row("Z", false)];
-    expect(coneGroups("forward", forward)).toEqual([{ title: null, rows: forward }]);
   });
 });
