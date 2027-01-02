@@ -60,7 +60,7 @@ export function usePlacementCarry({ resolved, baseLayout, layoutPending, scene, 
      offsets measured against the old layout would put the cards somewhere the
      reader never left them, a grown card on top of its neighbour. Carry the
      drawn placement across instead, as a size-only run does: every card stays
-     where it was drawn, and one that grew is nudged clear.
+     where it was drawn, and one that grew moves clear.
      Folding or showing tensors is different: the cards that come back need room
      between the others, so the new placement stands and the offsets apply to it
      untouched. Folding again then gives back exactly the picture before.

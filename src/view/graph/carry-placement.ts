@@ -2,8 +2,10 @@ import { NODE_GAP, Rect, rectsOverlap } from "./graph-geometry";
 import { nodeKey, PlacedGraphNode } from "./graph-scene";
 import type { NodeOffsets } from "./node-layout";
 
-/** Moves a node may take to clear its neighbours before it is sent past them. */
-const MAX_NUDGES = 32;
+/** A place is kept as an offset from the layout's, so reading it back can be off by a rounding
+ * error. Nodes a whole gap apart must not read as too close, or they move with nothing changed. */
+export const ROUNDING = 1e-6;
+const tooClose = (a: Rect, b: Rect): boolean => rectsOverlap(a, b, NODE_GAP - ROUNDING);
 
 /**
  * Offsets that keep every node of a size-only rebuild where it was on screen.
@@ -15,10 +17,8 @@ const MAX_NUDGES = 32;
  *
  * Nodes that did not grow are placed first and exactly: shrinking about the
  * same centre cannot bring two of them closer than they were. A node that grew
- * may then overlap a neighbour, so it alone is nudged - by the shortest move
- * that clears the neighbour it meets, repeated until it is clear, and past
- * everything to its right if that does not settle. Nodes absent from
- * `previous` stay at their generated position.
+ * may then overlap a neighbour, so it alone moves, to the nearest place that is
+ * free (`clear`). Nodes absent from `previous` start at their generated position.
  */
 export function carriedOffsets(
   previous: ReadonlyMap<string, Rect>,
@@ -57,28 +57,43 @@ export function carriedOffsets(
   return offsets;
 }
 
-/** `rect` moved clear of every rect in `placed`, by short moves where possible. */
+/**
+ * `start`, or the nearest place for it that is a node gap clear of every rect in
+ * `placed`. Each of those keeps the corner of `start` out of an open box. The nearest
+ * point outside them all has an x that is the corner's own or a side of a box, so it is
+ * enough to slide up and down at each of those.
+ */
 export function clear(start: Rect, placed: readonly Rect[]): Rect {
-  let rect = start;
-  for (let step = 0; step < MAX_NUDGES; step++) {
-    const hit = placed.find((other) => rectsOverlap(rect, other));
-    if (!hit) return rect;
-    const moves = [
-      { x: hit.x + hit.w + NODE_GAP - rect.x, y: 0 },
-      { x: hit.x - NODE_GAP - rect.w - rect.x, y: 0 },
-      { x: 0, y: hit.y + hit.h + NODE_GAP - rect.y },
-      { x: 0, y: hit.y - NODE_GAP - rect.h - rect.y },
-    ];
-    const move = moves.reduce((best, m) =>
-      Math.abs(m.x) + Math.abs(m.y) < Math.abs(best.x) + Math.abs(best.y) ? m : best
-    );
-    rect = { ...rect, x: rect.x + move.x, y: rect.y + move.y };
+  if (!placed.some((other) => tooClose(start, other))) return start;
+  const taken = placed.map((other) => ({
+    left: other.x - NODE_GAP - start.w, right: other.x + other.w + NODE_GAP,
+    top: other.y - NODE_GAP - start.h, bottom: other.y + other.h + NODE_GAP,
+  }));
+  const columns = [start.x, ...taken.flatMap(({ left, right }) => [right, left])]
+    .sort((a, b) => Math.abs(a - start.x) - Math.abs(b - start.x));
+  const down = taken.map((box) => ({ ...box, from: box.top, to: box.bottom })).sort((a, b) => a.from - b.from);
+  const up = taken.map((box) => ({ ...box, from: -box.bottom, to: -box.top })).sort((a, b) => a.from - b.from);
+  let best = { x: start.x, y: start.y, far: Infinity };
+  for (const x of columns) {
+    const dx = Math.abs(x - start.x);
+    if (dx >= best.far) break;
+    const across = ({ left, right }: { left: number; right: number }) => left < x && x < right;
+    for (const y of [firstFree(start.y, down.filter(across)), -firstFree(-start.y, up.filter(across))]) {
+      const far = Math.hypot(dx, y - start.y);
+      if (far < best.far) best = { x, y, far };
+    }
   }
-  // Short moves can trade one neighbour for another indefinitely. Past the
-  // rightmost node there is nothing left to meet.
-  if (!placed.some((other) => rectsOverlap(rect, other))) return rect;
-  const right = Math.max(...placed.map((other) => other.x + other.w));
-  return { ...rect, x: right + NODE_GAP };
+  return { ...start, x: best.x, y: best.y };
+}
+
+/** The first place from `start` on that lies inside none of the spans, which come in order of `from`. */
+function firstFree(start: number, spans: readonly { from: number; to: number }[]): number {
+  let at = start;
+  for (const { from, to } of spans) {
+    if (from >= at) break;
+    at = Math.max(at, to);
+  }
+  return at;
 }
 
 /** Keep the chosen node fixed and move only nodes whose reserved footprints
@@ -100,7 +115,7 @@ export function roomForNode(
     return { key, node, rect };
   });
   const fixed = new Set(entries.filter((entry) => entry.key === anchor ||
-    !entries.some((other) => other !== entry && rectsOverlap(entry.rect, other.rect))));
+    !entries.some((other) => other !== entry && tooClose(entry.rect, other.rect))));
   const placed: Rect[] = [];
   const result: NodeOffsets = Object.create(null);
   for (const entry of [...fixed, ...entries.filter((entry) => !fixed.has(entry))]) {

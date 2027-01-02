@@ -48,8 +48,32 @@ export function buildBaseGraphLayout(
       foldsWithinGroups(resolved, arrangement.folded, [...collapsed, ...framed]), collapsed, framed);
   }
   const foldable = [...foldTargets(resolved).keys()];
+  // Placing a long graph whole takes most of the time of opening it, and would only show that it must fold.
+  const { across, down } = leastExtents(resolved, measureFor([], []));
+  if (foldable.length && fit({ width: across, height: 1 }) < FOLD_BELOW && fit({ width: 1, height: down }) < FOLD_BELOW)
+    return layoutFitting(resolved, measureFor, foldable);
   const whole = layoutFitting(resolved, measureFor, []);
   return fit(whole) >= FOLD_BELOW || !foldable.length ? whole : layoutFitting(resolved, measureFor, foldable);
+}
+
+/**
+ * How wide the unfolded graph is at least, left to right, and how high, top to bottom. Every
+ * node of a path has a rank of its own, so the sizes along the longest path add up; the room
+ * between ranks is left out.
+ * @internal Exported for tests.
+ */
+export function leastExtents(resolved: ResolvedGraph, measure: TensorMeasure): { across: number; down: number } {
+  const along = (sizeOf: (size: Pick<Rect, "w" | "h">) => number): number => {
+    const upTo = new Map<string, number>();
+    const own = (id: string) => sizeOf(measure(resolved.tensors[id]));
+    const at = (id: string) => upTo.get(id) ?? own(id);
+    for (const node of resolved.topo) {
+      const before = Math.max(0, ...node.inputs.map(at)) + sizeOf(operationSize([node]));
+      for (const id of node.outputs) upTo.set(id, before + own(id));
+    }
+    return Math.max(0, ...Object.keys(resolved.tensors).map(at));
+  };
+  return { across: along(({ w }) => w), down: along(({ h }) => h) };
 }
 
 function layoutFitting(
@@ -67,6 +91,8 @@ function layoutFitting(
 export function operationText(calls: readonly Node[]): string {
   return calls.length > 1 ? `${opCallLabel(mainCall(calls))} +${calls.length - 1}` : opCallLabel(calls[0]);
 }
+
+const operationSize = (calls: readonly Node[]) => ({ w: Math.max(64, operationText(calls).length * 8 + 22), h: 30 });
 
 /** A collapsed group's node holds its name and its operation count on two lines. */
 export const GROUP_NODE_HEIGHT = 44;
@@ -121,9 +147,8 @@ function layoutAlong(
   }
   for (const [id, calls] of groups) {
     const group = groupOf.get(calls[0].id);
-    graph.setNode(`n:${id}`, group
-      ? { width: groupNodeWidth(group, hiddenBy.get(group.key)!.length), height: GROUP_NODE_HEIGHT }
-      : { width: Math.max(64, operationText(calls).length * 8 + 22), height: 30 });
+    const { w, h } = group ? { w: groupNodeWidth(group, hiddenBy.get(group.key)!.length), h: GROUP_NODE_HEIGHT } : operationSize(calls);
+    graph.setNode(`n:${id}`, { width: w, height: h });
   }
 
   const frames: GroupFrame[] = [];

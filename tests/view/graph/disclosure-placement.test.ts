@@ -134,6 +134,29 @@ describe("keeping nodes in place beside frames when sizes change", () => {
     expect(b.x + b.w / 2 - (a.x + a.w / 2)).toBe(160);
   });
 
+  it("leaves the usual gap beside a card that grew", () => {
+    const row = [at("a", 0, 0, 20, 20), at("b", 40, 0, 20, 20), at("c", 0, 200, 76, 40), at("d", 60, 200, 40, 40)];
+    const was = new Map<string, Rect>([...row.slice(0, 2), { ...row[2], w: 40 }, row[3]].map((node) => [`t:${node.id}`, node]));
+    const [, , c, d] = placedBy(row, carriedAroundFrames(was, row, frames));
+    expect(d.x - (c.x + c.w)).toBe(NODE_GAP);
+  });
+
+  it("moves nothing near a frame when a card elsewhere grows", () => {
+    // c is 8 px from the frame, as near as a drag can bring it. The places do not survive an offset exactly.
+    for (let i = 1; i <= 50; i++) {
+      const by = i / 7, was = new Map<string, Rect>([
+        ["t:a", { x: by, y: by, w: 20, h: 20 }], ["t:b", { x: 100 + by, y: by, w: 20, h: 20 }],
+        ["t:c", { x: 138 + by, y: by, w: 20, h: 20 }], ["t:d", { x: 2000, y: 0, w: 20, h: 20 }],
+      ]);
+      const base = [at("a", i / 3, i / 9, 20, 20), at("b", 311 / i, 7.1, 20, 20), at("c", 500.3, i / 11, 20, 20), at("d", 900, 0, 60, 60)];
+      const nodes = placedBy(base, carriedAroundFrames(was, base, frames));
+      for (const node of nodes.slice(0, 3)) {
+        expect(node.x).toBeCloseTo(was.get(`t:${node.id}`)!.x, 6);
+        expect(node.y).toBeCloseTo(was.get(`t:${node.id}`)!.y, 6);
+      }
+    }
+  });
+
   it("moves a card with no place to keep off the frame too", () => {
     const base = [at("a", 1000, 1000, 20, 20), at("b", 1200, 1000, 20, 20), at("new", 90, 0, 20, 20)];
     expect(frameConflicts(placedBy(base, carriedAroundFrames(drawn, base, frames)), frames)).toEqual([]);

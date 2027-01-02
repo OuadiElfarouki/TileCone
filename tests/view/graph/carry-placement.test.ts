@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { carriedOffsets, roomForNode } from "../../../src/view/graph/carry-placement";
+import { carriedOffsets, clear, roomForNode } from "../../../src/view/graph/carry-placement";
 import { NODE_GAP, rectsOverlap } from "../../../src/view/graph/graph-geometry";
 import type { PlacedGraphNode } from "../../../src/view/graph/graph-scene";
 
@@ -31,6 +31,18 @@ describe("making room for requested card sizes", () => {
     const rects = placed(base.map((n) => n.id === "A" ? { ...n, w: 300, h: 400 } : n), offsets);
     for (const [i, a] of rects.entries()) for (const b of rects.slice(i + 1)) expect(rectsOverlap(a, b)).toBe(false);
   });
+  it("leaves cards that are exactly a gap apart where they are", () => {
+    // The places do not survive an offset exactly, which can leave the middle one a hair too little room.
+    let seed = 5;
+    const some = () => (seed = (seed * 48271) % 2147483647) / 2147483647 * 1000;
+    for (let round = 0; round < 500; round++) {
+      const base = ["0", "1", "2"].map((id) => node(id, some(), some(), 100, 100)), x = some(), y = some();
+      const offsets = Object.fromEntries(base.map((n, k) => [`t:${n.id}`, { dx: x + k * (100 + NODE_GAP) - n.x, dy: y - n.y }]));
+      const result = roomForNode([...base, node("far", 5000, 0, 100, 100)], offsets, "t:far", { "t:far": { w: 300, h: 300 } });
+      for (const { id } of base)
+        expect(Math.hypot(result[`t:${id}`].dx - offsets[`t:${id}`].dx, result[`t:${id}`].dy - offsets[`t:${id}`].dy)).toBeLessThan(1e-5);
+    }
+  });
   it("settles a dense graph at all requested sizes without moving the anchor", () => {
     const base = Array.from({ length: 80 }, (_, i) => node(String(i), i * 150, 0, 100, 100));
     const sizes = Object.fromEntries(base.map((n) => [`t:${n.id}`, { w: n.id === "0" ? 1800 : 130, h: n.id === "0" ? 1000 : 130 }]));
@@ -38,6 +50,34 @@ describe("making room for requested card sizes", () => {
     expect(offsets["t:0"]).toBeUndefined();
     const rects = placed(base.map((n) => ({ ...n, ...sizes[`t:${n.id}`] })), offsets);
     for (const [i, a] of rects.entries()) for (const b of rects.slice(i + 1)) expect(rectsOverlap(a, b)).toBe(false);
+  });
+});
+
+describe("the nearest free place", () => {
+  const square = (x: number, y: number, size = 100) => ({ x, y, w: size, h: size });
+
+  it("is where the rect is, when nothing is near", () => {
+    expect(clear(square(0, 0), [square(100 + NODE_GAP, 0)])).toEqual(square(0, 0));
+  });
+
+  it("is found between close neighbours, where short moves alone would go back and forth", () => {
+    // Too narrow a gap for the card on its own row: the nearest place is above or below, not past the row.
+    const row = Array.from({ length: 20 }, (_, i) => square(i * 130, 0));
+    expect(clear({ x: 180, y: 0, w: 110, h: 100 }, row)).toEqual({ x: 180, y: 100 + NODE_GAP, w: 110, h: 100 });
+  });
+
+  it("is free, and no free place on a grid is nearer", () => {
+    let seed = 11;
+    const below = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
+    for (let round = 0; round < 60; round++) {
+      const placed = Array.from({ length: 1 + below(8) }, () => ({ x: below(300), y: below(300), w: 10 + below(90), h: 10 + below(90) }));
+      const start = { x: below(300), y: below(300), w: 10 + below(60), h: 10 + below(60) };
+      const free = (rect: typeof start) => !placed.some((other) => rectsOverlap(rect, other));
+      const found = clear(start, placed), far = Math.hypot(found.x - start.x, found.y - start.y);
+      expect(free(found)).toBe(true);
+      for (let x = start.x - 400; x <= start.x + 400; x += 5) for (let y = start.y - 400; y <= start.y + 400; y += 5)
+        if (Math.hypot(x - start.x, y - start.y) < far - 1e-9) expect(free({ ...start, x, y })).toBe(false);
+    }
   });
 });
 

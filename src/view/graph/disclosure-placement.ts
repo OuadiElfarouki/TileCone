@@ -1,7 +1,7 @@
 import type { ResolvedGraph } from "../../core/graph";
 import type { ArrangeMotion } from "./arrange-tween";
 import { groupHiddenTensors, groupNodeId } from "./collapse";
-import { clear } from "./carry-placement";
+import { clear, ROUNDING } from "./carry-placement";
 import { NODE_GAP, rectsOverlap, type Rect } from "./graph-geometry";
 import { frameBounds, frameConflicts, frameRect } from "./frames";
 import { nodeKey, type GroupFrame, type LayoutDirection, type PlacedGraphNode } from "./graph-scene";
@@ -185,11 +185,11 @@ export function createdInPlace(
   return members ? unfoldedInPlace(drawn, base, created, members, frames, direction) : still;
 }
 
-/** Where each unit goes once those that grew over another are moved clear of it, lower `rank` first. */
-function clearedOf<T extends { rect: Rect; grew: boolean }>(units: readonly T[], rank: (unit: T) => number): Map<T, Rect> {
+/** Where each unit goes once those that grew to within `gap` of another are moved clear of it, lower `rank` first. */
+function clearedOf<T extends { rect: Rect; grew: boolean }>(units: readonly T[], rank: (unit: T) => number, gap: number): Map<T, Rect> {
   const settled = new Map(units.map((unit) => [unit, unit.rect]));
   const covering = units.filter((unit) => unit.grew &&
-    units.some((other) => other !== unit && rectsOverlap(unit.rect, other.rect, 0)));
+    units.some((other) => other !== unit && rectsOverlap(unit.rect, other.rect, gap)));
   for (const unit of covering) settled.delete(unit);
   for (const unit of covering.sort((a, b) => rank(a) - rank(b) || a.rect.x - b.rect.x))
     settled.set(unit, clear(unit.rect, [...settled.values()]));
@@ -199,17 +199,18 @@ function clearedOf<T extends { rect: Rect; grew: boolean }>(units: readonly T[],
 const isLarger = (rect: Rect, was: Rect | null | undefined): boolean => !!was && (rect.w > was.w || rect.h > was.h);
 
 /** A frame with one member grown and another shrunk can take new room without being larger. */
-const reachesPast = (rect: Rect, was: Rect | null): boolean => !!was &&
-  (rect.x < was.x || rect.y < was.y || rect.x + rect.w > was.x + was.w || rect.y + rect.h > was.y + was.h);
+const reachesPast = (rect: Rect, was: Rect | null): boolean => !!was && Math.max(
+  was.x - rect.x, was.y - rect.y, rect.x + rect.w - was.x - was.w, rect.y + rect.h - was.y - was.h) > ROUNDING;
 
 /**
  * `offsets` with whatever grew over a neighbour moved clear of it, as a size edit does
  * (`carriedOffsets`). What is folded sets the scale of every card (`drawingScale`), so a
  * group edit can enlarge cards anywhere. A frame grows with its members: they are cleared
- * of one another first, and then the frame moves as one with what it holds.
+ * of one another first, and then the frame moves as one with what it holds. A group edit
+ * moves only what is covered; `gap` also moves what grew too close.
  */
 export function clearOfGrown(
-  drawn: ReadonlyMap<string, Rect>, base: readonly PlacedGraphNode[], offsets: NodeOffsets, frames: readonly GroupFrame[]
+  drawn: ReadonlyMap<string, Rect>, base: readonly PlacedGraphNode[], offsets: NodeOffsets, frames: readonly GroupFrame[], gap = 0
 ): NodeOffsets {
   const target = new Map(base.map((node) => {
     const { dx, dy } = offsets[keyOf(node)] ?? { dx: 0, dy: 0 };
@@ -222,13 +223,13 @@ export function clearOfGrown(
   const framed = new Set(frames.flatMap(({ nodes }) => nodes));
   const units = cards([...target.keys()].filter((key) => !framed.has(key)));
   for (const { nodes } of frames) {
-    for (const [{ keys: [key] }, rect] of clearedOf(cards(nodes), () => 0)) target.set(key, rect);
+    for (const [{ keys: [key] }, rect] of clearedOf(cards(nodes), () => 0, gap)) target.set(key, rect);
     const rect = frameRect(nodes.flatMap((key) => target.get(key) ?? []));
     // A frame that was not drawn has just been given its room.
     const was = nodes.every((key) => drawn.has(key)) ? frameRect(nodes.map((key) => drawn.get(key)!)) : null;
     if (rect) units.push({ keys: [...nodes], rect: frameBounds(rect), grew: reachesPast(rect, was), framed: true });
   }
-  for (const [unit, { x, y }] of clearedOf(units, (unit) => (unit.framed ? 0 : 1))) {
+  for (const [unit, { x, y }] of clearedOf(units, (unit) => (unit.framed ? 0 : 1), gap)) {
     const dx = x - unit.rect.x, dy = y - unit.rect.y;
     if (!dx && !dy) continue;
     for (const key of unit.keys) {
@@ -249,7 +250,7 @@ export function carriedAroundFrames(
 ): NodeOffsets {
   // A node that was not drawn has no place to keep, so it gives way as a grown one does.
   const before = new Map([...base.map((node) => [keyOf(node), { x: node.x, y: node.y, w: 0, h: 0 }] as const), ...drawn]);
-  return clearOfGrown(before, base, keptInPlace(drawn, base), frames);
+  return clearOfGrown(before, base, keptInPlace(drawn, base), frames, NODE_GAP);
 }
 
 /** A group edit waiting for its layout, as the store records it (`State["groupPlacement"]`). */

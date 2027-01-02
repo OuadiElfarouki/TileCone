@@ -532,7 +532,7 @@ turned every right-click into an edit.
 columns (or slice or unfold it) so it grows next to a neighbour, and Ctrl/Cmd-drag both cards.
 **Expect.** It stops without overlapping. The blocked state is visibly marked, and the node's
 tooltip names what is blocking. A card whose footprint changes stays where it was drawn, and one
-that grew is nudged clear of its neighbours, and of the frame of a group it is not in, rather than
+that grew moves to the nearest place clear of its neighbours, and of the frame of a group it is not in, rather than
 laid over them. A group whose cards grew gives way as one, and the operations around it stay. Should two nodes ever
 overlap, either can still be dragged away from the other; only a new overlap is refused.
 **Why.** A silent refusal to move is indistinguishable from a broken drag, and a pair of nodes

@@ -5,7 +5,12 @@ import { compileDSL } from "../../../src/parse/compiler";
 import { useStore } from "../../../src/state/store";
 import { decodeWorkspace, encodeWorkspace, linkToRestore, workspaceToLink } from "../../../src/state/share";
 import { parseWorkspaceDocument, sameSavedWorkspace, serializeWorkspace } from "../../../src/state/workspace-document";
+import { leastExtents } from "../../../src/view/graph/base-layout";
 import { foldedCalls, foldTargets, hiddenTensors, mainCall } from "../../../src/view/graph/folds";
+import { FOLD_BELOW, READABLE_FIT, referenceFit } from "../../../src/view/graph/viewport";
+import { tensorCardSize } from "../../../src/view/tensor/card-size";
+import { planesOf } from "../../../src/view/tensor/seeds";
+import { graphScale } from "../../../src/view/tensor/tiling";
 import { layoutArtifact } from "../../../src/worker/layout-jobs";
 
 const exported = import.meta.glob("../../fixtures/pytorch/*.tc", { query: "?raw", import: "default", eager: true }) as Record<string, string>;
@@ -110,6 +115,33 @@ describe("the folded picture", () => {
     // A link can name one half too.
     for (const half of ["P", "b"])
       expect(layoutArtifact(graph, 1, {}, { direction: "LR", folded: [half] }).folded).toEqual([]);
+  });
+});
+
+describe("choosing how to draw a graph", () => {
+  const rows = (n: number, row: (i: number, before: string) => string) =>
+    `X = Tensor(64, 64)\n${Array.from({ length: n }, (_, i) => row(i, i ? `D${i - 1}` : "X")).join("")}`;
+  const SHAPES: [string, string][] = [
+    ...[2, 4, 5, 6, 8, 24].map((n): [string, string] => [`a chain of ${n}`, rows(n, (i, x) => `D${i} = ${i % 2 ? `relu(${x})` : `permute_dims(${x}, [1, 0])`}\n`)]),
+    ...[1, 2, 3, 4, 10].map((n): [string, string] => [`${n} diamonds`, rows(n, (i, x) => `A${i} = relu(${x})\nB${i} = permute_dims(${x}, [1, 0])\nD${i} = add(A${i}, B${i})\n`)]),
+    ["separate chains", Array.from({ length: 16 }, (_, i) => `X${i} = Tensor(8, 8)\nR${i} = reshape(X${i}, [64])\nY${i} = relu(R${i})\n`).join("")],
+    ["a split", "X = Tensor(8, 64)\nA, B = split(X, [32, 32], axis=1)\nC = reshape(A, [256])\nD = reshape(B, [256])\nE = add(C, D)\n"],
+    ["a scalar, and an input nothing reads", "X = Tensor(8, 8)\nU = Tensor(4096, 2)\nY = relu(X)\nS = sum(Y)\nT = exp(S)\n"],
+  ];
+
+  it.each([...PROGRAMS, ...SHAPES])("is the same as trying every placement, for %s", (_name, source) => {
+    const graph = graphOf(source), px = graphScale(planesOf(graph));
+    const placed = (direction: "LR" | "TB", folded: string[]) => layoutArtifact(graph, px, {}, { direction, folded });
+    const fitting = (folded: string[]) => {
+      const across = placed("LR", folded), down = placed("TB", folded);
+      return referenceFit(across) < READABLE_FIT && referenceFit(down) >= 1.15 * referenceFit(across) ? down : across;
+    };
+    const whole = fitting([]), targets = [...foldTargets(graph).keys()];
+    expect(layoutArtifact(graph, px)).toEqual(referenceFit(whole) >= FOLD_BELOW || !targets.length ? whole : fitting(targets));
+    // The bound that spares a long graph the first two is never more than what they take.
+    const { across, down } = leastExtents(graph, (tensor) => tensorCardSize(tensor, px));
+    expect(across).toBeLessThanOrEqual(placed("LR", []).width);
+    expect(down).toBeLessThanOrEqual(placed("TB", []).height);
   });
 });
 
