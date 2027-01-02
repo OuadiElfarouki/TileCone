@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { EXAMPLES } from "../../../src/examples/index";
 import { compileDSL } from "../../../src/parse/compiler";
 import {
-  clearOfGrown, createdInPlace, foldedInPlace, groupMemberKeys, keptInPlace, makeRoom, placeGroupEdit, unfoldedInPlace,
+  carriedAroundFrames, clearOfGrown, createdInPlace, foldedInPlace, groupMemberKeys, keptInPlace, makeRoom, placeGroupEdit, unfoldedInPlace,
 } from "../../../src/view/graph/disclosure-placement";
 import { frameBounds, frameConflicts, frameRect } from "../../../src/view/graph/frames";
 import { NODE_GAP, rectsOverlap, type Rect } from "../../../src/view/graph/graph-geometry";
@@ -95,6 +95,58 @@ Y = add(S3, N)
         return { ...node, x: node.x + dx, y: node.y + dy };
       });
       // Otherwise the scene would draw the nodes in conflict back in the new layout's places, among the kept ones.
+      expect(frameConflicts(nodes, after.frames!)).toEqual([]);
+      expect(nodes.flatMap((a, i) => nodes.slice(i + 1).filter((b) => rectsOverlap(a, b, 0)).map((b) => `${a.id}/${b.id}`))).toEqual([]);
+    }
+  });
+});
+
+describe("keeping nodes in place beside frames when sizes change", () => {
+  const at = (id: string, x: number, y: number, w: number, h: number): PlacedGraphNode => ({ id, kind: "tensor", x, y, w, h });
+  const placedBy = (base: readonly PlacedGraphNode[], offsets: NodeOffsets) => base.map((node) => {
+    const { dx, dy } = offsets[nodeKey(node.kind, node.id)] ?? { dx: 0, dy: 0 };
+    return { ...node, x: node.x + dx, y: node.y + dy };
+  });
+  const frames = [{ key: "g", nodes: ["t:a", "t:b"] }];
+  const drawn = new Map<string, Rect>([
+    ["t:a", { x: 0, y: 0, w: 20, h: 20 }], ["t:b", { x: 200, y: 0, w: 20, h: 20 }], ["t:c", { x: 80, y: 60, w: 40, h: 20 }],
+  ]);
+
+  it("moves a card that grows into a frame, and leaves the frame's members", () => {
+    // The card meets no member, only the frame around them.
+    const base = [at("a", 1000, 1000, 20, 20), at("b", 1200, 1000, 20, 20), at("c", 1500, 1200, 40, 100)];
+    const [a, b, c] = placedBy(base, carriedAroundFrames(drawn, base, frames));
+    expect([a, b]).toEqual([{ ...base[0], x: 0, y: 0 }, { ...base[1], x: 200, y: 0 }]);
+    expect(frameConflicts([a, b, c], frames)).toEqual([]);
+    // By the short way, not to its generated place.
+    expect([c.x, c.y < 200]).toEqual([80, true]);
+  });
+
+  it("moves a frame that reaches further on one side without being larger", () => {
+    const wide = new Map<string, Rect>([
+      ["t:a", { x: 0, y: 0, w: 120, h: 40 }], ["t:b", { x: 200, y: 0, w: 40, h: 40 }], ["t:c", { x: 270, y: 0, w: 40, h: 40 }],
+    ]);
+    const base = [at("a", 1000, 1000, 40, 40), at("b", 1200, 1000, 120, 40), at("c", 1500, 1000, 40, 40)];
+    const [a, b, c] = placedBy(base, carriedAroundFrames(wide, base, frames));
+    expect(frameConflicts([a, b, c], frames)).toEqual([]);
+    expect(c).toEqual({ ...base[2], x: 270, y: 0 });
+    // The group moved as one: its members are as far apart as their drawn centres were.
+    expect(b.x + b.w / 2 - (a.x + a.w / 2)).toBe(160);
+  });
+
+  it("moves a card with no place to keep off the frame too", () => {
+    const base = [at("a", 1000, 1000, 20, 20), at("b", 1200, 1000, 20, 20), at("new", 90, 0, 20, 20)];
+    expect(frameConflicts(placedBy(base, carriedAroundFrames(drawn, base, frames)), frames)).toEqual([]);
+  });
+
+  it("leaves no node in a frame, or over another, when an attention's sequence grows", () => {
+    const source = EXAMPLES.find((example) => example.name === "Multi-head attention")!.dsl;
+    const K = ["einsum_Kp", "reshape_K4", "permute_dims_Kh"];
+    for (const direction of ["LR", "TB"] as const) for (const groups of [[Q], [Q, K]]) {
+      const arrangement = { direction, folded: [], collapsed: [], framed: groups.map((nodeIds) => ({ key: nodeIds[0], nodeIds })) };
+      const before = drawnOf(layoutArtifact(attention, 1, {}, arrangement));
+      const after = layoutArtifact(compileDSL(source.replace("S = 128", "S = 512")).resolved, 1, {}, arrangement);
+      const nodes = placedBy(after.nodes, carriedAroundFrames(before.drawn, after.nodes, after.frames!));
       expect(frameConflicts(nodes, after.frames!)).toEqual([]);
       expect(nodes.flatMap((a, i) => nodes.slice(i + 1).filter((b) => rectsOverlap(a, b, 0)).map((b) => `${a.id}/${b.id}`))).toEqual([]);
     }

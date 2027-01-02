@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { EXAMPLES } from "../src/examples";
-import { act, expect, snapshot, test } from "./fixtures";
+import { act, expect, runSource, snapshot, test } from "./fixtures";
 
 type Groups = { name: string; nodeIds: string[]; collapsed: boolean }[];
 const store = (page: Page) => page.evaluate(() => {
@@ -185,4 +185,22 @@ test("a small graph's group is framed around its operations and the tensor betwe
   await expect(menu(page)).toBeVisible();
   await expect(item(page, "Fold on canvas")).toBeVisible();
   await page.keyboard.press("Escape");
+});
+
+test("a longer sequence moves a group as one, and no operation outside it", async ({ page }) => {
+  await openAttention(page);
+  await act(page, "createOperationGroup", Q, "Q projection");
+  await expect(frame(page, Q[0])).toHaveCount(1);
+  const before = await drawn(page);
+  const source = (await snapshot(page)).dslText;
+  await runSource(page, source.replace("S = 128", "S = 512"));
+  await expect.poll(async () => (await drawn(page))["t:Qh"].height).not.toBe(before["t:Qh"].height);
+  await expectFrameHolds(page, Q[0], ["n:einsum_Qp", "n:reshape_Q4", "n:permute_dims_Qh", "t:Qp", "t:Q4"]);
+  // Operations keep their size, so only the group, whose cards grew, gives way.
+  const after = await drawn(page);
+  const moved = (key: string) => [after[key].x - before[key].x, after[key].y - before[key].y].map(Math.round);
+  const operations = Object.keys(before).filter((key) => key.startsWith("n:"));
+  const members = Q.map((id) => `n:${id}`);
+  expect(operations.filter((key) => !members.includes(key) && moved(key).some((by) => Math.abs(by) > 1))).toEqual([]);
+  for (const member of members) expect(moved(member)).toEqual(moved(members[0]));
 });
