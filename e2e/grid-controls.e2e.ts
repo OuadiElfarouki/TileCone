@@ -105,6 +105,20 @@ test("a grid tile steps through powers of two and divisors, within its axis", as
   expect(await tile()).toBe(7);
 });
 
+test("steps pressed in quick succession each move from the last", async ({ page }) => {
+  await runSource(page, "S = 77\nX = Tensor(S, S)\nY = relu(X)");
+  await act(page, "setAxisTile", "S", 4);
+  await page.locator(".grid-popover > summary").click();
+  // The next key arrives as soon as the tile has changed, before the browser runs another task.
+  await page.getByLabel("grid tile for S", { exact: true }).evaluate(async (field) => {
+    for (let press = 0; press < 3; press++) {
+      field.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true, cancelable: true }));
+      for (let turn = 0; turn < 10; turn++) await Promise.resolve();
+    }
+  });
+  await expect.poll(async () => (await snapshot(page)).axisTiles.S).toBe(11);
+});
+
 test("a step on a row that follows the slider keeps the tile as that size's own", async ({ page }) => {
   await page.locator(".grid-popover > summary").click();
   const field = page.getByLabel("grid tile for M", { exact: true });
