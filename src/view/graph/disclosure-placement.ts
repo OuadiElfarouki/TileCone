@@ -198,6 +198,10 @@ function clearedOf<T extends { rect: Rect; grew: boolean }>(units: readonly T[],
 
 const isLarger = (rect: Rect, was: Rect | null | undefined): boolean => !!was && (rect.w > was.w || rect.h > was.h);
 
+/** A frame with one member grown and another shrunk can take new room without being larger. */
+const reachesPast = (rect: Rect, was: Rect | null): boolean => !!was &&
+  (rect.x < was.x || rect.y < was.y || rect.x + rect.w > was.x + was.w || rect.y + rect.h > was.y + was.h);
+
 /**
  * `offsets` with whatever grew over a neighbour moved clear of it, as a size edit does
  * (`carriedOffsets`). What is folded sets the scale of every card (`drawingScale`), so a
@@ -222,7 +226,7 @@ export function clearOfGrown(
     const rect = frameRect(nodes.flatMap((key) => target.get(key) ?? []));
     // A frame that was not drawn has just been given its room.
     const was = nodes.every((key) => drawn.has(key)) ? frameRect(nodes.map((key) => drawn.get(key)!)) : null;
-    if (rect) units.push({ keys: [...nodes], rect: frameBounds(rect), grew: isLarger(rect, was), framed: true });
+    if (rect) units.push({ keys: [...nodes], rect: frameBounds(rect), grew: reachesPast(rect, was), framed: true });
   }
   for (const [unit, { x, y }] of clearedOf(units, (unit) => (unit.framed ? 0 : 1))) {
     const dx = x - unit.rect.x, dy = y - unit.rect.y;
@@ -233,6 +237,19 @@ export function clearOfGrown(
     }
   }
   return offsetsTo(base, target);
+}
+
+/**
+ * `carriedOffsets` for a layout with frames: every node keeps its drawn place, and what grew is
+ * cleared of frames too. A card left inside another group's frame would send the whole group to
+ * its generated place (`keepFramesClean`), away from where the offsets say it is.
+ */
+export function carriedAroundFrames(
+  drawn: ReadonlyMap<string, Rect>, base: readonly PlacedGraphNode[], frames: readonly GroupFrame[]
+): NodeOffsets {
+  // A node that was not drawn has no place to keep, so it gives way as a grown one does.
+  const before = new Map([...base.map((node) => [keyOf(node), { x: node.x, y: node.y, w: 0, h: 0 }] as const), ...drawn]);
+  return clearOfGrown(before, base, keptInPlace(drawn, base), frames);
 }
 
 /** A group edit waiting for its layout, as the store records it (`State["groupPlacement"]`). */

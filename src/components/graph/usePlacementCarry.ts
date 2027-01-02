@@ -3,9 +3,21 @@ import type { ResolvedGraph } from "../../core/graph";
 import { useStore } from "../../state/store";
 import type { ArrangeMotion } from "../../view/graph/arrange-tween";
 import { carriedOffsets } from "../../view/graph/carry-placement";
-import { placeGroupEdit } from "../../view/graph/disclosure-placement";
+import { carriedAroundFrames, placeGroupEdit } from "../../view/graph/disclosure-placement";
 import type { Rect } from "../../view/graph/graph-geometry";
 import { nodeKey, sameDrawing, type BaseGraphLayout, type GraphScene } from "../../view/graph/graph-scene";
+
+type Sizes = Readonly<Record<string, Pick<Rect, "w" | "h">>>;
+
+/** The layout's nodes at the sizes they are drawn at. */
+const sizedNodes = (layout: BaseGraphLayout, sizes: Sizes) => layout.nodes.map((node) => {
+  const size = sizes[nodeKey(node.kind, node.id)];
+  return size ? { ...node, w: size.w, h: size.h } : node;
+});
+
+const carried = (drawn: ReadonlyMap<string, Rect>, layout: BaseGraphLayout, sizes: Sizes) => layout.frames?.length
+  ? carriedAroundFrames(drawn, sizedNodes(layout, sizes), layout.frames)
+  : carriedOffsets(drawn, layout.nodes);
 
 /**
  * Keeps every node where it was drawn when a new layout replaces the one on
@@ -19,7 +31,7 @@ export function usePlacementCarry({ resolved, baseLayout, layoutPending, scene, 
   /** The scene as placed, without any animation in progress. */
   scene: GraphScene | null;
   /** The sizes cards are drawn at, by scene key, as `buildGraphScene` takes them. */
-  sizes: Readonly<Record<string, Pick<Rect, "w" | "h">>>;
+  sizes: Sizes;
   movedRef: MutableRefObject<boolean>;
   /** Called when a group edit is placed in place, with what it moves from. */
   onArrange: (motion: ArrangeMotion, layout: BaseGraphLayout) => void;
@@ -41,8 +53,8 @@ export function usePlacementCarry({ resolved, baseLayout, layoutPending, scene, 
     // A new layout recreates the ResizeObserver, whose initial notification
     // would otherwise re-fit an untouched viewport after the skipped fit.
     movedRef.current = true;
-    carryPlacement(carriedOffsets(drawnRef.current, baseLayout.nodes));
-  }, [placementCarry, baseLayout, layoutPending, carryPlacement, movedRef]);
+    carryPlacement(carried(drawnRef.current, baseLayout, sizes));
+  }, [placementCarry, baseLayout, layoutPending, carryPlacement, sizes, movedRef]);
   /* A new layout of the same graph is a card's footprint changing - a swapped
      plane, a slice or unfold, a tile-position control. Placement reruns, and
      offsets measured against the old layout would put the cards somewhere the
@@ -71,11 +83,8 @@ export function usePlacementCarry({ resolved, baseLayout, layoutPending, scene, 
     if (previous.layout && !sameDrawing(previous.layout, baseLayout)) {
       if (!edit) return;
       setGroupPlacement(null);
-      const nodes = baseLayout.nodes.map((node) => {
-        const size = sizes[nodeKey(node.kind, node.id)];
-        return size ? { ...node, w: size.w, h: size.h } : node;
-      });
-      const placed = placeGroupEdit(edit, resolved, drawnRef.current, drawnFramesRef.current, { ...baseLayout, nodes });
+      const placed = placeGroupEdit(edit, resolved, drawnRef.current, drawnFramesRef.current,
+        { ...baseLayout, nodes: sizedNodes(baseLayout, sizes) });
       if (!placed) return;
       keepViewRef.current = true;
       // As for a carry: the ResizeObserver a new layout recreates would re-fit.
@@ -84,7 +93,7 @@ export function usePlacementCarry({ resolved, baseLayout, layoutPending, scene, 
       onArrange(placed.motion, baseLayout);
       return;
     }
-    carryPlacement(carriedOffsets(drawnRef.current, baseLayout.nodes));
+    carryPlacement(carried(drawnRef.current, baseLayout, sizes));
   }, [resolved, baseLayout, layoutPending, placementCarry, carryPlacement, setGroupPlacement, sizes, movedRef, onArrange]);
   useLayoutEffect(() => {
     // Not while a carry is pending: this commit's scene is the generated layout
