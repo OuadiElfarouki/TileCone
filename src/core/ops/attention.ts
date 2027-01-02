@@ -1,5 +1,5 @@
 import { bool } from "./kinds";
-import { Box, Region, disjointify, empty, fromBox, iv } from "../region";
+import { Interval, Region, empty, fromBox, iv, weightedCount } from "../region";
 import { Sym } from "../shapes";
 import { DependencyNoteDraft, NoteCtx, OpCtx, OpSpec, SymEquality, floatingDTypeOutputs } from "./types";
 import { prefixSteps, separableTally, type Step } from "../tally";
@@ -28,10 +28,13 @@ function equalities(rank: number): { slots: [number, number]; axis: number }[] {
 const wordFor = ({ slots: [a, b], axis }: { slots: [number, number]; axis: number }) =>
   `${ROLES[a]} axis ${axis} and ${ROLES[b]} axis ${axis}`;
 
-/** Pairs of a row before `rows` and a key it sees, of `keys` in all. */
-const pairsBefore = (rows: number, keys: number): number => {
-  const ramp = Math.min(rows, keys);
-  return (ramp * (ramp + 1)) / 2 + (rows - ramp) * keys;
+/** Pairs of a row in [lo, hi) and a key it sees, of `keys` in all. */
+const pairsIn = ({ lo, hi }: Interval, keys: number): number => {
+  // Rows before the last key see one key more than the row above. Of their number and the sum
+  // of their first and last count, one is even: halving it keeps the product exact.
+  const from = Math.min(lo, keys), to = Math.min(hi, keys);
+  const rising = to - from, ends = from + 1 + to;
+  return (rising % 2 ? rising * (ends / 2) : (rising / 2) * ends) + (hi - lo - rising) * keys;
 };
 
 /**
@@ -42,17 +45,13 @@ const pairsBefore = (rows: number, keys: number): number => {
 function attentionFlops(outRegion: Region, ctx: OpCtx): number {
   const rows = rowAxis(ctx), features = rows + 1;
   const keys = extentAt(ctx, 1, rows), width = extentAt(ctx, 0, features);
-  const pairs = (box: Box) =>
-    box.slice(0, rows).reduce((n, I) => n * (I.hi - I.lo), 1) *
-    (pairsBefore(box[rows].hi, keys) - pairsBefore(box[rows].lo, keys));
+  const upToRows = Array.from({ length: features }, (_, axis) => axis);
+  const pairs = (axes: number[]) =>
+    weightedCount(outRegion, axes, (I, axis) => (axis === rows ? pairsIn(I, keys) : I.hi - I.lo));
   // A sum of one term adds nothing.
   const sum = (terms: number) => (terms > 1 ? 2 : 1);
   const perPair = sum(width) * width + 1 + 8;
-  const shared = disjointify({ ...outRegion, boxes: outRegion.boxes.map((box) => [...box.slice(0, features), iv(0, 1)]) });
-  return (
-    perPair * shared.boxes.reduce((n, box) => n + pairs(box), 0) +
-    sum(keys) * disjointify(outRegion).boxes.reduce((n, box) => n + pairs(box) * (box[features].hi - box[features].lo), 0)
-  );
+  return perPair * pairs(upToRows) + sum(keys) * pairs([...upToRows, features]);
 }
 
 /** The one operation whose own intermediates a reader knows by name, so the note says that no figure holds them. */
