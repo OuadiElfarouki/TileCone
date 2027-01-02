@@ -762,17 +762,17 @@ export function sweepSlabs<T>(
  * Cost is Klee's measure problem, and this is the naive recursive form: O(n^d)
  * in the worst case for n boxes of rank d. Measured on crossing families, rank
  * 2 stays near a millisecond at 256 boxes while rank 4 reaches ~140ms there.
- * Cones are one to three boxes in practice and `count` is memoized per region,
+ * Cones are one to three boxes in practice and `count` is memoized per region (`weightedCount` is not),
  * so the cliff is reachable only by a pathological selection on a rank-4
  * tensor. Anything that starts hitting it wants a sweep with a segment tree
  * rather than a wider fast path here. */
-function unionVolume(boxes: Box[], axes: number[]): number {
+function unionVolume(boxes: Box[], axes: number[], sizeOf: IntervalSize = length): number {
   if (boxes.length === 0) return 0;
   if (axes.length === 0) return 1;
   if (boxes.length === 1) {
     let volume = 1;
     for (const axis of axes)
-      volume *= Math.max(0, boxes[0][axis].hi - boxes[0][axis].lo);
+      volume *= Math.max(0, sizeOf(boxes[0][axis], axis));
     return volume;
   }
   if (axes.length === 1) {
@@ -786,19 +786,32 @@ function unionVolume(boxes: Box[], axes: number[]): number {
     for (let i = 1; i < intervals.length; i++) {
       const interval = intervals[i];
       if (interval.lo > hi) {
-        total += hi - lo;
+        total += sizeOf({ lo, hi }, axis);
         lo = interval.lo;
         hi = interval.hi;
       } else if (interval.hi > hi) hi = interval.hi;
     }
-    return total + hi - lo;
+    return total + sizeOf({ lo, hi }, axis);
   }
 
   let total = 0;
-  sweepSlabs(boxes, (b) => b, axes, (active, remaining, _axis, lo, hi) => {
-    total += (hi - lo) * unionVolume(active, remaining);
+  sweepSlabs(boxes, (b) => b, axes, (active, remaining, axis, lo, hi) => {
+    total += sizeOf({ lo, hi }, axis) * unionVolume(active, remaining, sizeOf);
   });
   return total;
+}
+
+/** What an interval of one axis adds to a count. Two halves of it must add up to the whole. */
+type IntervalSize = (interval: Interval, axis: number) => number;
+const length: IntervalSize = ({ lo, hi }) => hi - lo;
+
+/**
+ * The elements that `r` covers over `axes`, each once however many boxes or indices of the
+ * other axes reach it, with intervals measured by `sizeOf`. As exact as `count`, where a
+ * sum over the disjoint form is not: that form becomes a superset past its limits.
+ */
+export function weightedCount(r: Region, axes: number[], sizeOf: IntervalSize): number {
+  return unionVolume(r.boxes.filter((b) => !isEmptyBox(b)), axes, sizeOf);
 }
 
 const countMemo = new WeakMap<Region, number>();

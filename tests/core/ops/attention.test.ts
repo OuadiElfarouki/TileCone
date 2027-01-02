@@ -62,6 +62,44 @@ S = matmul(Q, T)\nM = multiply(S, 0.5)\nP = softmax(M, axis=-1)\nY = matmul(P, V
     expect(flops(source, split).value).toBe(15 * (2 + 3 + 4) + 2 * (2 * 2 + 3 * 4 + 4 * 2));
   });
 
+  /** 15 for a pair of a row and a key at a width of 3, and 2 more for each feature selected in the row. */
+  const byCells = (boxes: Region["boxes"], keys: number) => {
+    const rows = new Map<string, { pairs: number; features: Set<number> }>();
+    for (const [b, r, f] of boxes)
+      for (let i = b.lo; i < b.hi; i++) for (let j = r.lo; j < r.hi; j++) for (let k = f.lo; k < f.hi; k++) {
+        const row = rows.get(`${i},${j}`) ?? { pairs: Math.min(j + 1, keys), features: new Set() };
+        rows.set(`${i},${j}`, { ...row, features: row.features.add(k) });
+      }
+    return [...rows.values()].reduce((n, { pairs, features }) => n + pairs * (15 + 2 * features.size), 0);
+  };
+
+  it("counts a selection of crossing rows and columns exactly", () => {
+    // Its disjoint form outgrows the limit on boxes and becomes a superset.
+    const boxes = Array.from({ length: 20 }, (_, i) => [box([2 * i, 2 * i + 1], [0, 40]), box([0, 40], [2 * i, 2 * i + 1])]).flat();
+    const figure = flops(declared("40, 3", "40, 3", "40, 40") + causal, canonicalize({ boxes, exact: true, reasons: [] }));
+    expect(figure).toMatchObject({ value: 15 * 820 + 2 * 20 * (820 + 400), status: "exact" });
+  });
+
+  it("counts overlapping selections as their elements do", () => {
+    let seed = 7;
+    const below = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
+    for (let round = 0; round < 200; round++) {
+      const shape = [1 + below(3), 1 + below(9), 1 + below(6)], keys = 2 + below(9);
+      const boxes = Array.from({ length: 1 + below(6) }, () => box(...shape.map((n): [number, number] => {
+        const lo = below(n);
+        return [lo, lo + 1 + below(n - lo)];
+      })));
+      const source = declared(`${shape[0]}, ${shape[1]}, 3`, `${shape[0]}, ${keys}, 3`, `${shape[0]}, ${keys}, ${shape[2]}`) + causal;
+      expect(flops(source, canonicalize({ boxes, exact: true, reasons: [] }))).toMatchObject({ value: byCells(boxes, keys), status: "exact" });
+    }
+  });
+
+  it("counts a late row of a long sequence exactly, and gives no figure past the safe integers", () => {
+    const long = 200_000_001, source = declared(`${long}, 3`, `${long}, 3`, `${long}, 1`) + causal;
+    expect(flops(source, fromBox(box([long - 1, long], [0, 1])))).toMatchObject({ value: long * 17, status: "exact" });
+    expect(flops(source, fromBox(box([0, long], [0, 1]))).status).toBe("unknown");
+  });
+
   it("groups the read counts past the budget, upwards", () => {
     const ctx: OpCtx = { inShapes: [[40, 2], [30, 2], [30, 3]], outShapes: [[40, 3]], attrs: { is_causal: true }, limits: { tallyPieces: 4 } as OpCtx["limits"] };
     const tally = attentionOp.multiplicity!(0, box([10, 40], [0, 2]), 2, ctx);
