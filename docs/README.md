@@ -34,6 +34,8 @@ the maintained guides above.
 
 ## Local proposals
 
+- `CONSOLIDATION_2027.md` covers attention cost correctness,
+  placement, layout work, notebook startup and shared contracts across the app.
 - `CONSOLIDATION.md` - the work that follows the review of the Staging result
   and the review before 1.0: correctness fixes, `SYSTEM.md` corrections, the structure of the plan
   subsystem, and the first-use sessions. Each item carries its state.
