@@ -10,15 +10,15 @@ v_bias = Parameter(4, dtype=float32)
 out_weight = Parameter(4, 4, dtype=float32)
 out_bias = Parameter(4, dtype=float32)
 linear_1 = linear(x, q_weight)
-add_1 = add(linear_1, q_bias)  # written as linear and add, so linear_1 is an intermediate that TileCone counts
+add_1 = add(linear_1, q_bias)  # written as linear and add, so linear_1 is a tensor of its own in TileCone
 reshape_1 = reshape(add_1, [2, 3, 2, 2])
 permute_dims_1 = permute_dims(reshape_1, [0, 2, 1, 3])
 linear_2 = linear(x, k_weight)
-add_2 = add(linear_2, k_bias)  # written as linear and add, so linear_2 is an intermediate that TileCone counts
+add_2 = add(linear_2, k_bias)  # written as linear and add, so linear_2 is a tensor of its own in TileCone
 reshape_2 = reshape(add_2, [2, 3, 2, 2])
 permute_dims_2 = permute_dims(reshape_2, [0, 2, 1, 3])
 linear_3 = linear(x, v_weight)
-add_3 = add(linear_3, v_bias)  # written as linear and add, so linear_3 is an intermediate that TileCone counts
+add_3 = add(linear_3, v_bias)  # written as linear and add, so linear_3 is a tensor of its own in TileCone
 reshape_3 = reshape(add_3, [2, 3, 2, 2])
 permute_dims_3 = permute_dims(reshape_3, [0, 2, 1, 3])
 permute_dims_4 = permute_dims(permute_dims_2, [0, 1, 3, 2])
@@ -29,4 +29,4 @@ matmul_2 = matmul(softmax_1, permute_dims_3)
 permute_dims_5 = permute_dims(matmul_2, [0, 2, 1, 3])
 reshape_4 = reshape(permute_dims_5, [2, 3, 4])
 linear_4 = linear(reshape_4, out_weight)
-add_4 = add(linear_4, out_bias)  # written as linear and add, so linear_4 is an intermediate that TileCone counts
+add_4 = add(linear_4, out_bias)  # written as linear and add, so linear_4 is a tensor of its own in TileCone

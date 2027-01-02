@@ -536,8 +536,8 @@ def _emit(heading, declared, comments, calls, output, notices, paths) -> Program
         *extra, last = operations[first:]
         if extra:
             message = (f"written as {', '.join(o.function for o in extra)} and {last.function}, so "
-                       f"{', '.join(o.name for o in extra)} {'is an intermediate' if len(extra) == 1 else 'are intermediates'} "
-                       f"that TileCone counts{'. ' + call.split_note if call.split_note else ''}")
+                       f"{', '.join(o.name for o in extra)} {'is a tensor of its own' if len(extra) == 1 else 'are tensors of their own'} "
+                       f"in TileCone{'. ' + call.split_note if call.split_note else ''}")
             # On the last line, the one PyTorch's result is bound to.
             source.comment(last.line, message)
             notices.append(notice("OPERATION_SPLIT", message, **_where(node)))

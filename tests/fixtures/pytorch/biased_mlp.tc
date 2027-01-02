@@ -6,7 +6,7 @@ up_bias = Parameter(7, dtype=float32)
 down_weight = Parameter(2, 7, dtype=float32)
 down_bias = Parameter(2, dtype=float32)
 linear_1 = linear(x, up_weight)
-add_1 = add(linear_1, up_bias)  # written as linear and add, so linear_1 is an intermediate that TileCone counts
+add_1 = add(linear_1, up_bias)  # written as linear and add, so linear_1 is a tensor of its own in TileCone
 relu_1 = relu(add_1)
 linear_2 = linear(relu_1, down_weight)
-add_2 = add(linear_2, down_bias)  # written as linear and add, so linear_2 is an intermediate that TileCone counts
+add_2 = add(linear_2, down_bias)  # written as linear and add, so linear_2 is a tensor of its own in TileCone

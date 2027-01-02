@@ -15,7 +15,7 @@ mlp_proj_weight = Parameter(64, 256, dtype=float32)
 mlp_proj_bias = Parameter(64, dtype=float32)
 layer_norm_1 = layer_norm(x, ln_1_weight, ln_1_bias, axis=2)  # without eps=1e-05; TileCone does not count its addition, one FLOP per normalized group
 linear_1 = linear(layer_norm_1, attn_qkv_weight)
-add_1 = add(linear_1, attn_qkv_bias)  # written as linear and add, so linear_1 is an intermediate that TileCone counts
+add_1 = add(linear_1, attn_qkv_bias)  # written as linear and add, so linear_1 is a tensor of its own in TileCone
 slice_1 = add_1[:, :, 0:64]
 slice_2 = add_1[:, :, 64:128]
 slice_3 = add_1[:, :, 128:192]
@@ -29,12 +29,12 @@ scaled_dot_product_attention_1 = scaled_dot_product_attention(permute_dims_1, pe
 permute_dims_4 = permute_dims(scaled_dot_product_attention_1, [0, 2, 1, 3])
 reshape_4 = reshape(permute_dims_4, [2, 16, 64])
 linear_2 = linear(reshape_4, attn_proj_weight)
-add_2 = add(linear_2, attn_proj_bias)  # written as linear and add, so linear_2 is an intermediate that TileCone counts
+add_2 = add(linear_2, attn_proj_bias)  # written as linear and add, so linear_2 is a tensor of its own in TileCone
 add_3 = add(x, add_2)
 layer_norm_2 = layer_norm(add_3, ln_2_weight, ln_2_bias, axis=2)  # without eps=1e-05; TileCone does not count its addition, one FLOP per normalized group
 linear_3 = linear(layer_norm_2, mlp_fc_weight)
-add_4 = add(linear_3, mlp_fc_bias)  # written as linear and add, so linear_3 is an intermediate that TileCone counts
+add_4 = add(linear_3, mlp_fc_bias)  # written as linear and add, so linear_3 is a tensor of its own in TileCone
 gelu_1 = gelu(add_4)
 linear_4 = linear(gelu_1, mlp_proj_weight)
-add_5 = add(linear_4, mlp_proj_bias)  # written as linear and add, so linear_4 is an intermediate that TileCone counts
+add_5 = add(linear_4, mlp_proj_bias)  # written as linear and add, so linear_4 is a tensor of its own in TileCone
 add_6 = add(add_3, add_5)

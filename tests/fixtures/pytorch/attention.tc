@@ -6,4 +6,4 @@ permute_dims_1 = permute_dims(k, [0, 1, 3, 2])
 matmul_1 = matmul(q, permute_dims_1)
 multiply_1 = multiply(matmul_1, 0.5)
 softmax_1 = softmax(multiply_1, axis=3)
-matmul_2 = matmul(softmax_1, v)  # written as permute_dims, matmul, multiply, softmax and matmul, so permute_dims_1, matmul_1, multiply_1, softmax_1 are intermediates that TileCone counts. PyTorch may run scaled_dot_product_attention as one kernel that never writes them
+matmul_2 = matmul(softmax_1, v)  # written as permute_dims, matmul, multiply, softmax and matmul, so permute_dims_1, matmul_1, multiply_1, softmax_1 are tensors of their own in TileCone. PyTorch may run scaled_dot_product_attention as one kernel that never writes them

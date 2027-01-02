@@ -23,6 +23,7 @@ import { OperandReuse } from "./operand-reuse";
 import { EmptyPanel } from "./empty-panel";
 import { RegionEditor } from "./tiles";
 import { usePlanReplay } from "./usePlanReplay";
+import { useExplanation } from "../chrome/Explain";
 
 export function Inspector(): React.ReactElement {
   const interactive = useStore(graphIsInteractive);
@@ -45,7 +46,7 @@ const footprintOf = (metrics: AggregateReadout): Figure =>
 const COSTS: { label: string; title?: string; figure: (metrics: AggregateReadout) => Figure; format: (value: number) => string }[] = [
   { label: "FLOPs", figure: (m) => m.flops, format: fmt },
   { label: "input bytes", figure: (m) => m.inputBytes, format: formatBytes },
-  { label: "intermediate", figure: (m) => m.intermediateBytes, format: formatBytes },
+  { label: "intermediate bytes", figure: (m) => m.intermediateBytes, format: formatBytes },
   { label: "output bytes", figure: (m) => m.outputBytes, format: formatBytes },
   {
     label: "footprint",
@@ -57,6 +58,17 @@ const COSTS: { label: string; title?: string; figure: (metrics: AggregateReadout
 
 /** Unmounting retires pending analysis and replay timers with the active view. */
 function ActiveInspector(): React.ReactElement {
+  const costHelp = useExplanation(
+    "the cost",
+    <>
+      Each tensor counts the elements the tile needs of it once, at its own dtype&apos;s width. Input bytes are the
+      graph inputs; intermediate bytes the tensors computed along the way, apart from views (permute, slice,
+      broadcast, a reshape that copies nothing), which share their input&apos;s storage; output bytes the tile.
+      FLOPs count arithmetic, a multiply-add as two, whatever the dtype. The footprint is every byte involved,
+      not memory traffic or what is live at once: whether an intermediate is written to memory is a plan&apos;s
+      choice.
+    </>
+  );
   const resolved = useStore((s) => s.resolved);
   const dark = useDark();
   const selection = useStore((s) => s.selection);
@@ -316,7 +328,9 @@ function ActiveInspector(): React.ReactElement {
                     {!metrics.exact && (
                       <span className="badge approx" title={metrics.reasons.join("; ")}>≈</span>
                     )}
+                    {costHelp.button}
                   </div>
+                  {costHelp.panel}
                   <div className="kv">
                     {COSTS.map(({ label, title, figure, format }) => {
                       const now = figure(metrics);

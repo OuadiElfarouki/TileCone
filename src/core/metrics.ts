@@ -128,8 +128,18 @@ export type AggregateReadout = {
   flops: Figure;
   /** Distinct graph nodes whose arithmetic is absent from `flops`. */
   unknownOperations: number;
+  /** The graph inputs' regions: tensors no operation produces. */
   inputBytes: Figure;
+  /**
+   * The regions of the produced tensors the tile needs computed along the way, apart from
+   * the tile's own tensor and from views. A view (`layoutsOf`) shares its input's storage,
+   * and the region it reads of that input is already counted there, so counting the view as
+   * well would add bytes nothing holds: a transposed weight would double the weight, and a
+   * broadcast bias would count at its broadcast size. The view keeps its cone row.
+   */
   intermediateBytes: Figure;
+  /** The region of the tile's own tensor, counted even when that tensor is a view, since it
+   * is what the tile names. */
   outputBytes: Figure;
   tensors: TensorReadout[];
   /** Whether every figure above is exact; derived from the figures, never tracked beside
@@ -323,8 +333,13 @@ export function computeMetrics(graph: ResolvedGraph, back: PropResult): Aggregat
   // Each byte bucket carries only the rows it actually summed. A widened weight
   // does not make the output-byte figure a bound, and saying it did would put a
   // `\u2264` on a number that is a count.
-  const bucketOf = (t: TensorReadout) =>
-    t.isInput ? "input" : back.roots.includes(t.tensorId) ? "output" : "intermediate";
+  const { views } = layoutsOf(graph);
+  const bucketOf = (t: TensorReadout) => {
+    if (t.isInput) return "input";
+    if (back.roots.includes(t.tensorId)) return "output";
+    const producer = graph.tensors[t.tensorId].producer;
+    return producer && views.has(producer.nodeId) ? "view" : "intermediate";
+  };
   const bytesIn = (bucket: string): Figure => {
     const rows = tensors.filter((t) => bucketOf(t) === bucket);
     return sumFigures(rows.map((t) => t.byteFigure));

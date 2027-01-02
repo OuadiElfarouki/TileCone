@@ -104,6 +104,26 @@ Z = astype(Y, float16)
       .toEqual([16, 4, 8]);
   });
 
+  it("leaves views out of intermediate bytes, since they share their input's storage", () => {
+    const tile = fromBox(box([0, 32], [0, 32]));
+    const plain = compileDSL("A = Tensor(256, 512, dtype=float16)\nB = Tensor(512, 256, dtype=float16)\nC = matmul(A, B)\n");
+    const transposed = compileDSL(
+      "A = Tensor(256, 512, dtype=float16)\nW = Tensor(256, 512, dtype=float16)\nWt = permute_dims(W, [1, 0])\nC = matmul(A, Wt)\n"
+    );
+    const bytes = (m: ReturnType<typeof coneMetrics>) => [m.inputBytes.value, m.intermediateBytes.value, m.outputBytes.value];
+    expect(bytes(coneMetrics(transposed.resolved, "C", tile))).toEqual(bytes(coneMetrics(plain.resolved, "C", tile)));
+    // The view keeps its row, with the region the tile reads through it.
+    expect(coneMetrics(transposed.resolved, "C", tile).tensors.map((row) => row.name)).toContain("Wt");
+
+    // A broadcast bias counts the 32 values the tile reads, not its broadcast size.
+    const bias = compileDSL("X = Tensor(64, 256, dtype=float16)\nb = Tensor(256, dtype=float16)\nbb = broadcast_to(b, [64, 256])\nY = add(X, bb)\n");
+    expect(bytes(coneMetrics(bias.resolved, "Y", tile))).toEqual([2048 + 64, 0, 2048]);
+
+    // A reshape that has to copy is computed storage, and counts.
+    const copied = compileDSL("X = Tensor(4, 6, dtype=float16)\nT = permute_dims(X, [1, 0])\nR = reshape(T, [24])\nY = relu(R)\n");
+    expect(coneMetrics(copied.resolved, "Y", fromBox(box([0, 24]))).intermediateBytes.value).toBe(48);
+  });
+
   it("rejects unknown tensors with a stable error code", () => {
     const { resolved } = gemm();
     expect(() => upstreamCone(resolved, "Missing", fromBox(box([0, 1])))).toThrowError(

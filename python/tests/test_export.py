@@ -171,7 +171,7 @@ def test_linear(shape, line):
 
     biased = tilecone.capture(nn.Linear(5, 7), (t(*shape),))
     product = line.split(" ")[0]
-    split = f"written as {product.split('_')[0]} and add, so {product} is an intermediate that TileCone counts"
+    split = f"written as {product.split('_')[0]} and add, so {product} is a tensor of its own in TileCone"
     assert body(biased)[3:] == [line, f"add_1 = add({product}, bias)  # {split}"]
     assert biased.output == "add_1"
     assert {(o.target, o.node) for o in biased.operations} == {("aten.linear.default", "linear")}
@@ -200,7 +200,7 @@ def test_attention_is_written_out():
         "multiply_1 = multiply(matmul_1, 0.5)",
         "softmax_1 = softmax(multiply_1, axis=2)",
         "matmul_2 = matmul(softmax_1, v)  # written as permute_dims, matmul, multiply, softmax and matmul, so "
-        "permute_dims_1, matmul_1, multiply_1, softmax_1 are intermediates that TileCone counts. PyTorch may run "
+        "permute_dims_1, matmul_1, multiply_1, softmax_1 are tensors of their own in TileCone. PyTorch may run "
         "scaled_dot_product_attention as one kernel that never writes them",
     ]
     [split] = [d for d in program.diagnostics if d.code == "OPERATION_SPLIT"]
@@ -390,7 +390,7 @@ def test_an_index_is_a_slice_and_a_reshape(function, row):
     program = tilecone.capture(function, t(3, 5))
     kept = [5] if row.endswith(":") else [3]
     assert body(program)[1:] == [f"slice_1 = x[{row}]", f"reshape_1 = reshape(slice_1, {kept})  # written as slice and "
-                                 "reshape, so slice_1 is an intermediate that TileCone counts"]
+                                 "reshape, so slice_1 is a tensor of its own in TileCone"]
 
 
 def test_stack_adds_the_axis_before_joining():
@@ -521,7 +521,7 @@ def test_casts():
     program = tilecone.capture(lambda x: x.softmax(-1, dtype=torch.float32).to(x.dtype) * x, half)
     assert body(program)[1:4] == [
         "astype_1 = astype(x, dtype=float32)",
-        "softmax_1 = softmax(astype_1, axis=1)  # written as astype and softmax, so astype_1 is an intermediate that TileCone counts",
+        "softmax_1 = softmax(astype_1, axis=1)  # written as astype and softmax, so astype_1 is a tensor of its own in TileCone",
         "astype_2 = astype(softmax_1, dtype=bfloat16)"]
     assert [o.dtype for o in program.operations] == ["float32", "float32", "bfloat16", "bfloat16"]
     # Both sides promote these to float32.

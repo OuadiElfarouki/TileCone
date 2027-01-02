@@ -632,10 +632,10 @@ Metrics are derived from the backward dependency result in `src/core/metrics.ts`
 
 - **FLOPs:** estimated from affected operation outputs: per-element work times the distinct element count, or a whole-region cost where work is nonlocal.
 - **Input bytes:** bytes read from leaf tensors.
-- **Intermediate bytes:** unique footprint of contributing produced tensors, not read/write traffic.
+- **Intermediate bytes:** unique footprint of contributing produced tensors other than the tile's own, not read/write traffic. Views (`layoutsOf` below) are left out: a view shares its input's storage, and the region it reads of that input is counted there, so counting it too would double a transposed weight and count a broadcast bias at its broadcast size. FLOPs skip views for the same reason. A view keeps its cone row; a reshape that has to copy is computed storage and counts. The tile's own tensor is output bytes even when it is a view.
 - **Output bytes:** bytes in the selected producer output.
 
-These are what the drawn tiles need, not a claim about how they are executed. Which tensors are
+Each tensor's region is counted once at its own dtype's width; FLOPs count arithmetic, a multiply-add as two, whatever the dtype. The cost section's "?" says this on screen. These are what the drawn tiles need, not a claim about how they are executed. Which tensors are
 written and which are computed where they are needed is a plan's decision (§8b), and the Plan view
 is where it is made and costed.
 
