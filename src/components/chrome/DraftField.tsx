@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useRef, useState } from "react";
 
 /**
  * A text field that edits a value through a draft: typing changes only the
@@ -53,10 +53,14 @@ export function DraftField<T>({
   // Escape blurs the field, and the blur must not apply the draft it abandons.
   const abandoning = useRef(false);
 
-  useEffect(() => {
+  // While rendering rather than in an effect, which leaves the old draft in place
+  // for a moment: a key pressed then would step from it, and a held key lose steps.
+  const [drafted, setDrafted] = useState(value);
+  if (drafted !== value) {
+    setDrafted(value);
     setDraft(value);
     setInvalid(false);
-  }, [value]);
+  }
 
   const commit = (explicit: boolean) => {
     const parsed = parse(draft);
